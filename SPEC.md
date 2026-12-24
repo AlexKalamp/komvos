@@ -68,6 +68,8 @@ KOMVOS     Examples v    DC | Transient | AC     [ Run ]   Share
 
 **Drawing:** place, move, rotate, delete, wire, undo/redo, snap to grid, and keyboard shortcuts. Values accept engineering notation such as `4.7k`, `10u` and `1meg`. As in SPICE, `m` and `M` both mean milli, so the interface shows the interpreted value beside the input.
 
+**Running:** results appear after Run and then stay live, updating with every edit. An edit that breaks the circuit removes them. (Approved 2026-12-24.)
+
 **Results:** node voltages and part currents on the drawing for DC, a waveform plot with cursors for transient, and magnitude and phase plots for AC. Results can be downloaded as CSV.
 
 **Show the maths:** for circuits with up to about 10 unknowns, show the matrix with each row and column labelled in plain terms ("current balance at node 2"), which part added each entry, the solution, and each nonlinear iteration with its remaining error. Larger circuits show a summary.
@@ -148,7 +150,7 @@ komvos/
 
 1. **Linear DC, command line only:** netlist, MNA and LU for resistors and sources.
 2. **First browser version:** compile the solver to WebAssembly and run a typed netlist on a plain page. This tests the riskiest tooling early.
-3. **Drawing screen:** editor, DC results and error messages. *First version worth sharing.*
+3. **Drawing screen:** editor, DC results, error messages, saving and sharing. *First version worth sharing.*
 4. **Transient:** capacitors, inductors, waveforms.
 5. **Nonlinear:** diode, then NPN, with convergence help.
 6. **AC analysis and Show the maths.**

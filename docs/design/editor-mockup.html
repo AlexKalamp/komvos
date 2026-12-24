@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Komvos editor mock-up</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
+<style>
+.k{color-scheme:light dark;
+ --film:light-dark(#eef4f1,#1c2a2c);--grid:light-dark(#c5d6ce,#35494a);--bar:light-dark(#ffffff,#243538);--ink:light-dark(#17303a,#e3eeea);
+ --quiet:light-dark(#526a72,#a0b5b5);--line:light-dark(#cbd8d3,#3c5254);--bad:light-dark(#c01f3a,#ff8b98);
+ --low:light-dark(#1f5fae,#6fb1ff);--mid:light-dark(#8b3f9f,#d08be6);--high:light-dark(#d2470c,#ff9a5c);
+ font:400 15px/1.4 Barlow,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.k *{box-sizing:border-box}
+.states{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px}
+.states label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.states input{accent-color:var(--low);margin:0}
+.app{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--bar)}
+.top{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.top b{font-weight:600;font-size:19px;margin-right:8px}
+.top .name{color:var(--quiet);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k button{font:inherit;color:inherit;background:none;border:0;border-radius:4px;padding:5px 9px;cursor:pointer}
+.k button:hover{background:var(--film)}
+.k button:focus-visible,.k .part:focus-visible{outline:2px solid var(--low);outline-offset:1px}
+.k button.run{background:var(--ink);color:var(--bar);font-weight:600;padding-inline:18px}
+.body{display:grid;grid-template-columns:86px minmax(0,1fr) 188px}
+.tools{border-right:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:2px}
+.tools button{padding:5px 2px;font-size:13px;line-height:1.2;display:grid;justify-items:center;gap:2px}
+.tools button[aria-pressed=true]{background:var(--film);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.tools svg{width:44px;height:26px}.tools kbd{font:inherit;color:var(--quiet)}
+.stage{background:var(--film);position:relative;min-width:0}
+.stage>svg{display:block;width:100%;height:auto}
+.side{border-left:1px solid var(--line);padding:14px}
+.side h2{font-size:18px;font-weight:600;margin:0 0 10px}
+.side p{margin:0 0 10px}.side .q{color:var(--quiet)}
+.side label{display:block;color:var(--quiet)}
+.side input{font:inherit;color:inherit;width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--film)}
+.side dl{margin:14px 0 0}.side dt{color:var(--quiet)}.side dd{margin:0 0 9px;font-size:18px;font-weight:500}
+.foot{border-top:1px solid var(--line);padding:9px 14px;min-height:42px}
+.foot.bad{color:var(--bad);font-weight:500}
+.w{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.part{cursor:pointer}.part:focus{outline:none}
+.k text{font:500 16px Barlow,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--film);stroke-width:5px;stroke-linejoin:round}
+.k text.v{font-weight:500;font-size:18px}.k text.i{font-weight:400;fill:var(--quiet)}
+@media(max-width:560px){.body{grid-template-columns:1fr}.tools{display:none}.side{border-left:0;border-top:1px solid var(--line)}.top button:not(.run){display:none}}
+</style></head><body>
+<div class="k">
+<div class="states" role="radiogroup" aria-label="Show the screen while">
+ <label><input type="radio" name="s" value="solved" checked>Showing results</label>
+ <label><input type="radio" name="s" value="place">Placing a part</label>
+ <label><input type="radio" name="s" value="wire">Drawing a wire</label>
+ <label><input type="radio" name="s" value="bad">Explaining a mistake</label>
+</div>
+<div class="app">
+ <div class="top"><b>Komvos</b><span class="name">Unbalanced bridge</span><button>Examples</button><button aria-label="Undo">Undo</button><button aria-label="Redo">Redo</button><button>Share</button><button class="run">Run</button></div>
+ <div class="body"><div class="tools" id="tools"></div><div class="stage" id="stage"></div><div class="side" id="side"></div></div>
+ <div class="foot" id="foot" role="status"></div>
+</div></div>
+<script>
+const V={in:10,a:6.58065,b:5.93548,0:0}
+const P={ // name:[kind,x1,y1,x2,y2,nodeA,nodeB,value,shown]
+ V1:['v',90,60,90,360,'in',0,'10','10 V'],
+ R1:['r',250,60,250,210,'in','a','1k','1 kΩ'],R2:['r',250,210,250,360,'a',0,'2k','2 kΩ'],
+ R3:['r',470,60,470,210,'in','b','3k','3 kΩ'],R4:['r',470,210,470,360,'b',0,'4k','4 kΩ'],
+ R5:['r',250,210,470,210,'a','b','5k','5 kΩ']}
+const I={V1:['4.77 mA','out of the + end','47.7 mW delivered','10 V'],R1:['3.42 mA','down','11.7 mW','3.42 V'],R2:['3.29 mA','down','21.7 mW','6.58 V'],R3:['1.35 mA','down','5.51 mW','4.06 V'],R4:['1.48 mA','down','8.81 mW','5.94 V'],R5:['129 µA','left to right','83.2 µW','645 mV']}
+let state='solved',sel='R5'
+const $=i=>document.getElementById(i)
+const mix=v=>{const t=v/10;return t<.5?`color-mix(in oklab,var(--mid) ${t*200}%,var(--low))`:`color-mix(in oklab,var(--high) ${(t-.5)*200}%,var(--mid))`}
+const col=n=>state==='solved'?mix(V[n]):'var(--ink)'
+const zig=(L)=>{let d=`M0 0H${L/2-30}`;const x=L/2-30;for(let i=0;i<6;i++)d+=`L${x+5+i*10} ${i%2?8:-8}`;return d+`L${x+60} 0H${L}`}
+function part(n,p){const[k,x1,y1,x2,y2,a,b,val,shown]=p,ver=x1===x2,L=Math.hypot(x2-x1,y2-y1),mx=(x1+x2)/2,my=(y1+y2)/2
+ const bad=state==='bad'&&k==='v',c=bad?'var(--bad)':null,id='g'+n,on=state==='solved'
+ let s=`<g class="part" tabindex="0" role="button" aria-label="${n}, ${shown}" data-n="${n}">`
+ if(sel===n&&on)s+=`<rect x="${mx-(ver?24:46)}" y="${my-(ver?46:24)}" width="${ver?48:92}" height="${ver?92:48}" rx="5" fill="var(--bar)" stroke="var(--ink)" stroke-width="1.3"/>`
+ s+=`<rect x="${mx-(ver?24:46)}" y="${my-(ver?46:24)}" width="${ver?48:92}" height="${ver?92:48}" fill="transparent"/>`
+ if(k==='r'){s+=`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${L/2-32}" y1="0" x2="${L/2+32}" y2="0"><stop style="stop-color:${col(a)}"/><stop offset="1" style="stop-color:${col(b)}"/></linearGradient>`
+  // a flat path has no bounding-box trouble because the gradient uses user space
+  s+=`<path class="w" transform="translate(${x1} ${y1}) rotate(${ver?90:0})" d="${zig(L)}" stroke="url(#${id})"/>`}
+ else{s+=`<path class="w" d="M${x1} ${y1}V${my-20}" style="stroke:${c||col(a)}"/><path class="w" d="M${x1} ${my+20}V${y2}" style="stroke:${c||col(b)}"/><circle cx="${mx}" cy="${my}" r="20" class="w" style="stroke:${c||'var(--ink)'}"/><path class="w" style="stroke:${c||'var(--ink)'};stroke-width:1.8" d="M${mx-5} ${my-9}h10M${mx} ${my-14}v10M${mx-5} ${my+10}h10"/>`}
+ const tx=ver?mx+(k==='v'?30:20):mx,ty=ver?my-3:my-30,anc=ver?'start':'middle'
+ if(n==='V1')s+=`<text x="62" y="${my-3}" text-anchor="end"><tspan font-weight="600">V1</tspan><tspan x="62" dy="18">${shown}</tspan></text>`+(on?arrow(3,my+33,'u')+`<text class="i" x="62" y="${my+38}" text-anchor="end">${I[n][0]}</text>`:'')
+ else if(ver){s+=`<text x="${tx}" y="${ty}">${nm(n,shown)}</text>`;if(on)s+=arrow(tx+4,ty+16,k==='v'?'u':'d')+`<text class="i" x="${tx+13}" y="${ty+21}">${I[n][0]}</text>`}
+ else{s+=`<text x="${tx}" y="${ty}" text-anchor="middle">${nm(n,shown)}</text>`;if(on)s+=arrow(mx-32,my+37,'r')+`<text class="i" x="${mx-20}" y="${my+42}">${I[n][0]}</text>`}
+ return s+'</g>'}
+const nm=(n,v)=>`<tspan font-weight="600">${n}</tspan><tspan dx="7">${v}</tspan>`
+const arrow=(x,y,d)=>`<path fill="var(--quiet)" transform="translate(${x} ${y}) rotate(${{r:0,d:90,u:-90}[d]})" d="M-6 -4.5L6 0L-6 4.5z"/>`
+const wire=(d,n)=>`<path class="w" d="${d}" style="stroke:${col(n)}"/>`
+const dot=(x,y,n)=>`<circle cx="${x}" cy="${y}" r="4.6" style="fill:${col(n)}"/>`
+function draw(){
+ const on=state==='solved'
+ let s=`<svg viewBox="-22 0 602 450" role="group" aria-label="Circuit drawing"><defs><pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse" x="0" y="0"><circle cx="10" cy="10" r="1" fill="var(--grid)"/></pattern></defs><rect x="-22" width="602" height="450" fill="url(#p)"/>`
+ s+=wire('M90 60H470','in')+wire('M90 360H470',0)+wire('M360 360V376',0)+`<path class="w" d="M346 376h28M351 382h18M356 388h8" style="stroke:${col(0)}"/>`
+ if(state==='bad'){s+=part('V2',['v',170,60,170,360,'in',0,'9','9 V'])}
+ for(const n in P){if(n==='R5'&&(state==='place'||state==='wire'))continue
+  s+=part(n,P[n])}
+ s+=dot(250,60,'in')+dot(250,360,0)+dot(360,360,0)
+ if(state!=='place')s+=dot(250,210,'a');if(on||state==='bad')s+=dot(470,210,'b')
+ if(on){for(const[n,x,y,a]of[['in',262,46,'start'],['a',238,206,'end'],['b',482,206,'start']])s+=`<text class="v" x="${x}" y="${y}" text-anchor="${a}" style="fill:${mix(V[n])}">${nm(n,+V[n].toPrecision(3)+' V')}</text>`
+  s+=`<linearGradient id="sc"><stop style="stop-color:var(--low)"/><stop offset=".5" style="stop-color:var(--mid)"/><stop offset="1" style="stop-color:var(--high)"/></linearGradient><rect x="90" y="412" width="380" height="7" rx="3.5" fill="url(#sc)"/>`
+  for(const[t,v,dx]of[['0 V',0,0],['b',5.93548,-3],['a',6.58065,3],['10 V',10,0]])s+=`<path d="M${90+38*v} 408v15" stroke="var(--ink)" stroke-width="1.5"/><text x="${90+38*v+dx}" y="438" text-anchor="middle">${t}</text>`}
+ if(state==='place')s+=`<g opacity=".6"><path class="w" transform="translate(310 210)" d="${zig(100)}" stroke="var(--low)"/></g><text x="360" y="184" text-anchor="middle">${nm('R5','1 kΩ')}</text><circle cx="310" cy="210" r="4" fill="var(--low)"/><circle cx="410" cy="210" r="4" fill="var(--low)"/>`+cursor(362,214)
+ if(state==='wire')s+=`<path class="w" transform="translate(250 210)" d="${zig(140)}" stroke="var(--ink)"/><text x="320" y="184" text-anchor="middle">${nm('R5','5 kΩ')}</text><path class="w" d="M390 210H470" stroke="var(--low)" stroke-dasharray="1 6" style="stroke-width:3"/><circle cx="390" cy="210" r="4.6" fill="var(--low)"/><circle cx="470" cy="210" r="10" fill="none" stroke="var(--low)" stroke-width="2.4"/>`+cursor(472,214)
+ $('stage').innerHTML=s+'</svg>'
+ const tool={place:'Resistor',wire:'Wire'}[state]||'Select'
+ $('tools').innerHTML=[['Select','Esc','<path class="w" d="M17 3v18l5-5 3 7 3-1-3-7h7z" stroke="currentColor" style="stroke-width:1.6"/>'],['Wire','W','<path class="w" d="M5 20H22V6H39" stroke="currentColor"/><circle cx="5" cy="20" r="3" fill="currentColor"/><circle cx="39" cy="6" r="3" fill="currentColor"/>'],['Resistor','R','<path class="w" d="M2 13h8l2-6 4 12 4-12 4 12 4-12 4 12 2-6h8" stroke="currentColor" style="stroke-width:1.8"/>'],['Voltage','V','<circle cx="22" cy="13" r="9" class="w" stroke="currentColor" style="stroke-width:1.8"/><path class="w" d="M2 13h11M31 13h11M15.500 13h4M17.500 11v4M25 13h4" stroke="currentColor" style="stroke-width:1.6"/>'],['Current','I','<circle cx="22" cy="13" r="9" class="w" stroke="currentColor" style="stroke-width:1.8"/><path class="w" d="M2 13h11M31 13h11M17 13h9M23 10l3 3-3 3" stroke="currentColor" style="stroke-width:1.6"/>'],['Ground','G','<path class="w" d="M22 3v9M12 12h20M16 17h12M20 22h4" stroke="currentColor" style="stroke-width:1.8"/>']]
+  .map(([n,k,g])=>`<button aria-pressed="${n===tool}"><svg viewBox="0 0 44 26" aria-hidden="true">${g}</svg><span>${n} <kbd>${k}</kbd></span></button>`).join('')
+ const p=P[sel],i=I[sel]
+ $('side').innerHTML=on?`<h2>${sel}</h2><label>${sel==='V1'?'Voltage':'Resistance'}<input value="${p[7]}" readonly></label><p class="q">Read as ${p[8]}</p><dl><dt>Voltage across</dt><dd>${i[3]}</dd><dt>Current, ${i[1]}</dt><dd>${i[0]}</dd><dt>Power</dt><dd>${i[2]}</dd></dl>`
+ :state==='bad'?`<h2>V1 and V2</h2><p>Both sources hold the same two nodes, one at 10 V and the other at 9 V.</p><p class="q">Results return once this is fixed.</p>`
+ :state==='place'?`<h2>New resistor</h2><p>Click the grid to place it.</p><p class="q">Space rotates it. Esc stops placing.</p>`
+ :`<h2>New wire</h2><p>Click a pin to start and another to finish.</p><p class="q">Click empty grid to add a corner. Esc cancels.</p>`
+ const f=$('foot');f.className='foot'+(state==='bad'?' bad':'')
+ f.textContent={solved:'Solved. Currents balance at every node.',place:'The resistor tool stays on, so you can place several in a row.',wire:'The ring shows where the wire will connect.',bad:'V1 and V2 form a loop, so their currents cannot be determined. Remove one, or add a resistor in series.'}[state]
+}
+const cursor=(x,y)=>`<path d="M${x} ${y}v17l4.500-4 3 7 3-1.300-3-6.700h6z" fill="var(--ink)" stroke="var(--film)" stroke-width="1.5"/>`
+document.querySelector('.states').addEventListener('change',e=>{state=e.target.value;draw()})
+const pick=e=>{const g=e.target.closest('.part');if(g&&state==='solved'&&P[g.dataset.n]){sel=g.dataset.n;draw();document.querySelector(`[data-n=${sel}]`).focus()}}
+$('stage').addEventListener('click',pick)
+$('stage').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(e)}})
+draw()
+</script></body></html>
