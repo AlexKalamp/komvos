@@ -287,3 +287,35 @@ TEST_CASE("a multivibrator flips back and forth by itself") {
     for (std::size_t i = 1; i < t.size(); ++i)
         if (t[i] - t[i - 1] < 1e-9) CHECK(std::abs((c1[i] - b2[i]) - (c1[i - 1] - b2[i - 1])) < 1e-3);
 }
+
+TEST_CASE("a charged capacitor straight across a diode empties at once, with a warning") {
+    const auto circuit = parse_netlist("C1 a 0 1u IC=5\nD1 a 0 DX\n" + models).circuit;
+    TransientSettings settings;
+    settings.stop = 1e-3;
+    const auto r = solve_transient(circuit, settings);
+    REQUIRE(r.status == Status::Warning);
+    REQUIRE(has(r.diagnostics, Code::Unrealistic));
+    CHECK(r.diagnostics[0].parts == std::vector<std::string>{"C1"});
+    // How it starts is soon forgotten: v = Vt ln(C Vt / (IS t)).
+    const auto& v = wave(r, "a");
+    for (std::size_t t = 0; t < r.times.size(); ++t)
+        if (r.times[t] > 1e-6) CHECK_THAT(v[t], WithinAbs(Vt * std::log(1e-6 * Vt / (1e-14 * r.times[t])), 2e-3));
+}
+
+TEST_CASE("cutting off a coil with no path for its current gives a warning") {
+    const auto circuit = parse_netlist("V1 vcc 0 12\nV2 in 0 PULSE(0 5 100u 1u 1u 2m 4m)\nR1 in b 1k\nR2 vcc a 100\n"
+                                       "L1 a c 50m\nQ1 c b 0 QX\n" + models).circuit;
+    TransientSettings settings;
+    settings.stop = 4e-3;
+    const auto r = solve_transient(circuit, settings);
+    REQUIRE(r.status == Status::Warning);
+    CHECK(has(r.diagnostics, Code::Unrealistic));
+    CHECK(r.diagnostics[0].parts == std::vector<std::string>{"Q1"});
+}
+
+TEST_CASE("no convergence names the part that nothing protects") {
+    const auto r = solve_dc("V1 a 0 40\nR1 a 0 1k\nQ1 c a 0 QX\nR2 a c 1k\n" + models);  // exp(1547) has no value
+    CHECK(r.status == Status::Failed);
+    REQUIRE(has(r.diagnostics, Code::NoConvergence));
+    CHECK(r.diagnostics[0].parts == std::vector<std::string>{"Q1"});
+}

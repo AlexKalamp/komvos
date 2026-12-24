@@ -31,6 +31,8 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::Inductor: return "inductor";
         case komvos::PartKind::VoltageSource: return "voltage-source";
         case komvos::PartKind::CurrentSource: return "current-source";
+        case komvos::PartKind::Diode: return "diode";
+        case komvos::PartKind::Npn: return "npn";
     }
     return "?";
 }
@@ -117,6 +119,7 @@ JsDcResult solve_dc(const std::string& netlist) {
     out.set("equationError", r.equation_error);
     out.set("kclError", r.kcl_error);
     out.set("estimatedError", r.estimated_error);
+    out.set("iterations", r.iterations);
     return JsDcResult(out);
 }
 
@@ -128,19 +131,21 @@ EMSCRIPTEN_BINDINGS(komvos) {
     emscripten::function("parseValue", +[](const std::string& text) { return komvos::parse_value(text); });
 
     // Volts are relative to ground. Amperes are positive from a part's first
-    // node to its second. nodes[i] goes with voltages[i], parts[i] with currents[i].
+    // node to its second. A transistor has three entries, "Q1.c", "Q1.b" and
+    // "Q1.e", each positive into its terminal. nodes[i] goes with voltages[i], parts[i] with currents[i].
     emscripten::register_type<JsDcResult>("DcResult", R"({
   status: "solved" | "warning" | "failed";
   diagnostics: { severity: "error" | "warning"; code: string; message: string; line: number; parts: string[]; nodes: string[] }[];
   nodes: string[];
   voltages: Float64Array<ArrayBuffer>;
   parts: string[];
-  kinds: ("resistor" | "capacitor" | "inductor" | "voltage-source" | "current-source")[];
+  kinds: ("resistor" | "capacitor" | "inductor" | "voltage-source" | "current-source" | "diode" | "npn")[];
   currents: Float64Array<ArrayBuffer>;
   unknowns: number;
   equationError: number;
   kclError: number;
   estimatedError: number;
+  iterations: number;
 })");
     emscripten::function("solveDc", &solve_dc);
 

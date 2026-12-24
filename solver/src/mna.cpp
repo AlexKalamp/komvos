@@ -33,21 +33,44 @@ std::vector<CurrentName> current_names(const Circuit& circuit) {
     return names;
 }
 
-std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const Solution& solution) {
-    constexpr double limit = 1e4;  // amperes
-    std::vector<Diagnostic> out;
-    std::size_t k = 0;
+std::vector<double> volts_across(const Circuit& circuit, const std::vector<double>& node_volts) {
+    std::vector<double> out;
     for (const Part& p : circuit.parts) {
+        double low = INFINITY, high = -INFINITY;
+        for (NodeId n : terminals(p)) {
+            low = std::min(low, node_volts[n]);
+            high = std::max(high, node_volts[n]);
+        }
+        out.push_back(high - low);
+    }
+    return out;
+}
+
+std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const std::vector<double>& amperes,
+                                              const std::vector<double>& volts) {
+    constexpr double most_amperes = 1e4, most_volts = 1e3;
+    std::vector<Diagnostic> out;
+    std::size_t current = 0;
+    for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
+        const Part& p = circuit.parts[k];
         const std::size_t count = p.kind == PartKind::Npn ? 3 : 1;
         double largest = 0.0;
-        for (std::size_t i = 0; i < count; ++i) largest = std::max(largest, std::abs(solution.amperes[k + i]));
-        k += count;
-        if ((p.kind != PartKind::Diode && p.kind != PartKind::Npn) || largest <= limit) continue;
-        char amperes[32];
-        std::snprintf(amperes, sizeof amperes, "%.1e", largest);
-        out.push_back({Severity::Warning, Code::Unrealistic,
-                       p.name + " would carry " + amperes + " A, because nothing limits its current; add a resistor in series",
-                       p.line, {p.name}, {}});
+        for (std::size_t i = 0; i < count; ++i) largest = std::max(largest, std::abs(amperes[current + i]));
+        current += count;
+        if (p.kind != PartKind::Diode && p.kind != PartKind::Npn) continue;
+        char text[32];
+        if (largest > most_amperes) {
+            std::snprintf(text, sizeof text, "%.1e", largest);
+            out.push_back({Severity::Warning, Code::Unrealistic,
+                           p.name + " would carry " + text + " A, because nothing limits its current; add a resistor in series",
+                           p.line, {p.name}, {}});
+        } else if (volts[k] > most_volts) {
+            std::snprintf(text, sizeof text, "%.0f", volts[k]);
+            out.push_back({Severity::Warning, Code::Unrealistic,
+                           p.name + " would have " + text + " V across it, where a real one breaks down; "
+                           "if a coil is being switched off, add a diode across the coil",
+                           p.line, {p.name}, {}});
+        }
     }
     return out;
 }

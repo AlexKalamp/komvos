@@ -35,8 +35,11 @@ struct Point {
 };
 
 struct Failure {
+    Failure(Code c, std::string m) : code(c), message(std::move(m)) {}
+    explicit Failure(Diagnostic d) : code(d.code), message(std::move(d.message)), parts(std::move(d.parts)) {}
     Code code;
     std::string message;
+    std::vector<std::string> parts;
 };
 
 std::string number(double value) {
@@ -79,6 +82,8 @@ public:
         }
         result_.voltages.resize(result_.nodes.size());
         result_.currents.resize(result_.parts.size());
+        volts_across_.assign(circuit.parts.size(), 0.0);
+        current_peaks_.assign(result_.parts.size(), 0.0);
     }
 
     TransientResult run() {
@@ -90,13 +95,13 @@ public:
                                              std::to_string(settings_.checks.max_unknowns)});
         if (auto problems = check_topology(circuit_, Analysis::Transient); !problems.empty()) {
             result_.diagnostics = std::move(problems);
-            return fail({});
+            return fail({Code::Inaccurate, ""});
         }
         if (settings_.start == Start::SteadyState) {
             DcResult dc = solve_dc(circuit_, settings_.checks);
             if (dc.status == Status::Failed) {
                 result_.diagnostics = std::move(dc.diagnostics);
-                return fail({});
+                return fail({Code::Inaccurate, ""});
             }
             start_from(dc);
         } else if (auto failure = start_from_initial_conditions()) {
@@ -105,7 +110,9 @@ public:
         if (auto failure = settings_.fixed ? run_fixed() : run_adaptive()) return fail(*failure);
 
         if (auto failure = judge_rounding()) return fail(*failure);
-        result_.status = Status::Solved;
+        if (nonlinear_)
+            for (Diagnostic& d : unrealistic_junctions(circuit_, current_peaks_, volts_across_)) result_.diagnostics.push_back(std::move(d));
+        result_.status = result_.diagnostics.empty() ? Status::Solved : Status::Warning;
         if (result_.estimated_error > settings_.checks.warn_error) {
             result_.status = Status::Warning;
             result_.diagnostics.push_back({Severity::Warning, Code::Sensitive,
@@ -122,7 +129,7 @@ private:
     TransientResult fail(const Failure& failure) {
         TransientResult out;
         out.diagnostics = std::move(result_.diagnostics);
-        if (!failure.message.empty()) out.diagnostics.push_back({Severity::Error, failure.code, failure.message, 0, {}, {}});
+        if (!failure.message.empty()) out.diagnostics.push_back({Severity::Error, failure.code, failure.message, 0, failure.parts, {}});
         return out;
     }
 
@@ -153,8 +160,10 @@ private:
             const bool solved = settle ? newton_.solve_by_settling(terms_, guess_) : newton_.solve(terms_, guess_, from, first);
             result_.iterations += static_cast<std::size_t>(newton_.iterations);
             if (!solved)
-                return Failure{Code::NoConvergence, "no solution found at " + at(time) +
-                                                        ": the diode and transistor currents did not settle"};
+                return newton_.failure == Code::NoConvergence
+                           ? Failure{newton_.explain(" at " + at(time))}
+                           : Failure{newton_.failure, "the equations have no usable solution at " + at(time) +
+                                                          "; the part values are too extreme"};
             solution_ = newton_.solution;
             return finish_step(time, newton_.matrix, *newton_.lu, newton_.right_side, newton_.change, newton_.terms, trial);
         }
@@ -272,6 +281,12 @@ private:
             return Failure{Code::TooManySteps, "this needs more than " + std::to_string(result_.times.size()) +
                                                    " time steps, reached at " + at(time) + "; choose a shorter stop time"};
         result_.times.push_back(time);
+        if (nonlinear_) {
+            const std::vector<double> volts = volts_across(circuit_, solution_.volts);
+            for (std::size_t k = 0; k < volts.size(); ++k) volts_across_[k] = std::max(volts_across_[k], volts[k]);
+            for (std::size_t k = 0; k < current_peaks_.size(); ++k)
+                current_peaks_[k] = std::max(current_peaks_[k], std::abs(solution_.amperes[k]));
+        }
         for (std::size_t n = 0; n < result_.voltages.size(); ++n) result_.voltages[n].push_back(solution_.volts[n + 1]);
         for (std::size_t k = 0; k < result_.currents.size(); ++k) result_.currents[k].push_back(solution_.amperes[k]);
         return std::nullopt;
@@ -304,6 +319,7 @@ private:
     MaybeFailure start_from_initial_conditions() {
         const double h = instant(0.0);
         if (auto failure = solve_step(0.0, h, Method::BackwardEuler, true)) return failure;
+        if (nonlinear_) note_instant_changes(0.0);
         for (std::size_t m = 0; m < memories_.size(); ++m) memories_[m].state = next_.states[m];
         guess_ = mna_.next_guess(solution_);
         const std::vector<double> states = next_.states;
@@ -405,6 +421,35 @@ private:
         for (std::size_t i = 0; i < signals.size(); ++i) signal_peaks_[i] = std::max(signal_peaks_[i], std::abs(signals[i]));
     }
 
+    // A capacitor voltage or coil current that changes in no time at all needs a
+    // huge current or voltage. Only junctions can do that: they conduct without
+    // limit forwards and block almost perfectly backwards. Backward Euler finds
+    // where the change ends, since the way there is soon forgotten, but the
+    // spike itself has no meaningful height. Say so, once per part.
+    void note_instant_changes(double time) {
+        for (std::size_t i = 0; i < memories_.size(); ++i) {
+            const Memory& m = memories_[i];
+            const double size = std::max(peaks_.empty() ? std::abs(m.state) : peaks_[i], 1e-3 * (m.capacitor ? largest_voltage_ : largest_current_));
+            const double dust = m.capacitor ? dust_scale : leakage_scale;
+            if (std::abs(next_.states[i] - m.state) <= std::max(0.01 * size, dust)) continue;
+            const Part& p = circuit_.parts[m.part];
+            // Straight across a source is different: it simply takes that voltage.
+            const bool across_source = std::any_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& s) {
+                return s.kind == PartKind::VoltageSource && ((s.a == p.a && s.b == p.b) || (s.a == p.b && s.b == p.a));
+            });
+            if (m.capacitor && across_source) continue;
+            const auto same = [&](const Diagnostic& d) { return d.parts == std::vector<std::string>{p.name}; };
+            if (std::any_of(result_.diagnostics.begin(), result_.diagnostics.end(), same)) continue;
+            result_.diagnostics.push_back(
+                {Severity::Warning, Code::Unrealistic,
+                 m.capacitor ? p.name + " charges or discharges instantly at " + at(time) +
+                                   ", because no resistance limits its current through a diode or transistor; add a resistor in series"
+                             : "the current of " + p.name + " is cut off instantly at " + at(time) +
+                                   ", which would make a large voltage spike; give it another path, such as a diode across the coil",
+                 p.line, {p.name}, {}});
+        }
+    }
+
     // Circuits with feedback, such as a multivibrator, reach a point where the
     // state they were in no longer exists. Without charge in the transistors they
     // then change over instantly. Capacitor voltages and inductor currents
@@ -415,12 +460,7 @@ private:
         for (int attempt = 0;; ++attempt) {
             const double h = instant(time);
             if (auto failure = solve_step(time + h, h, Method::BackwardEuler, false, true)) return failure;
-            for (std::size_t i = 0; i < memories_.size(); ++i) {
-                const double floor = 1e-3 * (memories_[i].capacitor ? largest_voltage_ : largest_current_);
-                if (!(std::abs(next_.states[i] - memories_[i].state) <= 1e-3 * peaks_[i] + floor))
-                    return Failure{Code::StepTooSmall, "the time step became too small at " + at(time) +
-                                                           "; the circuit changes too fast to follow"};
-            }
+            note_instant_changes(time);
             time += h;
             if (auto failure = accept(time)) return failure;
             note_peaks();
@@ -480,7 +520,7 @@ private:
                 ++result_.rejected_steps;
                 h /= 8.0;
                 if (h < instant(time)) {
-                    if (++jumps_in_a_row > 5) return failure;
+                    if (++jumps_in_a_row > 100) return failure;
                     if (auto stuck = jump(time)) return stuck;
                     after_corner = true;
                     h = max_step / 1000.0;
@@ -500,7 +540,7 @@ private:
             if (!(error <= 1.0)) {
                 ++result_.rejected_steps;
                 h *= std::isfinite(error) ? std::clamp(factor, 0.1, 0.5) : 0.1;
-                if (nonlinear_ && h < instant(time) && jumps_in_a_row < 5) {
+                if (nonlinear_ && h < instant(time) && jumps_in_a_row < 100) {
                     ++jumps_in_a_row;
                     if (auto stuck = jump(time)) return stuck;
                     after_corner = true;
@@ -536,6 +576,7 @@ private:
     std::vector<double> guess_;  // starting point for the next solution
     std::vector<Memory> memories_;
     std::vector<double> peaks_, signal_peaks_;  // largest magnitudes so far
+    std::vector<double> volts_across_, current_peaks_;  // largest magnitudes, by part and by current
     std::vector<Point> history_;  // up to 3 accepted points since the last corner
     Point next_;                  // the step being tried
     Solution solution_;

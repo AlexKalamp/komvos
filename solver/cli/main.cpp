@@ -78,7 +78,8 @@ void print_json(const komvos::TransientResult& r) {
     for (std::size_t n = 0; n < r.voltages.size(); ++n) out += (n ? ", " : "") + json(r.nodes[n]) + ": " + json(r.voltages[n]);
     out += "}, \"currents\": {";
     for (std::size_t k = 0; k < r.currents.size(); ++k) out += (k ? ", " : "") + json(r.parts[k]) + ": " + json(r.currents[k]);
-    out += "}, \"rejected_steps\": " + std::to_string(r.rejected_steps) + ", \"kcl_error\": " + json(r.kcl_error) +
+    out += "}, \"rejected_steps\": " + std::to_string(r.rejected_steps) + ", \"jumps\": " + std::to_string(r.jumps) +
+           ", \"iterations\": " + std::to_string(r.iterations) + ", \"kcl_error\": " + json(r.kcl_error) +
            ", \"estimated_error\": " + json(r.estimated_error) + "}";
     std::puts(out.c_str());
 }
@@ -111,7 +112,8 @@ void print_json(const komvos::DcResult& r) {
         out += separator + json(c.part) + ": " + json(c.amperes);
         separator = ", ";
     }
-    out += "}, \"unknowns\": " + std::to_string(r.unknowns) + ", \"equation_error\": " + json(r.equation_error) +
+    out += "}, \"unknowns\": " + std::to_string(r.unknowns) + ", \"iterations\": " + std::to_string(r.iterations) +
+           ", \"help\": " + json(std::string(to_string(r.help))) + ", \"equation_error\": " + json(r.equation_error) +
            ", \"kcl_error\": " + json(r.kcl_error) + ", \"estimated_error\": " + json(r.estimated_error) + "}";
     std::puts(out.c_str());
 }
@@ -152,12 +154,16 @@ void print_text(const komvos::DcResult& r) {
     bool heading = false;
     for (const auto& c : r.currents) {
         if (c.kind == komvos::PartKind::Resistor) continue;
-        if (!heading) std::puts("\nSource currents (positive: enters at the first node, leaves at the second)");
+        if (!heading) std::puts("\nCurrents (positive: enters at the first node and leaves at the second; for transistors, enters)");
         heading = true;
         std::printf("  %-10s %s\n", c.part.c_str(), engineering(c.amperes, "A").c_str());
     }
     std::printf("\nChecks: worst current imbalance at a node %.1e A, estimated relative error %.1e\n", r.kcl_error,
                 r.estimated_error);
+    if (r.iterations > 0) {
+        std::printf("Newton iterations: %d", r.iterations);
+        std::puts(r.help == komvos::Help::None ? "" : (std::string(", with ") + to_string(r.help)).c_str());
+    }
 }
 
 }  // namespace

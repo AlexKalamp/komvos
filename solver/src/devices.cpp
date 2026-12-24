@@ -26,16 +26,16 @@ double diode(const Model& m, double v) {
 }  // namespace
 
 Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
-    const auto add = [this](NodeId plus, NodeId minus, double saturation, double scale, bool starts_on) {
+    const auto add = [this](const std::string& part, NodeId plus, NodeId minus, double saturation, double scale, bool starts_on) {
         const double knee = std::max(0.0, scale * std::log(scale / (std::numbers::sqrt2 * saturation)));
-        junctions_.push_back({plus, minus, saturation, scale, knee, starts_on});
+        junctions_.push_back({part, plus, minus, saturation, scale, knee, starts_on});
     };
     for (const Part& p : circuit.parts) {
         if (p.kind == PartKind::Diode) {
-            add(p.a, p.b, p.model.saturation, p.model.emission * thermal_voltage, true);
+            add(p.name, p.a, p.b, p.model.saturation, p.model.emission * thermal_voltage, true);
         } else if (p.kind == PartKind::Npn) {
-            add(p.b, p.c, p.model.saturation, thermal_voltage, true);
-            add(p.b, p.a, p.model.saturation, thermal_voltage, false);
+            add(p.name, p.b, p.c, p.model.saturation, thermal_voltage, true);
+            add(p.name, p.b, p.a, p.model.saturation, thermal_voltage, false);
         }
     }
 }
@@ -43,6 +43,14 @@ Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
 std::vector<double> Devices::voltages(const std::vector<double>& node_volts) const {
     std::vector<double> out;
     for (const Junction& j : junctions_) out.push_back(node_volts[j.plus] - node_volts[j.minus]);
+    return out;
+}
+
+std::vector<std::string> Devices::overdriven(const std::vector<double>& node_volts) const {
+    std::vector<std::string> out;
+    for (const Junction& j : junctions_)
+        if (node_volts[j.plus] - node_volts[j.minus] > 2.0 * std::max(1.0, j.scale / thermal_voltage) && (out.empty() || out.back() != j.part))
+            out.push_back(j.part);
     return out;
 }
 

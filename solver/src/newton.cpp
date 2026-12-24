@@ -9,6 +9,7 @@ bool Newton::solve(const Terms& base, const std::vector<double>& guess, const st
     used = Help::None;
     iterations = 0;
     if (settings_.only == Help::None && iterate(base, guess, from)) return true;
+    if (!solution.volts.empty()) asked_ = solution.volts;
     if (devices_.empty() || !help || !settings_.help) return false;
     const auto may_try = [this](Help h) { return settings_.only == Help::None || settings_.only == h; };
     return (may_try(Help::GminStepping) && step_gmin(base, guess)) ||
@@ -132,6 +133,18 @@ bool Newton::settle(const Terms& base, const std::vector<double>& guess) {
         }
     }
     return false;
+}
+
+Diagnostic Newton::explain(const std::string& when) const {
+    // A junction that the circuit ties to a source stays far too high however
+    // long we iterate.
+    std::vector<std::string> parts = devices_.overdriven(asked_);
+    std::string names;
+    for (const std::string& p : parts) names += (names.empty() ? "" : ", ") + p;
+    std::string message = "no solution found" + when;
+    message += parts.empty() ? ": the diode and transistor currents did not settle. Check the values, or add resistance in series with the junctions"
+                             : ": nothing limits the current through " + names + "; add a resistor in series";
+    return {Severity::Error, Code::NoConvergence, std::move(message), 0, std::move(parts), {}};
 }
 
 void Newton::add_mismatch(Mna::Checks& checks) const {

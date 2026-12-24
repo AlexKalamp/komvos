@@ -2,6 +2,7 @@
 // Diodes and transistors: their curves, and the straight lines that stand in
 // for them during one Newton iteration. Private to the solver.
 
+#include <string>
 #include <vector>
 
 #include "komvos/netlist.hpp"
@@ -62,8 +63,13 @@ public:
     Mismatch mismatch(const Mna& mna, const Solution& solution, const std::vector<double>& at, const Terms& terms,
                       double tolerance) const;
 
+    // Parts with a junction at more than 2 V forwards. No real one reaches
+    // that, so in a failed solution they are the ones to look at.
+    std::vector<std::string> overdriven(const std::vector<double>& node_volts) const;
+
 private:
     struct Junction {
+        std::string part;
         NodeId plus, minus;
         double saturation;  // amperes
         double scale;       // N Vt, in volts

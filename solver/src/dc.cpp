@@ -90,10 +90,10 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
     const bool solved = newton.solve(mna.dc_terms(), zero, newton.devices().starting_point(), true);
     result.iterations = newton.iterations;
     result.help = newton.used;
-    if (!solved && newton.failure == Code::NoConvergence)
-        return fail(std::move(result), Code::NoConvergence,
-                    "no solution found: the diode and transistor currents did not settle, even with extra help. "
-                    "Check the values, or add resistance in series with the junctions");
+    if (!solved && newton.failure == Code::NoConvergence) {
+        result.diagnostics.push_back(newton.explain());
+        return result;
+    }
     if (!solved && newton.failure == Code::SingularMatrix)
         return fail(std::move(result), Code::SingularMatrix,
                     "the equations are singular to working precision; the part values are too far apart");
@@ -135,7 +135,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
                                           number(result.estimated_error),
                                       0, {}, {}});
     }
-    for (Diagnostic& d : unrealistic_junctions(circuit, solution)) {
+    for (Diagnostic& d : unrealistic_junctions(circuit, solution.amperes, volts_across(circuit, solution.volts))) {
         result.status = Status::Warning;
         result.diagnostics.push_back(std::move(d));
     }

@@ -129,9 +129,14 @@ struct CurrentName {
 // What each entry of Solution::amperes is called.
 std::vector<CurrentName> current_names(const Circuit& circuit);
 
-// Warnings for diodes and transistors that carry a current no real one could
-// survive, usually because nothing in the circuit limits it.
-std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const Solution& solution);
+// Warnings for diodes and transistors with a current or voltage that no real one
+// could survive. The equations have a solution there, so it is still shown.
+//   amperes: largest magnitudes, laid out as in Solution
+//   volts:   largest magnitude between any two terminals, by part
+std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const std::vector<double>& amperes,
+                                              const std::vector<double>& volts);
+// The volts for the above at one instant.
+std::vector<double> volts_across(const Circuit& circuit, const std::vector<double>& node_volts);
 
 double largest_magnitude(const std::vector<double>& values);
 

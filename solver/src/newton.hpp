@@ -43,6 +43,9 @@ public:
     int iterations = 0;  // in total, over all attempts
     Help used = Help::None;
 
+    // Explains a NoConvergence failure, naming the parts to look at.
+    Diagnostic explain(const std::string& when = "") const;
+
     // Adds the mismatch to the checks, so that error estimates include it.
     void add_mismatch(Mna::Checks& checks) const;
 
@@ -57,6 +60,7 @@ private:
     const Mna& mna_;
     const NewtonSettings& settings_;
     Devices devices_;
+    std::vector<double> asked_;  // node voltages where plain iteration gave up
 };
 
 }  // namespace komvos
