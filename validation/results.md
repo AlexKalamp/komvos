@@ -9,15 +9,15 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 
 | Circuit | Status | Values | Worst voltage error | Worst current error | Worst relative error | Result |
 |---|---|---|---|---|---|---|
-| 01-divider | solved | 3 | 0.0e+00 V | 5.2e-20 A | 2.1e-17 | pass |
+| 01-divider | solved | 3 | 0.0e+00 V | 4.9e-19 A | 1.9e-16 | pass |
 | 02-parallel-resistors | solved | 1 | 1.0e-16 V | 0.0e+00 A | 6.2e-17 | pass |
 | 03-bridge-unbalanced | solved | 4 | 9.5e-16 V | 1.1e-18 A | 2.4e-16 | pass |
-| 04-bridge-balanced | solved | 6 | 5.9e-16 V | 8.5e-20 A | 8.9e-17 | pass |
-| 05-shared-load | solved | 5 | 1.0e-15 V | 1.6e-17 A | 1.1e-15 | pass |
+| 04-bridge-balanced | solved | 6 | 5.9e-16 V | 8.7e-19 A | 2.0e-16 | pass |
+| 05-shared-load | solved | 5 | 1.0e-15 V | 8.7e-18 A | 6.3e-16 | pass |
 | 06-floating-source | solved | 3 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
 | 07-ammeter | solved | 5 | 0.0e+00 V | 4.2e-20 A | 2.1e-17 | pass |
 | 08-absorbing-source | solved | 4 | 0.0e+00 V | 7.2e-18 A | 1.0e-16 | pass |
-| 09-r2r-ladder | solved | 12 | 8.9e-16 V | 2.9e-20 A | 3.7e-16 | pass |
+| 09-r2r-ladder | solved | 12 | 8.9e-16 V | 4.2e-20 A | 5.4e-16 | pass |
 | 10-extreme-values | warning | 4 | 1.7e-15 V | 1.7e-15 A | 8.3e-08 | **MISS** (known) |
 | 11-resistor-grid | solved | | | | | no formula |
 
@@ -29,17 +29,17 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 
 | Circuit | Status | Values | Worst voltage error | Worst current error | Worst relative error | Result |
 |---|---|---|---|---|---|---|
-| 01-divider | solved | 3 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
+| 01-divider | solved | 3 | 0.0e+00 V | 4.3e-19 A | 1.7e-16 | pass |
 | 02-parallel-resistors | solved | 1 | 4.4e-16 V | 0.0e+00 A | 2.7e-16 | pass |
 | 03-bridge-unbalanced | solved | 4 | 8.9e-16 V | 1.7e-18 A | 3.6e-16 | pass |
-| 04-bridge-balanced | solved | 6 | 8.9e-16 V | 1.7e-18 A | 3.9e-16 | pass |
-| 05-shared-load | solved | 5 | 1.8e-15 V | 8.7e-18 A | 6.3e-16 | pass |
+| 04-bridge-balanced | solved | 6 | 8.9e-16 V | 8.7e-19 A | 2.0e-16 | pass |
+| 05-shared-load | solved | 5 | 1.8e-15 V | 1.6e-17 A | 1.1e-15 | pass |
 | 06-floating-source | solved | 3 | 8.9e-16 V | 4.4e-19 A | 1.8e-16 | pass |
 | 07-ammeter | solved | 5 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
 | 08-absorbing-source | solved | 4 | 0.0e+00 V | 1.4e-17 A | 2.0e-16 | pass |
-| 09-r2r-ladder | solved | 12 | 8.9e-16 V | 2.7e-20 A | 2.6e-16 | pass |
+| 09-r2r-ladder | solved | 12 | 8.9e-16 V | 2.7e-20 A | 3.5e-16 | pass |
 | 10-extreme-values | warning | 4 | 1.8e-15 V | 1.7e-15 A | 8.6e-08 | pass |
-| 11-resistor-grid | solved | 25 | 5.3e-15 V | 0.0e+00 A | 1.2e-15 | pass |
+| 11-resistor-grid | solved | 25 | 2.7e-15 V | 2.6e-18 A | 5.6e-16 | pass |
 
 ## Circuits that must be refused
 
