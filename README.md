@@ -2,11 +2,13 @@
 
 # Komvos
 
-A circuit simulator with its own C++ solver, being built to run in the browser.
+A circuit simulator with its own C++ solver, running in the browser.
+
+**[Try it live](https://alexkalamp.github.io/komvos/)**
 
 **Current state: Milestone 3 of 8.** You can draw a circuit of resistors, voltage
 sources and current sources, see its DC voltages and currents, and share it as a
-link. The site is not online yet. Capacitors, inductors and waveforms come next.
+link. Capacitors, inductors and waveforms come next.
 
 ## Build and run
 
@@ -72,3 +74,8 @@ python3 validation/validate.py --write
 ```
 
 See [docs/how-it-works.md](docs/how-it-works.md) for an explanation of the solver.
+
+## Licence
+
+[MIT](LICENSE). The Barlow typeface used on the site has its own
+[open licence](web/public/barlow-font-license.txt).
