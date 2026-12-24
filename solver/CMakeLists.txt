@@ -10,11 +10,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()
+if(EMSCRIPTEN)
+  set(KOMVOS_SANITIZE OFF)
+  set(KOMVOS_TESTS OFF)
+endif()
 option(KOMVOS_SANITIZE "Address and undefined-behaviour sanitizers" ON)
 option(KOMVOS_TESTS "Build the tests (downloads Catch2)" ON)
 
 add_library(komvos_options INTERFACE)
-target_compile_options(komvos_options INTERFACE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+target_compile_options(komvos_options INTERFACE -Wall -Wextra -Wpedantic -Wconversion -Wshadow
+  # Never fuse a*b+c into one operation. WebAssembly cannot, some native
+  # processors can, and we want both builds to give the same digits.
+  -ffp-contract=off)
 if(KOMVOS_SANITIZE)
   target_compile_options(komvos_options INTERFACE
     -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
@@ -25,6 +32,23 @@ add_library(komvos_solver STATIC
   src/value.cpp src/parser.cpp src/topology.cpp src/lu.cpp src/dc.cpp)
 target_include_directories(komvos_solver PUBLIC include)
 target_link_libraries(komvos_solver PRIVATE komvos_options)
+
+if(EMSCRIPTEN)
+  # The browser build: komvos.mjs, komvos.wasm and TypeScript definitions.
+  set(WEB_OUT ${CMAKE_CURRENT_SOURCE_DIR}/../web/src/wasm)
+  file(MAKE_DIRECTORY ${WEB_OUT})
+  add_executable(komvos_wasm wasm/bindings.cpp)
+  target_link_libraries(komvos_wasm PRIVATE komvos_solver komvos_options)
+  target_link_options(komvos_wasm PRIVATE
+    -lembind -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker
+    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB
+    # Lets the tests load the .wasm file in Node, which cannot fetch it.
+    -sINCOMING_MODULE_JS_API=wasmBinary
+    --emit-tsd ${WEB_OUT}/komvos.d.mts)
+  set_target_properties(komvos_wasm PROPERTIES
+    OUTPUT_NAME komvos SUFFIX .mjs RUNTIME_OUTPUT_DIRECTORY ${WEB_OUT})
+  return()
+endif()
 
 add_executable(komvos cli/main.cpp)
 target_link_libraries(komvos PRIVATE komvos_solver komvos_options)
