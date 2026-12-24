@@ -1,0 +1,11 @@
+* Fifth-order Butterworth low-pass, 1 MHz, 50 ohm at both ends
+V1 in 0 AC 2
+R1 in a 50
+C1 a 0 1.967n
+L1 a b 12.88u
+C2 b 0 6.366n
+L2 b out 12.88u
+C3 out 0 1.967n
+R2 out 0 50
+.ac dec 20 10k 100meg
+.end

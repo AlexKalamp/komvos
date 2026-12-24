@@ -1,0 +1,6 @@
+* The middle node has no DC path to ground. AC does not need one
+V1 in 0 AC 1
+C1 in out 1n
+C2 out 0 3n
+.ac dec 5 1 1g
+.end

@@ -1,0 +1,7 @@
+* A current source driving a parallel RLC tank
+I1 0 out AC 1m
+R1 out 0 10k
+L1 out 0 100u
+C1 out 0 1n
+.ac dec 40 10k 10meg
+.end

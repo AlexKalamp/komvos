@@ -1,0 +1,11 @@
+* A follower driving a capacitor through a long wire
+V1 vcc 0 12
+V2 in 0 DC 6 AC 1
+R1 in b 10k
+R2 e 0 1k
+Q1 vcc b e QX
+L1 e out 1u
+C1 out 0 1n
+.model QX NPN(IS=10f BF=200 BR=2)
+.ac dec 20 1k 100meg
+.end

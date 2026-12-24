@@ -1,0 +1,10 @@
+* A transistor that is fully on passes almost none of the signal
+V1 vcc 0 5
+V2 in 0 DC 5 AC 1
+R1 vcc c 1k
+R2 in b 10k
+Q1 c b 0 QX
+C1 c b 10p
+.model QX NPN(IS=10f BF=100 BR=1)
+.ac dec 5 1k 1g
+.end

@@ -1,0 +1,6 @@
+* The AC size of a source is separate from its waveform over time
+V1 in 0 SIN(2 5 1k) AC 1 -30
+R1 in out 1k
+L1 out 0 10m
+.ac oct 3 100 1meg
+.end

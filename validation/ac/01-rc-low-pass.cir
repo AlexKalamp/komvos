@@ -1,0 +1,6 @@
+* RC low-pass filter: -3 dB and -45 degrees at 1/(2 pi R C) = 1.59 kHz
+V1 in 0 AC 1
+R1 in out 1k
+C1 out 0 100n
+.ac dec 10 1 1meg
+.end

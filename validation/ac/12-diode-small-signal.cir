@@ -1,0 +1,8 @@
+* A diode carrying 1 mA acts as a resistor of about 26 ohm to a small signal
+V1 in 0 DC 5 AC 1
+R1 in out 4.3k
+D1 out 0 DX
+C1 out 0 1u
+.model DX D(IS=10f N=1)
+.ac dec 10 10 10meg
+.end

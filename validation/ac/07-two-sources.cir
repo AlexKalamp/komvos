@@ -1,0 +1,8 @@
+* Two sources of different size and phase
+V1 a 0 AC 1
+V2 b 0 AC 2 90
+R1 a out 1k
+R2 b out 2k
+C1 out 0 47n
+.ac dec 10 10 1meg
+.end
