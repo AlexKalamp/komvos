@@ -85,6 +85,27 @@ TEST_CASE("starting from the steady state, nothing moves") {
     CHECK(worst(r, amperes(r, "L1"), [](double) { return 2.5e-3; }) < 1e-12);
 }
 
+TEST_CASE("the rounding estimate is judged against the whole run, not its quiet start") {
+    const std::string rlc = "V1 in 0 5\nR1 in a 10\nL1 a out 1m\nC1 out 0 1u\n";
+    // Settled: no current flows, so there is no current to compare rounding with.
+    const auto idle = run(rlc, 2e-4, Start::SteadyState);
+    CHECK(idle.status == Status::Solved);
+    CHECK(idle.current_error < 1e-9);
+    // The largest values come later than the first, very short steps.
+    const auto ringing = run(rlc, 2e-4);
+    CHECK(ringing.status == Status::Solved);
+    CHECK(ringing.estimated_error < 1e-6);
+    // Nothing at all happens before the pulse.
+    CHECK(run("V1 a 0 PULSE(0 5 1m 1n 1n 1m 5m)\nR1 a b 1k\nC1 b 0 1u\n", 5e-3, Start::SteadyState).status == Status::Solved);
+    // All zero, always.
+    CHECK(run("V1 a 0 0\nR1 a b 1k\nC1 b 0 1u\n", 5e-3).status == Status::Solved);
+}
+
+TEST_CASE("part values too far apart are still reported") {
+    const auto r = run("V1 a 0 1\nR1 a b 1f\nR2 b 0 1t\nC1 b 0 1p\n", 1.0);
+    CHECK(r.status != Status::Solved);
+}
+
 TEST_CASE("fixed steps: backward Euler is first order, trapezoidal second") {
     const auto error = [](Method method, int steps) {
         TransientSettings settings;
@@ -133,6 +154,38 @@ TEST_CASE("a capacitor straight across a source: the jump at time zero does not 
     REQUIRE(r.status == Status::Solved);
     CHECK(worst(r, amperes(r, "C1"), [](double) { return 0.0; }) < 1e-9);
     CHECK(worst(r, volts(r, "a"), [](double) { return 5.0; }) < 1e-12);
+}
+
+TEST_CASE("a large capacitor next to a light load gives clean currents") {
+    // Tiny steps multiply the rounding of 5 V by C / step, up to 1e8.
+    for (const char* netlist : {"V1 a 0 5\nC1 a 0 100u\nR1 a 0 10k\n", "C1 a 0 100u IC=5\nR1 a 0 10k\n"}) {
+        const auto r = run(netlist, 1e-3);
+        REQUIRE(r.status == Status::Solved);
+        CHECK(worst(r, amperes(r, "R1"), [](double) { return 5e-4; }) < 1e-6);
+        CHECK(r.kcl_error < 1e-12);
+    }
+}
+
+TEST_CASE("a sine across a capacitor, with much faster parts elsewhere") {
+    // The first steps are far shorter than the instant used to find the values at zero.
+    const auto r = run("V1 n1 0 SIN(0 2 1k)\nR1 n1 n2 393\nR2 n2 n3 1.84k\nR3 n3 0 5.85\nL1 0 n2 104u\nL2 n3 0 28.5u\n"
+                       "L3 n1 n2 149n\nC4 n1 0 60.2n\n", 2e-3);
+    REQUIRE(r.status == Status::Solved);
+    const double w = 2000 * std::numbers::pi;
+    CHECK(worst(r, amperes(r, "C4"), [w](double t) { return 60.2e-9 * 2 * w * std::cos(w * t); }) < 1e-3 * 60.2e-9 * 4 * w);
+}
+
+TEST_CASE("a circuit that is almost still is not refused") {
+    // What is left of each change is then far below the rounding of the voltages.
+    CHECK(run("V1 n1 0 PULSE(-3 3 0 1u 1u 5u 20u)\nR1 n1 n2 1.84k\nR2 n2 n3 166\nR3 n3 0 4.2k\nC1 0 n1 74.9p\n", 4.4e-4,
+              Start::SteadyState).status == Status::Solved);
+    CHECK(run("V1 n1 0 PULSE(0 5 10u 1n 1n 200u 1m)\nR1 n1 n2 1.75\nR2 n2 n3 621k\nR3 n3 n4 823\nR4 n4 n5 323k\nR5 n5 0 95.3k\n"
+              "L1 n2 n4 2.04u\nC2 n1 n2 5.74p\nL3 n4 n5 7.26u\nL4 n5 0 1.27m\n", 4.5e-4).status == Status::Solved);
+}
+
+TEST_CASE("a charged capacitor across a sine that starts at zero") {
+    const auto r = run("V1 a 0 SIN(0 2 1k)\nC1 a 0 1u IC=1\nR1 a b 1k\nC2 b 0 1n\n", 2e-3);
+    CHECK(r.status == Status::Solved);
 }
 
 TEST_CASE("charge is shared between capacitors in series") {

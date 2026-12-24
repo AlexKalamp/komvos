@@ -1,4 +1,4 @@
-// Browser bindings: turns a DcResult into a JavaScript object. No solver logic
+// Browser bindings: turns results into JavaScript objects. No solver logic
 // belongs here. Numbers are passed as Float64Array, not as text.
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
@@ -7,11 +7,13 @@
 #include <vector>
 
 #include "komvos/dc.hpp"
+#include "komvos/transient.hpp"
 #include "komvos/value.hpp"
 
 using emscripten::val;
 
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsDcResult);
+EMSCRIPTEN_DECLARE_VAL_TYPE(JsTransientResult);
 
 namespace {
 
@@ -25,17 +27,17 @@ val to_js(const std::vector<std::string>& strings) { return val::array(strings);
 const char* kind_name(komvos::PartKind kind) {
     switch (kind) {
         case komvos::PartKind::Resistor: return "resistor";
+        case komvos::PartKind::Capacitor: return "capacitor";
+        case komvos::PartKind::Inductor: return "inductor";
         case komvos::PartKind::VoltageSource: return "voltage-source";
         case komvos::PartKind::CurrentSource: return "current-source";
     }
     return "?";
 }
 
-JsDcResult solve_dc(const std::string& netlist) {
-    const komvos::DcResult r = komvos::solve_dc(netlist);
-
-    val diagnostics = val::array();
-    for (const auto& d : r.diagnostics) {
+val to_js(const std::vector<komvos::Diagnostic>& diagnostics) {
+    val out = val::array();
+    for (const auto& d : diagnostics) {
         val item = val::object();
         item.set("severity", std::string(d.severity == komvos::Severity::Error ? "error" : "warning"));
         item.set("code", std::string(to_string(d.code)));
@@ -43,8 +45,53 @@ JsDcResult solve_dc(const std::string& netlist) {
         item.set("line", d.line);
         item.set("parts", to_js(d.parts));
         item.set("nodes", to_js(d.nodes));
-        diagnostics.call<void>("push", item);
+        out.call<void>("push", item);
     }
+    return out;
+}
+
+// All signals in one array, one after the other.
+val to_js(const std::vector<std::vector<double>>& signals) {
+    const std::size_t length = signals.empty() ? 0 : signals[0].size();
+    val out = val::global("Float64Array").new_(static_cast<double>(signals.size() * length));
+    for (std::size_t i = 0; i < signals.size(); ++i)
+        out.call<void>("set", val(emscripten::typed_memory_view(length, signals[i].data())), static_cast<double>(i * length));
+    return out;
+}
+
+JsTransientResult solve_transient(const std::string& netlist, double stop, bool steady) {
+    const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+    komvos::TransientResult r;
+    komvos::TransientSettings settings;
+    if (!parsed.ok()) {
+        r.diagnostics = parsed.errors;
+    } else {
+        if (const auto from_netlist = komvos::transient_settings(parsed)) {
+            settings = *from_netlist;
+        } else {
+            settings.stop = stop == 0.0 ? komvos::suggest_stop_time(parsed.circuit) : stop;
+            settings.start = steady ? komvos::Start::SteadyState : komvos::Start::InitialConditions;
+        }
+        settings.max_values = 5'000'000;  // 40 MB, copied once on its way to the page
+        r = komvos::solve_transient(parsed.circuit, settings);
+    }
+    val out = val::object();
+    out.set("status", std::string(to_string(r.status)));
+    out.set("diagnostics", to_js(r.diagnostics));
+    out.set("stop", settings.stop);
+    out.set("times", to_js(r.times));
+    out.set("nodes", to_js(r.nodes));
+    out.set("voltages", to_js(r.voltages));
+    out.set("parts", to_js(r.parts));
+    out.set("currents", to_js(r.currents));
+    out.set("kclError", r.kcl_error);
+    out.set("voltageError", r.voltage_error);
+    out.set("currentError", r.current_error);
+    return JsTransientResult(out);
+}
+
+JsDcResult solve_dc(const std::string& netlist) {
+    const komvos::DcResult r = komvos::solve_dc(netlist);
 
     std::vector<std::string> nodes, parts, kinds;
     std::vector<double> voltages, currents;
@@ -60,7 +107,7 @@ JsDcResult solve_dc(const std::string& netlist) {
 
     val out = val::object();
     out.set("status", std::string(to_string(r.status)));
-    out.set("diagnostics", diagnostics);
+    out.set("diagnostics", to_js(r.diagnostics));
     out.set("nodes", to_js(nodes));
     out.set("voltages", to_js(voltages));
     out.set("parts", to_js(parts));
@@ -88,7 +135,7 @@ EMSCRIPTEN_BINDINGS(komvos) {
   nodes: string[];
   voltages: Float64Array<ArrayBuffer>;
   parts: string[];
-  kinds: ("resistor" | "voltage-source" | "current-source")[];
+  kinds: ("resistor" | "capacitor" | "inductor" | "voltage-source" | "current-source")[];
   currents: Float64Array<ArrayBuffer>;
   unknowns: number;
   equationError: number;
@@ -96,4 +143,22 @@ EMSCRIPTEN_BINDINGS(komvos) {
   estimatedError: number;
 })");
     emscripten::function("solveDc", &solve_dc);
+
+    // times.length values per signal: node i has voltages[i * times.length + t].
+    // stop is in seconds; 0 lets the solver choose, and the result says what it
+    // chose. steady starts from the DC solution. A .tran line overrides both.
+    emscripten::register_type<JsTransientResult>("TransientResult", R"({
+  status: "solved" | "warning" | "failed";
+  diagnostics: { severity: "error" | "warning"; code: string; message: string; line: number; parts: string[]; nodes: string[] }[];
+  stop: number;
+  times: Float64Array<ArrayBuffer>;
+  nodes: string[];
+  voltages: Float64Array<ArrayBuffer>;
+  parts: string[];
+  currents: Float64Array<ArrayBuffer>;
+  kclError: number;
+  voltageError: number;
+  currentError: number;
+})");
+    emscripten::function("solveTransient(netlist, stop, steady)", &solve_transient);
 }

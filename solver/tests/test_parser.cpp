@@ -4,6 +4,7 @@
 #include <string>
 
 #include "komvos/netlist.hpp"
+#include "komvos/value.hpp"
 
 using namespace komvos;
 
@@ -97,4 +98,13 @@ TEST_CASE("reads capacitors, inductors, waveforms and .tran") {
     REQUIRE(r.tran);
     CHECK(r.tran->stop == 5e-3);
     CHECK(r.tran->use_initial_conditions);
+}
+
+TEST_CASE("values are the nearest double to what was written") {
+    CHECK(*parse_value("200u") == 200e-6);
+    CHECK(*parse_value("4.7k") == 4700.0);
+    CHECK(*parse_value("1.5e2n") == 150e-9);
+    CHECK(*parse_value("3meg") == 3e6);
+    CHECK_FALSE(parse_value("1e999"));
+    CHECK_FALSE(parse_value("1e308k"));
 }

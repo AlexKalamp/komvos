@@ -43,6 +43,12 @@ std::string number(double value) {
 
 bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }
 
+double largest_value(const Waveform& waveform) {
+    if (const auto* w = std::get_if<Sine>(&waveform)) return std::abs(w->offset) + std::abs(w->amplitude);
+    if (const auto* w = std::get_if<Pulse>(&waveform)) return std::max(std::abs(w->low), std::abs(w->high));
+    return std::abs(std::get<Dc>(waveform).value);
+}
+
 // Second divided difference: half the second derivative.
 double second_difference(double t0, double y0, double t1, double y1, double t2, double y2) {
     return ((y2 - y1) / (t2 - t1) - (y1 - y0) / (t1 - t0)) / (t2 - t0);
@@ -51,11 +57,17 @@ double second_difference(double t0, double y0, double t1, double y1, double t2, 
 class Simulation {
 public:
     Simulation(const Circuit& circuit, const TransientSettings& settings)
-        : circuit_(circuit), settings_(settings), mna_(circuit), terms_(mna_.dc_terms()) {
+        : circuit_(circuit), settings_(settings), mna_(circuit), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
             if (p.kind == PartKind::Capacitor || p.kind == PartKind::Inductor)
                 memories_.push_back({k, p.value, p.kind == PartKind::Capacitor, p.initial.value_or(0.0)});
+        }
+        // Known before the first step, and needed there: a sine starts at zero.
+        for (const Part& p : circuit.parts) {
+            double& expected = p.kind == PartKind::VoltageSource || p.kind == PartKind::Capacitor ? expected_voltage_ : expected_current_;
+            if (is_source(p)) expected = std::max(expected, largest_value(p.waveform));
+            else expected = std::max(expected, std::abs(p.initial.value_or(0.0)));
         }
         result_.nodes.assign(circuit.nodes.begin() + 1, circuit.nodes.end());
         for (const Part& p : circuit.parts) {
@@ -89,6 +101,7 @@ public:
         }
         if (auto failure = settings_.fixed ? run_fixed() : run_adaptive()) return fail(*failure);
 
+        if (auto failure = judge_rounding()) return fail(*failure);
         result_.status = Status::Solved;
         if (result_.estimated_error > settings_.checks.warn_error) {
             result_.status = Status::Warning;
@@ -114,13 +127,14 @@ private:
     // capacitor and inductor becomes a straight-line part:
     //   backward Euler:  state' = state + h * rate'
     //   trapezoidal:     state' = state + h * (rate + rate') / 2
-    // where ' marks the new time.
-    MaybeFailure solve_step(double time, double h, Method method) {
+    // where ' marks the new time. trial: the solution itself will be thrown away.
+    MaybeFailure solve_step(double time, double h, Method method, bool trial = false) {
         const bool trapezoidal = method == Method::Trapezoidal;
         for (const Memory& m : memories_) {
             const double slope = (trapezoidal ? 2.0 : 1.0) * m.value / h;
             terms_.slope[m.part] = slope;
-            terms_.offset[m.part] = -slope * m.state - (trapezoidal ? m.value * m.rate : 0.0);
+            terms_.start[m.part] = m.state;
+            terms_.offset[m.part] = trapezoidal ? -m.value * m.rate : 0.0;
         }
         for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
             if (is_source(circuit_.parts[k])) terms_.offset[k] = value_at(circuit_.parts[k].waveform, time);
@@ -132,26 +146,29 @@ private:
             lu_ = Lu::factor(matrix_);
             factored_step_ = h;
             factored_method_ = method;
+            rounding_known_ = false;
             if (!lu_) return Failure{Code::SingularMatrix, "the equations are singular to working precision at " + at(time)};
         }
-        const std::vector<double> b = mna_.right_side(terms_);
-        const std::vector<double> x = lu_->solve(b);
-        if (!std::all_of(x.begin(), x.end(), [](double v) { return std::isfinite(v); }))
+        const Mna::RightSide b = mna_.right_side(guess_, terms_);
+        const std::vector<double> change = lu_->solve(b.values);
+        if (!std::all_of(change.begin(), change.end(), [](double v) { return std::isfinite(v); }))
             return Failure{Code::Inaccurate, "the solution overflowed at " + at(time)};
-        solution_ = mna_.unpack(x, terms_);
+        solution_ = mna_.unpack(guess_, change, terms_);
         largest_voltage_ = std::max(largest_voltage_, largest_magnitude(solution_.volts));
         largest_current_ = std::max(largest_current_, largest_magnitude(solution_.amperes));
-        const Mna::Checks checks = mna_.check(matrix_, b, x, solution_, terms_, settings_.checks.equation_tolerance,
-                                              largest_voltage_, largest_current_);
+        const Mna::Checks checks = mna_.check(matrix_, b, change, solution_, terms_, settings_.checks.equation_tolerance,
+                                              std::max(largest_voltage_, expected_voltage_),
+                                              std::max(largest_current_, expected_current_));
         if (!checks.passed)
             return Failure{Code::Inaccurate, "the solution does not satisfy the circuit equations closely enough at " + at(time)};
-        result_.kcl_error = std::max(result_.kcl_error, checks.kcl_error);
-        if (refactor) {
-            const double error = mna_.rounding_error(*lu_, checks.equation_bound, largest_voltage_, largest_current_);
-            if (!(error <= settings_.checks.fail_error))
-                return Failure{Code::Inaccurate, "estimated rounding error " + number(error) + " is too large at " + at(time) +
-                                                     "; the part values are too far apart for a reliable answer"};
-            result_.estimated_error = std::max(result_.estimated_error, error);
+        if (!trial) result_.kcl_error = std::max(result_.kcl_error, checks.kcl_error);
+        // One estimate per matrix: it depends mostly on the matrix.
+        if (!trial && !rounding_known_) {
+            const Mna::Rounding rounding = mna_.rounding(*lu_, checks.equation_bound, solution_);
+            // Written so that a NaN is kept, and fails later.
+            if (!(rounding.volts <= result_.voltage_error)) result_.voltage_error = rounding.volts;
+            if (!(rounding.amperes <= result_.current_error)) result_.current_error = rounding.amperes;
+            rounding_known_ = true;
         }
 
         next_.time = time;
@@ -167,10 +184,36 @@ private:
         return std::nullopt;
     }
 
+    // Compares the rounding with the largest voltage and current of the run.
+    // That has to wait until the end: early on, both can still be tiny.
+    MaybeFailure judge_rounding() {
+        double volts = largest_voltage_, amperes = largest_current_;
+        // If every current is smaller than its own rounding error, then none
+        // flows, or it is lost in the rounding. Compare with the current that the
+        // largest voltage would drive through the largest resistor, which is the
+        // smallest that could matter. Likewise for voltages.
+        double least = INFINITY, most = 0.0;
+        for (const Part& p : circuit_.parts)
+            if (p.kind == PartKind::Resistor) {
+                least = std::min(least, p.value);
+                most = std::max(most, p.value);
+            }
+        if (most == 0.0) least = most = 1e6;  // no resistors: a cautious guess
+        if (amperes <= result_.current_error) amperes = volts / most;
+        else if (volts <= result_.voltage_error) volts = amperes * least;
+        const auto share = [](double error, double size) { return error == 0.0 ? 0.0 : error / size; };
+        const double v = share(result_.voltage_error, volts), i = share(result_.current_error, amperes);
+        result_.estimated_error = v > i ? v : i;
+        if (v <= settings_.checks.fail_error && i <= settings_.checks.fail_error) return std::nullopt;
+        return Failure{Code::Inaccurate, "estimated rounding error " + number(result_.estimated_error) +
+                                             " is too large; the part values are too far apart for a reliable answer"};
+    }
+
     static std::string at(double time) { return "t = " + number(time) + " s"; }
 
     // Makes the last solution the new starting point.
     MaybeFailure accept(double time) {
+        guess_ = mna_.next_guess(solution_);
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             memories_[i].state = next_.states[i];
             memories_[i].rate = next_.rates[i];
@@ -201,7 +244,8 @@ private:
         largest_voltage_ = largest_magnitude(solution_.volts);
         largest_current_ = largest_magnitude(solution_.amperes);
         result_.kcl_error = dc.kcl_error;
-        result_.estimated_error = dc.estimated_error;
+        result_.voltage_error = dc.estimated_error * largest_voltage_;
+        result_.current_error = dc.estimated_error * largest_current_;
         next_ = {0.0, {}, {}};
         for (const Memory& m : memories_) {
             const Part& p = circuit_.parts[m.part];
@@ -217,15 +261,13 @@ private:
     // straight across a source; the second then gives clean currents.
     MaybeFailure start_from_initial_conditions() {
         const double h = instant(0.0);
-        for (int i = 0; i < 2; ++i) {
-            if (auto failure = solve_step((i + 1) * h, h, Method::BackwardEuler)) return failure;
-            for (std::size_t m = 0; m < memories_.size(); ++m) {
-                memories_[m].state = next_.states[m];
-                memories_[m].rate = next_.rates[m];
-            }
-            // Forget the first step: its currents may be a huge spike.
-            if (i == 0) largest_current_ = 0.0;
-        }
+        if (auto failure = solve_step(0.0, h, Method::BackwardEuler, true)) return failure;
+        for (std::size_t m = 0; m < memories_.size(); ++m) memories_[m].state = next_.states[m];
+        guess_ = mna_.next_guess(solution_);
+        const std::vector<double> states = next_.states;
+        largest_current_ = 0.0;  // the first step's currents may be a huge spike
+        if (auto failure = solve_step(h, h, Method::BackwardEuler)) return failure;
+        next_.states = states;  // those at zero, not an instant later
         return accept(0.0);
     }
 
@@ -248,7 +290,7 @@ private:
     // next step can be judged against them.
     MaybeFailure find_rates_after_corner(double time) {
         const double h = instant(time);
-        if (auto failure = solve_step(time + h, h, Method::BackwardEuler)) return failure;
+        if (auto failure = solve_step(time + h, h, Method::BackwardEuler, true)) return failure;
         history_ = {history_.back()};
         history_.back().rates = next_.rates;
         for (std::size_t i = 0; i < memories_.size(); ++i) memories_[i].rate = next_.rates[i];
@@ -363,6 +405,7 @@ private:
     const TransientSettings& settings_;
     Mna mna_;
     Terms terms_;
+    std::vector<double> guess_;  // starting point for the next solution
     std::vector<Memory> memories_;
     std::vector<double> peaks_;
     std::vector<Point> history_;  // up to 3 accepted points since the last corner
@@ -370,9 +413,11 @@ private:
     Solution solution_;
     Matrix matrix_{0};
     std::optional<Lu> lu_;
+    bool rounding_known_ = false;  // for the matrix in lu_
     double factored_step_ = 0.0;
     Method factored_method_ = Method::BackwardEuler;
-    double largest_voltage_ = 0.0, largest_current_ = 0.0;
+    double largest_voltage_ = 0.0, largest_current_ = 0.0;    // seen so far
+    double expected_voltage_ = 0.0, expected_current_ = 0.0;  // from sources and starting values
     TransientResult result_;
 };
 

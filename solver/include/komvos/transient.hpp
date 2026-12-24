@@ -53,7 +53,11 @@ struct TransientResult {
     std::vector<std::vector<double>> currents;   // [part][time], sign as in DC
     std::size_t rejected_steps = 0;
     double kcl_error = 0.0;        // worst over all steps, as in DcResult
-    double estimated_error = 0.0;  // rounding only, worst over all steps
+    // Estimated rounding error, worst over all steps. The first two are absolute;
+    // the last is relative to the largest voltage or current of the run.
+    double voltage_error = 0.0;  // volts
+    double current_error = 0.0;  // amperes
+    double estimated_error = 0.0;
 };
 
 TransientResult solve_transient(const Circuit& circuit, const TransientSettings& settings);

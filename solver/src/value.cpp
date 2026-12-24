@@ -37,7 +37,8 @@ std::size_t number_length(std::string_view text) {
 }
 
 bool is_unit(std::string_view s) {
-    static constexpr std::array<std::string_view, 7> units{"", "ohm", "ohms", "v", "volt", "volts", "a"};
+    static constexpr std::array<std::string_view, 11> units{"",      "ohm", "ohms", "v",  "volt", "volts",
+                                                             "a",     "f",   "h",    "hz", "s"};
     return std::find(units.begin(), units.end(), s) != units.end();
 }
 
@@ -46,17 +47,15 @@ bool is_unit(std::string_view s) {
 std::optional<double> parse_value(std::string_view text) {
     const std::size_t length = number_length(text);
     if (length == 0) return std::nullopt;
-    const double number = std::strtod(std::string(text.substr(0, length)).c_str(), nullptr);
 
     std::string suffix(text.substr(length));
     for (char& c : suffix)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
 
     // "meg" comes before "m" so that it is not read as milli.
-    static constexpr std::array<std::pair<std::string_view, double>, 9> scales{{
-        {"meg", 1e6}, {"t", 1e12}, {"g", 1e9}, {"k", 1e3}, {"m", 1e-3},
-        {"u", 1e-6}, {"n", 1e-9}, {"p", 1e-12}, {"f", 1e-15}}};
-    double scale = 1.0;
+    static constexpr std::array<std::pair<std::string_view, int>, 9> scales{{
+        {"meg", 6}, {"t", 12}, {"g", 9}, {"k", 3}, {"m", -3}, {"u", -6}, {"n", -9}, {"p", -12}, {"f", -15}}};
+    int scale = 0;  // power of ten
     std::string_view unit = suffix;
     for (const auto& [prefix, factor] : scales) {
         if (unit.starts_with(prefix)) {
@@ -67,7 +66,13 @@ std::optional<double> parse_value(std::string_view text) {
     }
     if (!is_unit(unit) || suffix == "a") return std::nullopt;  // "10A" is ambiguous
 
-    const double value = number * scale;
+    // Read "200u" as 200e-6 in one go. Multiplying 200 by 1e-6 would round twice
+    // and give 0.00019999999999999998.
+    const std::string_view number = text.substr(0, length);
+    const std::size_t e = number.find_first_of("eE");
+    long exponent = scale;
+    if (e != std::string_view::npos) exponent += std::strtol(std::string(number.substr(e + 1)).c_str(), nullptr, 10);
+    const double value = std::strtod((std::string(number.substr(0, e)) + "e" + std::to_string(exponent)).c_str(), nullptr);
     if (!std::isfinite(value)) return std::nullopt;
     return value;
 }

@@ -73,20 +73,20 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
 
     const Terms terms = mna.dc_terms();
     const Matrix a = mna.matrix(terms.slope);
-    const std::vector<double> b = mna.right_side(terms);
+    const std::vector<double> zero(mna.size(), 0.0);
+    const Mna::RightSide b = mna.right_side(zero, terms);
     const auto lu = Lu::factor(a);
     if (!lu)
         return fail(std::move(result), Code::SingularMatrix,
                     "the equations are singular to working precision; the part values are too far apart");
-    const std::vector<double> x = lu->solve(b);
+    const std::vector<double> x = lu->solve(b.values);
     if (!std::all_of(x.begin(), x.end(), [](double v) { return std::isfinite(v); }))
         return fail(std::move(result), Code::Inaccurate, "the solution overflowed; the part values are too extreme");
 
-    const Solution solution = mna.unpack(x, terms);
+    const Solution solution = mna.unpack(zero, x, terms);
     const double largest_voltage = largest_magnitude(solution.volts);
     const double largest_current = largest_magnitude(solution.amperes);
-    const Mna::Checks checks =
-        mna.check(a, b, x, solution, terms, settings.equation_tolerance, largest_voltage, largest_current);
+    const Mna::Checks checks = mna.check(a, b, x, solution, terms, settings.equation_tolerance, largest_voltage, largest_current);
     result.equation_error = checks.equation_error;
     result.kcl_error = checks.kcl_error;
     if (!checks.passed)
