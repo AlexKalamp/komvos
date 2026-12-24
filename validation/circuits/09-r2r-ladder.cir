@@ -1,0 +1,14 @@
+* 4-bit R-2R ladder converter, 5 V reference, code 1011 (11 of 16)
+VB0 d0 0 5
+VB1 d1 0 5
+VB2 d2 0 0
+VB3 d3 0 5
+RT n0 0 20k
+RB0 d0 n0 20k
+RB1 d1 n1 20k
+RB2 d2 n2 20k
+RB3 d3 out 20k
+RS0 n0 n1 10k
+RS1 n1 n2 10k
+RS2 n2 out 10k
+.end

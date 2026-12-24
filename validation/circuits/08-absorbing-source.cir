@@ -1,0 +1,5 @@
+* 12 V source charging a 5 V source, which absorbs power
+V1 a 0 12
+R1 a b 100
+V2 b 0 5
+.end

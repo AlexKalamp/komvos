@@ -1,0 +1,6 @@
+* Three voltage sources in a loop
+V1 a 0 5
+V2 b a 3
+V3 b 0 9
+R1 b 0 1k
+.end

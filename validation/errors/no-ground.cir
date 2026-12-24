@@ -1,0 +1,4 @@
+* No ground anywhere
+V1 a b 5
+R1 a b 1k
+.end

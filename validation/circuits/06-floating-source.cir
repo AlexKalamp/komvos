@@ -1,0 +1,6 @@
+* Voltage source between two ungrounded nodes
+I1 0 a 5m
+V1 a b 5
+R1 a 0 1k
+R2 b 0 2k
+.end

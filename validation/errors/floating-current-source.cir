@@ -1,0 +1,6 @@
+* Node x reaches ground only through a current source
+V1 in 0 5
+R1 in 0 1k
+I1 0 x 1m
+R2 x y 1k
+.end

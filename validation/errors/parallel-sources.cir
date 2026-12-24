@@ -1,0 +1,5 @@
+* Two equal sources in parallel: their share of the current is undefined
+V1 a 0 5
+V2 a 0 5
+R1 a 0 1k
+.end

@@ -1,0 +1,6 @@
+* 0 V source used as an ammeter
+V1 in 0 10
+R1 in a 1k
+VM a b 0
+R2 b 0 4k
+.end

@@ -1,0 +1,7 @@
+* Resistances nine orders of magnitude apart
+V1 in 0 10
+R1 in a 1
+R2 a 0 1g
+R3 a b 1g
+R4 b 0 1
+.end

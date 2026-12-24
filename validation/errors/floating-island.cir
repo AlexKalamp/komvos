@@ -1,0 +1,6 @@
+* R2 and R3 form an island with no link to ground
+V1 in 0 5
+R1 in 0 1k
+R2 x y 1k
+R3 x y 2k
+.end

@@ -1,0 +1,9 @@
+* Balanced Wheatstone bridge: VM is an ammeter that should read zero
+V1 in 0 10
+R1 in a 1k
+R2 a 0 2k
+R3 in b 3k
+R4 b 0 6k
+R5 a x 5k
+VM x b 0
+.end

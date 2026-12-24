@@ -1,0 +1,7 @@
+* Two unequal sources sharing one load
+V1 a 0 12
+R1 a out 100
+V2 b 0 9
+R2 b out 47
+R3 out 0 1k
+.end

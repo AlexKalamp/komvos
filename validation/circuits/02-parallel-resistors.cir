@@ -1,0 +1,6 @@
+* Current source pushing 3 mA into three parallel resistors
+I1 0 out 3m
+R1 out 0 1k
+R2 out 0 2k
+R3 out 0 3k
+.end
