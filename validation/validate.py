@@ -21,6 +21,18 @@ HERE = Path(__file__).resolve().parent
 NGSPICE_RELATIVE, NGSPICE_FLOOR = 1e-3, {"V": 1e-6, "A": 1e-9}
 EXACT_RELATIVE, EXACT_FLOOR = 1e-9, {"V": 1e-12, "A": 1e-15}
 
+# Misses that Alex has reviewed and accepted. They stay in the table as misses
+# and their limit stays the same. The run still fails if one gets worse than
+# "worst", or starts to pass, so that this list cannot go stale.
+KNOWN_MISSES = {
+    ("10-extreme-values", "exact"): {
+        "worst": 2e-7,
+        "reason": "V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision "
+                  "voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of "
+                  "the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.",
+    },
+}
+
 # What each circuit in errors/ must report.
 EXPECTED_ERRORS = {
     "no-ground": {"no-ground"},
@@ -60,9 +72,16 @@ class Comparison:
                 if not error <= max(relative * float(abs(value)), floor[unit]):
                     self.passed = False
 
-    def cells(self):
+    def acceptable(self, known):
+        """Passes, or is a known miss that still misses and is no worse."""
+        if known is None:
+            return self.passed
+        return not self.passed and self.worst_relative <= known["worst"]
+
+    def cells(self, known=None):
+        verdict = "pass" if self.passed else "**MISS** (known)" if self.acceptable(known) else "**FAIL**"
         return (f"{self.worst['V']:.1e} V | {self.worst['A']:.1e} A | {self.worst_relative:.1e} | "
-                f"{'pass' if self.passed else '**FAIL**'}")
+                f"{verdict}")
 
 
 def main():
@@ -87,8 +106,11 @@ def main():
 
         if path.stem in EXACT:
             c = Comparison(ours, EXACT[path.stem](), EXACT_RELATIVE, EXACT_FLOOR)
-            exact_rows.append(f"| {path.stem} | {status} | {c.count} | {c.cells()} |")
-            ok &= c.passed
+            known = KNOWN_MISSES.get((path.stem, "exact"))
+            exact_rows.append(f"| {path.stem} | {status} | {c.count} | {c.cells(known)} |")
+            ok &= c.acceptable(known)
+            if known and c.passed:
+                print(f"{path.stem} now passes: remove it from KNOWN_MISSES")
         else:
             exact_rows.append(f"| {path.stem} | {status} | | | | | no formula |")
 
@@ -120,6 +142,8 @@ Limit: relative error {EXACT_RELATIVE:g}, or {EXACT_FLOOR['V']:g} V / {EXACT_FLO
 
 {header}{chr(10).join(exact_rows)}
 
+{chr(10).join(f"Known miss, {name}: {miss['reason']}" for (name, _), miss in KNOWN_MISSES.items())}
+
 ## Against ngspice {', '.join(sorted(versions))}
 
 Limit: relative error {NGSPICE_RELATIVE:g}, or {NGSPICE_FLOOR['V']:g} V / {NGSPICE_FLOOR['A']:g} A for values near zero.
@@ -135,7 +159,7 @@ Limit: relative error {NGSPICE_RELATIVE:g}, or {NGSPICE_FLOOR['V']:g} V / {NGSPI
     print(report)
     if options.write:
         (HERE / "results.md").write_text(report)
-    print("ALL PASS" if ok else "FAILURES FOUND")
+    print("OK: no unexpected results" if ok else "FAILURES FOUND")
     return 0 if ok else 1
 
 

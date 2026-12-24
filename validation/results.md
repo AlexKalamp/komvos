@@ -18,8 +18,10 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 07-ammeter | solved | 5 | 0.0e+00 V | 4.2e-20 A | 2.1e-17 | pass |
 | 08-absorbing-source | solved | 4 | 0.0e+00 V | 7.2e-18 A | 1.0e-16 | pass |
 | 09-r2r-ladder | solved | 12 | 8.9e-16 V | 2.9e-20 A | 3.7e-16 | pass |
-| 10-extreme-values | warning | 4 | 1.7e-15 V | 1.7e-15 A | 8.3e-08 | **FAIL** |
+| 10-extreme-values | warning | 4 | 1.7e-15 V | 1.7e-15 A | 8.3e-08 | **MISS** (known) |
 | 11-resistor-grid | solved | | | | | no formula |
+
+Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
 ## Against ngspice 47
 
