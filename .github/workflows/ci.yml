@@ -1,0 +1,36 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 7.0.5
+          actions-cache-folder: emsdk-cache
+
+      # ngspice is not needed: its results are saved in validation/reference.
+      - name: Build and test the native solver
+        run: |
+          cmake -S solver -B build
+          cmake --build build -j 4
+          ctest --test-dir build -j 4 --output-on-failure
+
+      - name: Build the site and test it
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npm test
+          npm run test:browser
