@@ -22,6 +22,8 @@ enum class Code {
     VoltageSourceLoop,
     TooLarge,
     InvalidTime,
+    InvalidFrequency,
+    NoAcSource,
     // Solving
     NoConvergence,
     SingularMatrix,

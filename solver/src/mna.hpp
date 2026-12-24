@@ -2,6 +2,7 @@
 // The circuit equations, shared by every analysis. Private to the solver.
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -78,6 +79,26 @@ public:
 
     Matrix matrix(const Terms& terms) const;
 
+    // The same equations for AC, where voltages and currents are complex and a
+    // capacitor or inductor is also a straight line, with an imaginary slope.
+    ComplexMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const;
+
+    // What each part adds to the matrix, one by one, for showing to people.
+    // Here branch rows are not divided by their slope.
+    struct Entry {
+        std::size_t part, row, col;
+        Complex value;
+    };
+    std::vector<Entry> entries(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const;
+
+    // The unknown that is the current of this part, if it has one.
+    std::optional<std::size_t> branch_row(std::size_t part) const {
+        return has_branch(circuit_.parts[part]) ? std::optional(branch_row_[part]) : std::nullopt;
+    }
+    // What a branch row is divided by, inverted.
+    template <class T>
+    static double row_scale(T slope);
+
     struct RightSide {
         std::vector<double> values;  // b - A * guess
         // Size of the results that were rounded on the way to each value. The
@@ -119,6 +140,10 @@ public:
     Rounding rounding(const Lu& lu, const std::vector<double>& equation_bound, const Solution& solution) const;
 
 private:
+    // Calls add(part, row, column, value) for everything that the parts put in the matrix.
+    template <class T, class Add>
+    void stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& transistors, bool scaled, Add&& add) const;
+
     bool has_branch(const Part& p) const {
         return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || (capacitor_branches_ && p.kind == PartKind::Capacitor);
     }

@@ -40,6 +40,10 @@ struct Part {
     NodeId c = ground;   // transistors only
     double value = 0.0;  // ohm, farad or henry; resistors, capacitors and inductors only
     Waveform waveform;   // sources only
+    // Sources only: size and phase of the sine used in AC analysis, which has
+    // nothing to do with the waveform. The phase is in degrees.
+    double ac_amplitude = 0.0;
+    double ac_phase = 0.0;
     // Capacitor voltage V(a) - V(b), or inductor current from a to b.
     std::optional<double> initial;
     Model model;         // diodes and transistors only
@@ -64,9 +68,19 @@ struct TranCommand {
     bool use_initial_conditions = false;
 };
 
+// .ac dec|oct|lin points start stop
+struct AcCommand {
+    enum class Spacing { Decade, Octave, Linear };
+    Spacing spacing = Spacing::Decade;
+    std::size_t points = 0;  // per decade, per octave, or in all
+    double start = 0.0;      // hertz
+    double stop = 0.0;
+};
+
 struct ParseResult {
     Circuit circuit;
     std::optional<TranCommand> tran;
+    std::optional<AcCommand> ac;  // never together with tran
     std::vector<Diagnostic> errors;  // every problem found, not just the first
     bool ok() const { return errors.empty(); }
 };
@@ -83,12 +97,14 @@ struct ParseResult {
 //   [DC] value
 //   SIN(offset amplitude frequency)
 //   PULSE(low high delay rise fall width period)
-// and models, which may come before or after the parts that use them, are
+// with or without "AC amplitude [degrees]" after it. "AC ..." alone means 0 at DC,
+// Models, which may come before or after the parts that use them, are
 //   .model name D(IS=amperes N=number)
 //   .model name NPN(IS=amperes BF=number BR=number)
 // Other model parameters are refused rather than ignored.
 // "*" starts a comment line and ";" a comment at the end of a line. Ground is
-// "0" or "gnd". ".tran step stop [uic]" asks for a transient analysis, ".op" is
+// "0" or "gnd". ".tran step stop [uic]" asks for a transient analysis,
+// ".ac dec|oct|lin points start stop" for a frequency sweep, ".op" is
 // accepted, and ".end" ends the netlist. Unlike SPICE, the first line is NOT a
 // title: it is read like any other. Pulse edges must take some time.
 ParseResult parse_netlist(std::string_view text);

@@ -83,11 +83,15 @@ private:
             read_tran(tokens);
             return false;
         }
+        if (command == ".ac") {
+            read_ac(tokens);
+            return false;
+        }
         if (command == ".model") {
             read_model(line);
             return false;
         }
-        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .op and .end are");
+        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .ac, .op and .end are");
         return false;
     }
 
@@ -97,7 +101,24 @@ private:
         const auto step = parse_value(tokens[1]), stop = parse_value(tokens[2]);
         if (!step || !stop || *step <= 0.0 || *stop <= 0.0)
             return error(Code::InvalidValue, ".tran: the step and stop time must be greater than zero, as in .tran 1u 5m");
+        if (result_.ac) return error(Code::Syntax, "use either .tran or .ac, not both");
         result_.tran = TranCommand{*step, *stop, uic};
+    }
+
+    void read_ac(const std::vector<std::string_view>& tokens) {
+        const std::string spacing = tokens.size() == 5 ? lower(tokens[1]) : "";
+        if (spacing != "dec" && spacing != "oct" && spacing != "lin")
+            return error(Code::Syntax, "expected '.ac dec points start stop', with dec, oct or lin");
+        const auto points = parse_value(tokens[2]), start = parse_value(tokens[3]), stop = parse_value(tokens[4]);
+        if (!points || *points < 1.0 || *points > 1e9 || *points != std::floor(*points))
+            return error(Code::InvalidValue, ".ac: " + quoted(tokens[2]) + " is not a whole number of points");
+        if (!start || !stop || *start <= 0.0 || *stop < *start)
+            return error(Code::InvalidValue, ".ac: the frequencies must be greater than zero and rising, as in .ac dec 10 1 1meg");
+        if (result_.tran) return error(Code::Syntax, "use either .tran or .ac, not both");
+        result_.ac = AcCommand{spacing == "dec"   ? AcCommand::Spacing::Decade
+                               : spacing == "oct" ? AcCommand::Spacing::Octave
+                                                  : AcCommand::Spacing::Linear,
+                               static_cast<std::size_t>(*points), *start, *stop};
     }
 
     // .model name type(key=value key=value), where the brackets are optional.
@@ -192,7 +213,7 @@ private:
         const bool diode = part.kind == PartKind::Diode, transistor = part.kind == PartKind::Npn;
         const std::string form = diode        ? name + " anode cathode model"
                                  : transistor ? name + " collector base emitter model"
-                                              : name + " node node " + (source ? "[DC] value" : stores ? "value [IC=value]" : "value");
+                                              : name + " node node " + (source ? "[DC] value [AC amplitude [degrees]]" : stores ? "value [IC=value]" : "value");
         const std::size_t nodes = transistor ? 3 : 2;
         if (tokens.size() < nodes + 2) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
         for (std::size_t i = 1; i <= nodes; ++i)
@@ -205,7 +226,14 @@ private:
             wanted_models_.push_back({result_.circuit.parts.size(), std::string(tokens[nodes + 1])});
         } else if (source) {
             const std::size_t rest = static_cast<std::size_t>(tokens[3].data() - line.data());
-            if (!read_waveform(name, line.substr(rest), form, part.waveform)) return;
+            std::string_view waveform = line.substr(rest);
+            const auto ac = std::find_if(tokens.begin() + 3, tokens.end(), [](std::string_view t) { return lower(t) == "ac"; });
+            if (ac != tokens.end()) {
+                if (!read_ac_value(name, {ac + 1, tokens.end()}, form, part)) return;
+                waveform = line.substr(rest, static_cast<std::size_t>(ac->data() - tokens[3].data()));
+            }
+            if (ac == tokens.begin() + 3) part.waveform = Dc{0.0};
+            else if (!read_waveform(name, waveform, form, part.waveform)) return;
         } else {
             if (tokens.size() > (stores ? 5u : 4u)) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
             const auto value = parse_value(tokens[3]);
@@ -239,6 +267,23 @@ private:
               {name});
     }
 
+    // What follows "AC" on the line of a source.
+    bool read_ac_value(const std::string& name, const std::vector<std::string_view>& words, const std::string& form, Part& out) {
+        if (words.empty() || words.size() > 2) {
+            error(Code::Syntax, name + ": expected '" + form + "'", {name});
+            return false;
+        }
+        for (const auto word : words)
+            if (!parse_value(word)) {
+                bad_value(name, word);
+                return false;
+            }
+        out.ac_amplitude = *parse_value(words[0]);
+        if (words.size() == 2) out.ac_phase = *parse_value(words[1]);
+        if (out.ac_amplitude < 0.0) error(Code::InvalidValue, name + ": the AC amplitude cannot be negative; use a phase of 180", {name});
+        return out.ac_amplitude >= 0.0;
+    }
+
     // Reads "5", "DC 5", "SIN(...)" or "PULSE(...)". Reports any error itself
     // and returns false.
     bool read_waveform(const std::string& name, std::string_view text, const std::string& form, Waveform& out) {
@@ -246,8 +291,7 @@ private:
         if (open == std::string_view::npos) {
             auto words = split(text);
             const std::string first = lower(words[0]);
-            if (first == "ac" || first == "pwl" || first == "exp" || first == "sffm" || first == "am" ||
-                (words.size() > 1 && lower(words.back()).find_first_of("0123456789") == 0 && lower(words[words.size() - 2]) == "ac")) {
+            if (first == "pwl" || first == "exp" || first == "sffm" || first == "am") {
                 error(Code::Unsupported, name + ": only DC, SIN and PULSE sources are supported so far", {name});
                 return false;
             }

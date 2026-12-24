@@ -52,6 +52,10 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
 
         std::vector<double> wanted = devices_.voltages(solution.volts);
         const bool held_back = settings_.limit_junctions && devices_.limit(at, wanted);
+        if (record) {
+            const double gap = devices_.mismatch(mna_, solution, at, terms, settings_.device_tolerance).largest;
+            record->push_back({{solution.volts.begin() + 1, solution.volts.end()}, change_now, gap, held_back, used});
+        }
         if (settled && !held_back) {
             mismatch = devices_.mismatch(mna_, solution, at, terms, settings_.device_tolerance);
             if (mismatch.within) return true;

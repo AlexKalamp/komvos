@@ -38,7 +38,7 @@ TEST_CASE("a wrong line gives one error with its line number") {
         {"R2 a! 0 1k", Code::Syntax}, {"X1 a 0 1k", Code::Syntax}, {"+ 5", Code::Syntax}, {"R$ a 0 1k", Code::Syntax},
         {"R2 a 0 zero", Code::InvalidValue}, {"R2 a 0 0", Code::InvalidValue}, {"R2 a 0 -5", Code::InvalidValue},
         {"R2 a 0 1e-320", Code::InvalidValue}, {"r1 a 0 1k", Code::DuplicateName},
-        {"D1 a 0 dx", Code::UnknownModel}, {"Q1 a b c qx", Code::UnknownModel}, {"M1 a b c d nx", Code::Syntax}, {".ac dec 10 1 1k", Code::Unsupported},
+        {"D1 a 0 dx", Code::UnknownModel}, {"Q1 a b c qx", Code::UnknownModel}, {"M1 a b c d nx", Code::Syntax}, {".ac dec 10 1k 1", Code::InvalidValue},
         {"C1 a 0 0", Code::InvalidValue}, {"L1 a 0 -1m", Code::InvalidValue}, {"C1 a 0 1u IC=x", Code::InvalidValue},
         {"C1 a 0 1u 5", Code::Syntax}, {"R2 a 0 1k IC=5", Code::Syntax}, {"C1 a 0", Code::Syntax},
         {"V2 a 0 SIN(0 1)", Code::Syntax}, {"V2 a 0 SIN(0 1 1k 5)", Code::Syntax}, {"V2 a 0 SIN(0 1 1k", Code::Syntax},
@@ -48,7 +48,7 @@ TEST_CASE("a wrong line gives one error with its line number") {
         {"V2 a 0 PULSE(0 5 0 1u 1u 1m 1m)", Code::InvalidValue}, {"V2 a 0 PWL(0 0 1 1)", Code::Unsupported},
         {".tran 1u", Code::Syntax}, {".tran 0 1m", Code::InvalidValue}, {".tran 1u -1m", Code::InvalidValue},
         {".tran 1u 1m 0", Code::Syntax},
-        {"V2 a 0 DC 5 AC 1", Code::Unsupported}}));
+        {"V2 a 0 DC 5 AC x", Code::InvalidValue}}));
     CAPTURE(line);
     const auto r = parse_netlist("* title\nR1 a 0 1k\n" + line + "\n");
     REQUIRE(r.errors.size() == 1);

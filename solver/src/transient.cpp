@@ -6,6 +6,7 @@
 #include <numbers>
 #include <utility>
 
+#include "capture.hpp"
 #include "komvos/lu.hpp"
 #include "komvos/topology.hpp"
 #include "mna.hpp"
@@ -66,8 +67,8 @@ bool has_junctions(const Circuit& circuit) {
 
 class Simulation {
 public:
-    Simulation(const Circuit& circuit, const TransientSettings& settings)
-        : circuit_(circuit), settings_(settings), mna_(circuit, has_junctions(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
+    Simulation(const Circuit& circuit, const TransientSettings& settings, Capture* capture)
+        : capture_(capture), circuit_(circuit), settings_(settings), mna_(circuit, has_junctions(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
           newton_(circuit, mna_, settings.checks.newton), nonlinear_(!newton_.devices().empty()) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
@@ -87,6 +88,7 @@ public:
         }
         result_.voltages.resize(result_.nodes.size());
         result_.currents.resize(result_.parts.size());
+        if (capture_) newton_.record = &capture_->iterations;
         volts_across_.assign(circuit.parts.size(), 0.0);
         current_peaks_.assign(result_.parts.size(), 0.0);
     }
@@ -146,6 +148,9 @@ private:
     // settle: the last accepted time is no guide, so find the state that the
     // circuit falls into from there.
     MaybeFailure solve_step(double time, double h, Method method, bool trial = false, bool settle = false) {
+        solved_step_ = h;
+        solved_method_ = method;
+        if (capture_) capture_->iterations.clear();
         const bool trapezoidal = method == Method::Trapezoidal;
         for (const Memory& m : memories_) {
             const double slope = (trapezoidal ? 2.0 : 1.0) * m.value / h;
@@ -278,8 +283,15 @@ private:
 
     static std::string at(double time) { return "t = " + number(time) + " s"; }
 
+    void save(double time) {
+        if (!capture_ || captured_ || time < capture_->time) return;
+        captured_ = true;
+        *capture_ = {nonlinear_ ? newton_.terms : terms_, solution_, capture_->iterations, time, solved_step_, solved_method_, has_junctions(circuit_)};
+    }
+
     // Makes the last solution the new starting point.
     MaybeFailure accept(double time) {
+        save(time);
         guess_ = mna_.next_guess(solution_);
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             memories_[i].state = next_.states[i];
@@ -376,7 +388,7 @@ private:
         const auto steps = static_cast<std::size_t>(std::llround(settings_.stop / settings_.fixed->step));
         if (steps == 0 || steps > settings_.max_points) return Failure{Code::InvalidTime, "the fixed step does not suit the stop time"};
         const double h = settings_.stop / static_cast<double>(steps);
-        for (std::size_t i = 1; i <= steps; ++i) {
+        for (std::size_t i = 1; i <= steps && !captured_; ++i) {
             const double time = i == steps ? settings_.stop : static_cast<double>(i) * h;
             const Method method = i == 1 ? Method::BackwardEuler : settings_.fixed->method;
             if (auto failure = solve_step(time, h, method)) return failure;
@@ -518,7 +530,7 @@ private:
         bool ringing = false;
         int jumps_in_a_row = 0;
         if (auto failure = find_rates_after_corner(0.0)) return failure;
-        while (time < stop) {
+        while (time < stop && !captured_) {
             const double left = target - time;
             h = std::min(h, max_step);
             // Land exactly on the corner, without leaving a sliver before it.
@@ -586,6 +598,10 @@ private:
         return std::nullopt;
     }
 
+    Capture* const capture_;  // usually null
+    bool captured_ = false;
+    double solved_step_ = 0.0;  // of the last call to solve_step
+    Method solved_method_ = Method::BackwardEuler;
     const Circuit& circuit_;
     const TransientSettings& settings_;
     Mna mna_;
@@ -681,7 +697,11 @@ double round_up(double value) {
 }  // namespace
 
 TransientResult solve_transient(const Circuit& circuit, const TransientSettings& settings) {
-    return Simulation(circuit, settings).run();
+    return solve_transient(circuit, settings, nullptr);
+}
+
+TransientResult solve_transient(const Circuit& circuit, const TransientSettings& settings, Capture* capture) {
+    return Simulation(circuit, settings, capture).run();
 }
 
 std::optional<TransientSettings> transient_settings(const ParseResult& parsed) {

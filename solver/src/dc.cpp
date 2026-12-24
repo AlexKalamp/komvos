@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <utility>
 
+#include "capture.hpp"
 #include "komvos/lu.hpp"
 #include "komvos/topology.hpp"
 #include "mna.hpp"
@@ -44,6 +45,8 @@ const char* to_string(Code code) {
         case Code::VoltageSourceLoop: return "voltage-source-loop";
         case Code::TooLarge: return "too-large";
         case Code::InvalidTime: return "invalid-time";
+        case Code::InvalidFrequency: return "invalid-frequency";
+        case Code::NoAcSource: return "no-ac-source";
         case Code::NoConvergence: return "no-convergence";
         case Code::SingularMatrix: return "singular-matrix";
         case Code::Inaccurate: return "inaccurate";
@@ -73,7 +76,9 @@ std::string number(double value) {
 
 }  // namespace
 
-DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
+DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) { return solve_dc(circuit, settings, nullptr); }
+
+DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* capture) {
     DcResult result;
     result.diagnostics = check_topology(circuit, Analysis::Dc);
     if (!result.diagnostics.empty()) return result;
@@ -87,6 +92,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
 
     const std::vector<double> zero(mna.size(), 0.0);
     Newton newton(circuit, mna, settings.newton);
+    if (capture) newton.record = &capture->iterations;
     const bool solved = newton.solve(mna.dc_terms(), zero, newton.devices().starting_point(), true);
     result.iterations = newton.iterations;
     result.help = newton.used;
@@ -131,6 +137,10 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
         result.voltages.push_back({circuit.nodes[node], solution.volts[node]});
     const auto names = current_names(circuit);
     for (std::size_t k = 0; k < names.size(); ++k) result.currents.push_back({names[k].part, names[k].kind, solution.amperes[k]});
+    if (capture) {
+        capture->terms = newton.terms;
+        capture->solution = solution;
+    }
     result.status = Status::Solved;
     if (result.estimated_error > settings.warn_error) {
         result.status = Status::Warning;

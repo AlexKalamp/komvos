@@ -12,9 +12,14 @@ namespace {
 // only the change matters and not the size of the voltages.
 bool follows_change(const Part& p) { return p.kind == PartKind::Capacitor || p.kind == PartKind::Diode; }
 
-double row_scale(double slope) { return 1.0 / std::max(1.0, std::abs(slope)); }
 
 }  // namespace
+
+template <class T>
+double Mna::row_scale(T slope) {
+    return 1.0 / std::max(1.0, std::abs(slope));
+}
+template double Mna::row_scale(Complex);
 
 double largest_magnitude(const std::vector<double>& values) {
     double largest = 0.0;
@@ -93,42 +98,41 @@ Terms Mna::dc_terms() const {
     return terms;
 }
 
-Matrix Mna::matrix(const Terms& terms) const {
-    const std::vector<double>& slope = terms.slope;
-    Matrix a(size_);
+template <class T, class Add>
+void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& transistors, bool scaled, Add&& add_entry) const {
     // Ground has no row or column: its voltage is 0 by definition and its
     // current balance follows from all the others.
-    const auto add = [&](NodeId row, NodeId col, double value) {
-        if (row != ground && col != ground) a(row - 1, col - 1) += value;
-    };
     std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
+        const auto add = [&](NodeId row, NodeId col, T value) {
+            if (row != ground && col != ground) add_entry(k, row - 1, col - 1, value);
+        };
         if (p.kind == PartKind::Npn) {
-            const TransistorLine& t = terms.transistors[transistor++];
+            const TransistorLine& t = transistors[transistor++];
             // Slopes of the current into one terminal, with p.a = collector,
             // p.b = base and p.c = emitter.
-            const auto stamp = [&](NodeId row, double vbe, double vbc) {
+            const auto terminal = [&](NodeId row, double vbe, double vbc) {
                 add(row, p.b, vbe + vbc);
                 add(row, p.c, -vbe);
                 add(row, p.a, -vbc);
             };
-            stamp(p.a, t.collector_vbe, t.collector_vbc);
-            stamp(p.b, t.base_vbe, t.base_vbc);
-            stamp(p.c, -t.collector_vbe - t.base_vbe, -t.collector_vbc - t.base_vbc);
+            terminal(p.a, t.collector_vbe, t.collector_vbc);
+            terminal(p.b, t.base_vbe, t.base_vbc);
+            terminal(p.c, -t.collector_vbe - t.base_vbe, -t.collector_vbc - t.base_vbc);
         } else if (has_branch(p)) {
             // The current leaves a and enters b.
             const std::size_t row = branch_row_[k];
-            const double scale = row_scale(slope[k]);
+            const double scale = scaled ? row_scale(slope[k]) : 1.0;
             if (p.a != ground) {
-                a(p.a - 1, row) += 1.0;
-                a(row, p.a - 1) += scale;
+                add_entry(k, p.a - 1, row, T(1.0));
+                add_entry(k, row, p.a - 1, T(scale));
             }
             if (p.b != ground) {
-                a(p.b - 1, row) -= 1.0;
-                a(row, p.b - 1) -= scale;
+                add_entry(k, p.b - 1, row, T(-1.0));
+                add_entry(k, row, p.b - 1, T(-scale));
             }
-            a(row, row) -= slope[k] * scale;
+            add_entry(k, row, row, -slope[k] * scale);
         } else if (p.kind != PartKind::CurrentSource) {
             // Current leaving a is slope * (Va - Vb); leaving b, the opposite.
             add(p.a, p.a, slope[k]);
@@ -137,8 +141,27 @@ Matrix Mna::matrix(const Terms& terms) const {
             add(p.b, p.a, -slope[k]);
         }
     }
+}
+
+Matrix Mna::matrix(const Terms& terms) const {
+    Matrix a(size_);
+    stamp(terms.slope, terms.transistors, true, [&](std::size_t, std::size_t row, std::size_t col, double value) { a(row, col) += value; });
     for (std::size_t i = 0; i < voltages_; ++i) a(i, i) += terms.shunt;
     return a;
+}
+
+ComplexMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const {
+    ComplexMatrix a(size_);
+    stamp(slope, transistors, true, [&](std::size_t, std::size_t row, std::size_t col, Complex value) { a(row, col) += value; });
+    return a;
+}
+
+std::vector<Mna::Entry> Mna::entries(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const {
+    std::vector<Entry> out;
+    stamp(slope, transistors, false, [&](std::size_t part, std::size_t row, std::size_t col, Complex value) {
+        if (value != 0.0) out.push_back({part, row, col, value});
+    });
+    return out;
 }
 
 Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& terms) const {

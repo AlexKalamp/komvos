@@ -7,6 +7,7 @@
 
 #include "devices.hpp"
 #include "komvos/dc.hpp"
+#include "komvos/explain.hpp"
 #include "komvos/lu.hpp"
 #include "mna.hpp"
 
@@ -42,6 +43,9 @@ public:
     Devices::Mismatch mismatch;
     int iterations = 0;  // in total, over all attempts
     Help used = Help::None;
+
+    // Where to write down every iteration, if anyone wants to see them.
+    std::vector<Iteration>* record = nullptr;
 
     // Explains a NoConvergence failure, naming the parts to look at.
     Diagnostic explain(const std::string& when = "") const;
