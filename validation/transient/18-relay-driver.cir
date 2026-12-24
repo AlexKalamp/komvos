@@ -1,0 +1,12 @@
+* Awkward: a transistor switches off a coil, and the diode takes its current
+V1 vcc 0 12
+V2 in 0 PULSE(0 5 100u 1u 1u 2m 4m)
+R1 in b 1k
+R2 vcc a 100
+L1 a c 50m
+D1 c vcc DX
+Q1 c b 0 QX
+.model DX D(IS=10f N=1)
+.model QX NPN(IS=10f BF=100 BR=1)
+.tran 50u 8m uic
+.end

@@ -1,0 +1,11 @@
+* Bridge rectifier with a smoothing capacitor. The source floats.
+V1 a b SIN(0 10 50)
+D1 a p DX
+D2 b p DX
+D3 0 a DX
+D4 0 b DX
+R1 p 0 1k
+C1 p 0 47u
+.model DX D(IS=10f N=1)
+.tran 1m 100m uic
+.end

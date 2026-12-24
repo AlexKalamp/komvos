@@ -1,0 +1,7 @@
+* Half-wave rectifier without a capacitor
+V1 in 0 SIN(0 10 50)
+D1 in out DX
+R1 out 0 1k
+.model DX D(IS=10f N=1)
+.tran 1m 60m uic
+.end

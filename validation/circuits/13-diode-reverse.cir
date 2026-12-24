@@ -1,0 +1,6 @@
+* The same diode, backwards: almost no current
+V1 in 0 5
+R1 in d 1k
+D1 0 d DX
+.model DX D(IS=10f N=1)
+.end

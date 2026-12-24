@@ -1,0 +1,10 @@
+* Transistor switch driven by pulses, with a capacitor on its output
+V1 vcc 0 5
+V2 in 0 PULSE(0 5 100u 1u 1u 400u 1m)
+R1 vcc c 1k
+R2 in b 10k
+Q1 c b 0 QX
+C1 c 0 10n
+.model QX NPN(IS=10f BF=100 BR=1)
+.tran 20u 3m uic
+.end

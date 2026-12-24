@@ -3,5 +3,5 @@ V1 in 0 5
 R1 in out 4k7
 R2 out 0 0
 R2 out 0 1k
-D1 out 0 dx
+.include parts.lib
 .end

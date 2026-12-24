@@ -1,0 +1,7 @@
+* Awkward: the node between two opposed diodes is held only by leakage
+V1 in 0 5
+R1 in a 1k
+D1 a m DX
+D2 0 m DX
+.model DX D(IS=10f N=1)
+.end

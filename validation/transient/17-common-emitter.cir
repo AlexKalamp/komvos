@@ -1,0 +1,13 @@
+* Common-emitter amplifier, starting from its bias point
+V1 vcc 0 12
+V2 in 0 SIN(0 10m 1k)
+R1 vcc b 47k
+R2 b 0 10k
+R3 vcc c 4.7k
+R4 e 0 1k
+C1 in b 10u
+C2 e 0 100u
+Q1 c b e QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.tran 50u 5m
+.end

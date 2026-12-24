@@ -1,0 +1,7 @@
+* D1 asks for a model that is not there, and a diode is given a transistor's
+V1 in 0 5
+R1 in d 1k
+D1 d 0 NOPE
+D2 d 0 QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.end

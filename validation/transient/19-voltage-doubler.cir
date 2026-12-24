@@ -1,0 +1,10 @@
+* Awkward: a capacitor is charged only through diodes, a little each period
+V1 in 0 SIN(0 5 1k)
+C1 in a 1u
+D1 0 a DX
+D2 a out DX
+C2 out 0 1u
+R1 out 0 100k
+.model DX D(IS=10f N=1)
+.tran 50u 10m uic
+.end

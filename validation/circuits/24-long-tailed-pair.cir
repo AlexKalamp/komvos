@@ -1,0 +1,11 @@
+* Two transistors share one current; a 10 mV difference decides the split
+V1 vcc 0 12
+V2 vee 0 -12
+V3 in 0 10m
+R1 vcc c1 10k
+R2 vcc c2 10k
+R3 t vee 10k
+Q1 c1 in t QX
+Q2 c2 0 t QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.end

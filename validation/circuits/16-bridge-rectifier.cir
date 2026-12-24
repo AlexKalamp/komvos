@@ -1,0 +1,9 @@
+* Four diodes: two conduct and two block. The source floats.
+V1 a b 10
+D1 a p DX
+D2 b p DX
+D3 0 a DX
+D4 0 b DX
+R1 p 0 1k
+.model DX D(IS=10f N=1)
+.end

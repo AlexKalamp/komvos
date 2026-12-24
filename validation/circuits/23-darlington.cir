@@ -1,0 +1,9 @@
+* One transistor feeds the next: a gain of thousands
+V1 vcc 0 9
+V2 in 0 3
+R1 in b 1meg
+R2 e 0 100
+Q1 vcc b m QX
+Q2 vcc m e QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.end

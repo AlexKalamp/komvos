@@ -1,0 +1,6 @@
+* Awkward: hundreds of amperes, where the exponential is extremely steep
+V1 in 0 100
+R1 in d 0.1
+D1 d 0 DX
+.model DX D(IS=10f N=1)
+.end

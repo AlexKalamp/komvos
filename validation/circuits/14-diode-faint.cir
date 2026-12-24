@@ -1,0 +1,6 @@
+* Barely conducting, with an emission coefficient of 1.8
+V1 in 0 0.6
+R1 in d 100k
+D1 d 0 DX
+.model DX D(IS=2n N=1.8)
+.end

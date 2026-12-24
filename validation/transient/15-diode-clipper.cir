@@ -1,0 +1,8 @@
+* Two diodes limit a sine in both directions
+V1 in 0 SIN(0 5 1k)
+R1 in out 1k
+D1 out 0 DX
+D2 0 out DX
+.model DX D(IS=10f N=1)
+.tran 50u 3m uic
+.end

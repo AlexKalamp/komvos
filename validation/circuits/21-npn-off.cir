@@ -1,0 +1,8 @@
+* Transistor switch, off
+V1 vcc 0 5
+V2 in 0 0
+R1 vcc c 1k
+R2 in b 10k
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.end
