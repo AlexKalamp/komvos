@@ -51,6 +51,13 @@ TEST_CASE("every error is reported, not just the first") {
     CHECK(parse_netlist("R1 a 0 bad\nR2 a 0\nR3 a 0 0\n").errors.size() == 3);
 }
 
+TEST_CASE("a repeated name is reported even if its first line was invalid") {
+    const auto r = parse_netlist("R1 a 0 0\nR1 a 0 1k\n");
+    REQUIRE(r.errors.size() == 2);
+    CHECK(r.errors[0].code == Code::InvalidValue);
+    CHECK(r.errors[1].code == Code::DuplicateName);
+}
+
 TEST_CASE("parts after .end are an error, not silently ignored") {
     const auto r = parse_netlist("R1 a 0 1k\n.end\n\n* fine\nR2 a 0 1k\n");
     REQUIRE(r.errors.size() == 1);
