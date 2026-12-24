@@ -238,6 +238,118 @@ const checks = {
     assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
     if (shots) await page.screenshot({ path: `${shots}/m3-phone.png` });
   },
+
+  async "a transient: curves, cursor, and the drawing at that moment"() {
+    const { page, says, example, part, reading } = await visit();
+    await example("Charging a capacitor");
+    await says("Solved from 0 to 5 ms");
+    await part("C1").click();
+    const plot = page.locator("#waves");
+    const box = await plot.boundingBox();
+    const x = (share) => box.x + 58 + share * (box.width - 72), y = box.y + box.height / 2;
+    await page.mouse.click(x(0.2), y); // one time constant
+    await page.mouse.move(10, 10); // the cursor stays where it was clicked
+    await page.locator("#cursor", { hasText: "At 1" }).waitFor();
+    await page.locator("#panel dd", { hasText: "at 1" }).waitFor();
+    const volts = Number.parseFloat(await reading("Voltage across"));
+    assert.ok(Math.abs(volts - 5 * (1 - Math.exp(-1))) < 0.02, `${volts} V after one time constant`);
+    if (shots) await page.screenshot({ path: `${shots}/m4-rc.png` });
+    // Dragging measures an interval.
+    await page.mouse.move(x(0.2), y);
+    await page.mouse.down();
+    await page.mouse.move(x(0.6), y, { steps: 5 });
+    await page.mouse.up();
+    assert.match(await page.locator("#cursor").textContent(), /Interval (2|1\.99\d|2\.00\d) ms, or (500|49\d\.?\d*|50\d\.?\d*) Hz/);
+    // And by keyboard, from the end.
+    await plot.focus();
+    await page.keyboard.press("End");
+    await page.mouse.move(10, 10);
+    assert.equal(await page.locator("#cursor").textContent(), "At 5 ms");
+    await page.keyboard.press("Shift+ArrowLeft");
+    assert.equal(await page.locator("#cursor").textContent(), "At 4.975 ms. Interval 25 µs, or 40 kHz");
+    // Curves can be hidden and shown.
+    assert.equal(await page.locator("[data-trace]").count(), 3);
+    await page.locator('[data-signal="I(C1)"]').click();
+    assert.equal(await page.locator("[data-trace]").count(), 2);
+  },
+
+  async "stop time, start and file: chosen, changed, saved and exported"() {
+    const { page, says, example } = await visit();
+    await example("A circuit that rings");
+    await says("Solved from 0 to 1 ms");
+    const stop = page.locator("#stop");
+    await stop.fill("");
+    await says("Solved from 0 to 1 ms"); // the solver's own choice
+    await page.locator('#stop[placeholder="1 ms (chosen for you)"]').waitFor();
+    await stop.fill("-3");
+    await page.getByText("The time must be greater than zero.").waitFor();
+    await stop.fill("200 µs");
+    await says("Solved from 0 to 200 µs");
+    await page.keyboard.press("Enter");
+    await page.locator("#start").selectOption("steady");
+    await page.waitForFunction(() => !document.querySelector("#plot.pending"));
+    const csv = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download CSV" }).click();
+    const rows = readFileSync(await (await csv).path(), "utf8").trim().split("\n");
+    assert.equal(rows[0], "time,V(n1),V(n2),V(n3),I(V1),I(R1),I(L1),I(C1)");
+    const last = rows.at(-1).split(",").map(Number);
+    assert.equal(last[0], 200e-6);
+    assert.ok(Math.abs(last[3] - 5) < 1e-6, "already settled");
+    await page.getByRole("button", { name: "Share" }).click();
+    const file = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download netlist for SPICE" }).click();
+    assert.match(readFileSync(await (await file).path(), "utf8"), /^\.tran 0\.000002 0\.0002$/m);
+    await page.reload();
+    await says("Solved from 0 to 200 µs");
+    assert.equal(await page.locator("#start").inputValue(), "steady");
+  },
+
+  async "a source can change shape, and a capacitor can start charged"() {
+    const { page, says, example, part, click } = await visit();
+    await example("Charging a capacitor");
+    await says("Solved from 0 to 5 ms");
+    await part("V1").click();
+    await page.locator("#shape").selectOption("pulse");
+    await page.getByLabel("Repeats every").fill("100u");
+    await page.getByText("The pulse must repeat no sooner").waitFor();
+    await page.getByLabel("Repeats every").fill("2m");
+    await page.locator('[data-part="V1"][aria-label*="0 V to 5 V pulses"]').waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/m4-pulse.png` });
+    await part("C1").click();
+    await page.getByLabel("Starting voltage").fill("2");
+    await page.locator('[data-part="C1"][aria-label*="1 µF, from 2 V"]').waitFor();
+    await page.locator("#waves").focus();
+    await page.keyboard.press("Home");
+    await page.locator("#panel dd", { hasText: /^2 V$/ }).waitFor();
+    // DC treats the capacitor as open.
+    await page.getByRole("button", { name: "DC", exact: true }).click();
+    await says("Solved. Currents balance");
+    assert.equal(await page.locator("#plot").isVisible(), false);
+    await page.locator("#canvas").focus();
+    await page.keyboard.press("l");
+    await click(5, -5);
+    assert.equal(await part("L1").count(), 1);
+  },
+
+  async "a run that would take too many steps is explained, and leaves no curves"() {
+    const { page, says, example } = await visit();
+    await example("RC filter with a sine");
+    await says("Solved from 0 to 5 ms");
+    if (shots) await page.screenshot({ path: `${shots}/m4-sine.png` });
+    await page.locator("#stop").fill("1000");
+    await says("choose a shorter stop time");
+    assert.equal(await page.locator("[data-trace]").count(), 0);
+    assert.equal(await page.locator("#csv").isDisabled(), true);
+  },
+
+  async "the plot on a phone, in the dark"() {
+    const { page, says, example } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
+    await example("A circuit that rings");
+    await says("Solved from 0 to 1 ms");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    if (shots) await page.screenshot({ path: `${shots}/m4-phone.png` });
+  },
 };
 
 let failed = 0;

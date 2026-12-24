@@ -12,17 +12,27 @@
   --low: light-dark(#1f5fae, #6fb1ff);
   --mid: light-dark(#8b3f9f, #d08be6);
   --high: light-dark(#d2470c, #ff9a5c);
+  /* Curves on the plot, in an order that stays distinct for colour-blind readers. */
+  --trace-1: light-dark(#257de0, #338ced);
+  --trace-2: light-dark(#f47230, #e76624);
+  --trace-3: light-dark(#00b894, #00a888);
+  --trace-4: light-dark(#f2a600, #d28e05);
+  --trace-5: light-dark(#ee7fac, #e24d8b);
+  --trace-6: light-dark(#008a17, #0aac23);
+  --trace-7: light-dark(#6a4ce2, #9887ef);
+  --trace-8: light-dark(#ec4647, #eb6263);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bar); color: var(--ink);
   font: 400 1rem/1.4 Barlow, sans-serif; font-variant-numeric: tabular-nums; }
 
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { padding: 0.35rem 0.65rem; background: none; border: 0; border-radius: 4px; cursor: pointer; }
 button:hover { background: var(--film); }
 button:disabled { opacity: 0.45; cursor: default; background: none; }
 input { padding: 0.35rem 0.5rem; background: var(--film); border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
+select { padding: 0.35rem 0.3rem; background: var(--film); border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
 input[aria-invalid="true"] { border-color: var(--bad); }
 :focus-visible { outline: 2px solid var(--low); outline-offset: 1px; }
 .quiet { color: var(--quiet); }
@@ -85,12 +95,45 @@ kbd { font: inherit; color: var(--quiet); }
   background: linear-gradient(to right in oklab, var(--low), var(--mid), var(--high)); }
 #view { position: absolute; right: 0.6rem; bottom: 0.6rem; display: flex; background: var(--bar); border: 1px solid var(--line); border-radius: 4px; }
 
+#centre { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#stage { flex: 1; }
+#analysis { position: absolute; z-index: 1; left: 0.6rem; top: 0.6rem; display: flex; background: var(--bar); border: 1px solid var(--line); border-radius: 4px; }
+#analysis button[aria-pressed="true"] { background: var(--ink); color: var(--bar); font-weight: 600; }
+
+#plot { display: flex; flex-direction: column; flex: 0 0 clamp(15rem, 48%, 32rem); min-height: 0; border-top: 1px solid var(--line); }
+#plot[hidden] { display: none; }
+#plot .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem; padding: 0.45rem 0.75rem 0; font-size: 0.9rem; }
+#plot .controls label { color: var(--quiet); }
+#plot .controls input { width: 11rem; }
+#plot .controls :is(input, select) { color: var(--ink); padding-block: 0.2rem; }
+#plot .controls button { padding-block: 0.2rem; }
+#stop-note:empty { display: none; }
+#cursor { margin-left: auto; font-weight: 500; }
+#legend { display: flex; flex-wrap: wrap; gap: 0 0.2rem; padding: 0.2rem 0.4rem; max-height: 4.4rem; overflow: auto; flex: none; }
+#legend button { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.4rem; font-size: 0.9rem; color: var(--quiet); }
+#legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--line); }
+#legend button[aria-pressed="true"] { color: var(--ink); }
+#legend .reading { display: none; font-weight: 600; }
+#legend button[aria-pressed="true"] .reading { display: inline; }
+#waves { flex: 1; min-height: 0; width: 100%; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+#waves:focus { outline: none; }
+[data-keyboard] #waves:focus { outline: 2px solid var(--low); outline-offset: -2px; }
+.pending #waves { opacity: 0.45; }
+.tick { font-size: 12px; fill: var(--quiet); }
+.tick.title { font-weight: 600; }
+.rule { stroke: var(--line); stroke-width: 1; opacity: 0.6; }
+.rule.zero { opacity: 1; stroke: var(--quiet); }
+.trace { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.cursor { stroke: var(--ink); stroke-width: 1; }
+.interval { fill: var(--ink); opacity: 0.08; }
+.point { stroke: var(--bar); stroke-width: 2; }
+
 #panel { padding: 0.9rem; border-left: 1px solid var(--line); overflow: auto; }
 h2 { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 600; }
 #panel p { margin: 0 0 0.6rem; }
 #panel label, dt { color: var(--quiet); }
 #panel label { display: block; }
-#panel input { width: 100%; margin-bottom: 0.25rem; }
+#panel input, #panel select { width: 100%; margin-bottom: 0.25rem; }
 dl { margin: 1rem 0; }
 dd { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 500; }
 #panel .actions { display: flex; gap: 0.25rem; margin-left: -0.65rem; }
@@ -105,6 +148,13 @@ footer.bad { font-weight: 500; }
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(14rem, 1fr) auto; }
   #tools { display: none; }
   #panel { border-left: 0; border-top: 1px solid var(--line); max-height: 38vh; }
+  /* With a plot there is too much for one screen, so the middle scrolls. */
+  main:has(#plot:not([hidden])) { display: block; overflow: auto; }
+  main:has(#plot:not([hidden])) #panel { max-height: none; }
+  #plot { height: 23rem; }
+  #plot:not([hidden]) { display: flex; }
+  #centre:has(#plot:not([hidden])) #stage { flex: none; height: 17rem; }
+  #plot .controls input { width: 9.5rem; }
   header { padding-inline: 0.5rem; }
   header button { padding-inline: 0.5rem; }
 }

@@ -19,7 +19,7 @@ export interface EditorEvents {
 
 export class Editor {
   #tool: Tool = "select";
-  #rotation: Record<Kind, number> = { R: DEFAULTS.R.rot, V: DEFAULTS.V.rot, I: DEFAULTS.I.rot, G: 0 };
+  #rotation: Record<Kind, number> = { R: DEFAULTS.R.rot, C: DEFAULTS.C.rot, L: DEFAULTS.L.rot, V: DEFAULTS.V.rot, I: DEFAULTS.I.rot, G: 0 };
   /** The grid point under the pointer, or moved with the arrow keys. */
   #cursor: Point | undefined;
   #wire: { fixed: Wire[]; from: Point } | undefined;
@@ -91,9 +91,9 @@ export class Editor {
     const xs = points.map((p) => p[0] * STEP), ys = points.map((p) => p[1] * STEP);
     const [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const { width, height } = this.root.getBoundingClientRect();
-    // Room for labels at the sides and the voltage scale below.
-    const scale = Math.min(1.5, width / (x2 - x1 + 200), height / (y2 - y1 + 150));
-    this.#view = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2 + 20, scale: Math.max(0.2, scale) };
+    // Room for labels at the sides, and for the buttons above and below.
+    const scale = Math.min(1.5, width / (x2 - x1 + 200), Math.max(60, height - 96) / (y2 - y1 + 50));
+    this.#view = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, scale: Math.max(0.2, scale) };
     this.#applyView();
   }
 
@@ -303,7 +303,7 @@ export class Editor {
     }
     if (!this.canDraw() || this.#drag) return false;
 
-    const tools: Record<string, Tool> = { w: "wire", r: "R", v: "V", i: "I", g: "G" };
+    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", g: "G" };
     const tool = tools[e.key.toLowerCase()];
     if (tool) {
       this.setTool(tool);

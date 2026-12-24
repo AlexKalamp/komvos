@@ -43,10 +43,11 @@ export function findNets(d: Drawing): Nets {
   return { at, points };
 }
 
-export function toNetlist(d: Drawing, nets = findNets(d)): string {
+/** extra: lines to add before ".end". */
+export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string[] = []): string {
   const lines = d.parts.filter((p) => p.kind !== "G").map((part) => {
     const [a, b] = pins(part).map((p) => nets.at.get(key(p)));
     return `${part.name} ${a} ${b} ${part.value}`;
   });
-  return [...lines, ".end", ""].join("\n");
+  return [...lines, ...extra, ".end", ""].join("\n");
 }

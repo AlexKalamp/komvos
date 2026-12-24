@@ -1,7 +1,7 @@
 // Draws a circuit as SVG. Knows nothing about the mouse or keyboard.
 import { type Drawing, type Part, type Point, ends, key, meetings, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
-import { UNITS, parseValue } from "../circuit/value";
+import { UNITS, fieldsOf, parseValue, splitSpec } from "../circuit/value";
 import { engineering } from "../format";
 import type { Readings } from "./results";
 
@@ -28,14 +28,24 @@ export interface Scene {
   readonly badNets: ReadonlySet<string>;
 }
 
-const NAMES = { R: "Resistor", V: "Voltage source", I: "Current source", G: "Ground" } as const;
+const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", G: "Ground" } as const;
 
 export function shownValue(part: Part): string {
-  const value = parseValue(part.value);
-  return value === undefined ? part.value : engineering(value, UNITS[part.kind]);
+  const spec = splitSpec(part.kind, part.value);
+  if (!spec) return part.value;
+  const units = fieldsOf(part.kind, spec.shape).map((f) => f.unit);
+  const shown = spec.texts.map((text, i) => {
+    const value = parseValue(text);
+    return value === undefined ? text : engineering(value, units[i] ?? UNITS[part.kind]);
+  });
+  if (spec.shape === "sin") return `${shown[1]} sine, ${shown[2]}`;
+  if (spec.shape === "pulse") return `${shown[0]} to ${shown[1]} pulses`;
+  return shown[1] ? `${shown[0]}, from ${shown[1]}` : shown[0]!;
 }
 
 const ZIGZAG = "M-40 0H-30" + [0, 1, 2, 3, 4, 5].map((i) => `L${-25 + 10 * i} ${i % 2 ? 8 : -8}`).join("") + "L30 0H40";
+
+const COIL = "M-40 0H-28" + "a7 7 0 0 1 14 0".repeat(4) + "H40";
 
 /** The symbol alone. Colours are for the first and second pin. */
 export function symbol(part: Part, first: string, second: string, body: string, id: string): SVGElement {
@@ -45,12 +55,16 @@ export function symbol(part: Part, first: string, second: string, body: string, 
     return group;
   }
   const turned = svg("g", { transform: `rotate(${90 * part.rot})` });
-  if (part.kind === "R") {
+  if (part.kind === "C") {
+    turned.append(
+      svg("path", { class: "w", d: "M-40 0H-5M-5 -14V14", style: `stroke:${first}` }),
+      svg("path", { class: "w", d: "M5 -14V14M5 0H40", style: `stroke:${second}` }));
+  } else if (part.kind === "R" || part.kind === "L") {
     // The colour fades from one end's voltage to the other's.
     turned.append(
       svg("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: -30, y1: 0, x2: 30, y2: 0 },
         svg("stop", { style: `stop-color:${first}` }), svg("stop", { offset: 1, style: `stop-color:${second}` })),
-      svg("path", { class: "w", d: ZIGZAG, stroke: `url(#${id})` }));
+      svg("path", { class: "w", d: part.kind === "R" ? ZIGZAG : COIL, stroke: `url(#${id})` }));
   } else {
     turned.append(
       svg("path", { class: "w", d: "M-40 0H-18", style: `stroke:${first}` }),
@@ -78,7 +92,7 @@ const overlap = (a: Box, b: Box) =>
 function bodyBox(part: Part): Box {
   const x = part.x * STEP, y = part.y * STEP;
   if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
-  const across = part.kind === "R" ? 11 : 20;
+  const across = part.kind === "R" || part.kind === "L" ? 11 : part.kind === "C" ? 15 : 20;
   return part.rot % 2 ? { x: x - across, y: y - 40, w: 2 * across, h: 80 } : { x: x - 40, y: y - across, w: 80, h: 2 * across };
 }
 
@@ -107,7 +121,7 @@ function partLabels(part: Part, scene: Scene): Label[] {
     widths.push(textWidth(text) + 16);
   }
   const x = part.x * STEP, y = part.y * STEP;
-  const side = part.kind === "R" ? 18 : 25;
+  const side = part.kind === "R" || part.kind === "L" ? 18 : part.kind === "C" ? 24 : 29;
   if (part.rot % 2 === 0)
     // Lying flat: the name goes above and the current below.
     return lines.map((line, i) => {

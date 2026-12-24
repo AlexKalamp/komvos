@@ -5,7 +5,7 @@
 // where wire ends or pins share a point. normalise() splits wires wherever
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
-export type Kind = "R" | "V" | "I" | "G";
+export type Kind = "R" | "C" | "L" | "V" | "I" | "G";
 export type Point = readonly [x: number, y: number];
 /** A straight horizontal or vertical stretch. */
 export type Wire = readonly [x1: number, y1: number, x2: number, y2: number];
@@ -19,17 +19,29 @@ export interface Part {
   readonly y: number;
   /** Quarter turns clockwise. */
   readonly rot: number;
-  /** As typed, for example "4.7k". Empty for ground. */
+  /** As in the netlist: "4.7k", "1u IC=2" or "SIN(0 1 1k)". Empty for ground. */
   readonly value: string;
+}
+
+/** What Run works out. */
+export interface Analysis {
+  readonly type: "dc" | "transient";
+  /** Length of a transient in seconds, as typed. Empty lets the solver choose. */
+  readonly stop: string;
+  /** "zero" starts each capacitor and inductor at its starting value, which is
+   *  zero unless given. "steady" starts from the DC answer. */
+  readonly start: "zero" | "steady";
 }
 
 export interface Drawing {
   readonly title: string;
   readonly parts: readonly Part[];
   readonly wires: readonly Wire[];
+  readonly analysis: Analysis;
 }
 
-export const EMPTY: Drawing = { title: "Untitled circuit", parts: [], wires: [] };
+export const DC: Analysis = { type: "dc", stop: "", start: "zero" };
+export const EMPTY: Drawing = { title: "Untitled circuit", parts: [], wires: [], analysis: DC };
 
 /** Distance from a part's centre to each pin. */
 const REACH = 2;

@@ -1,6 +1,6 @@
 // Example drawings. Each is one of the circuits in validation/, and a test
 // checks that the drawing and the validated netlist give the same currents.
-import type { Drawing, Part, Wire } from "./drawing";
+import { DC, type Drawing, type Part, type Wire } from "./drawing";
 
 const part = (name: string, x: number, y: number, rot = 0, value = ""): Part =>
   ({ kind: name[0] as Part["kind"], name, x, y, rot, value });
@@ -11,8 +11,15 @@ export interface Example {
   readonly drawing: Drawing;
 }
 
-const example = (source: string, title: string, parts: Part[], wires: Wire[]): Example =>
-  ({ source, drawing: { title, parts, wires } });
+const example = (source: string, title: string, parts: Part[], wires: Wire[], stop?: string): Example =>
+  ({ source, drawing: { title, parts, wires, analysis: stop === undefined ? DC : { type: "transient", stop, start: "zero" } } });
+
+/** A source feeding a resistor and a capacitor in series. */
+const rc = (source: string, title: string, v: string, c: string, stop: string): Example =>
+  example(source, title,
+    [part("V1", 0, 4, 1, v), part("R1", 5, 0, 0, "1k"), part("C1", 10, 4, 1, c), part("G1", 5, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8],
+      [5, 8, 5, 9]], stop);
 
 export const EXAMPLES: readonly Example[] = [
   example("circuits/01-divider", "Voltage divider",
@@ -50,6 +57,14 @@ export const EXAMPLES: readonly Example[] = [
         const x = 6 + 7 * bit;
         return [[x, 0, x, 1], [x, 5, x, 7], [x, 11, x, 12]];
       })]),
+  rc("transient/01-rc-charging", "Charging a capacitor", "5", "1u", "5m"),
+  example("transient/03-rlc-underdamped", "A circuit that rings",
+    [part("V1", 0, 4, 1, "5"), part("R1", 5, 0, 0, "10"), part("L1", 11, 0, 0, "1m"), part("C1", 16, 4, 1, "1u"),
+      part("G1", 8, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 9, 0], [13, 0, 16, 0], [16, 0, 16, 2], [0, 6, 0, 8], [0, 8, 16, 8],
+      [16, 6, 16, 8], [8, 8, 8, 9]], "1m"),
+  rc("transient/06-rc-sine", "RC filter with a sine", "SIN(1 2 1k)", "100n", "5m"),
+  rc("transient/09-rc-pulse-train", "RC filter with pulses", "PULSE(0 5 100u 10u 10u 400u 1m)", "100n", "5m"),
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],
     [[0, 2, 0, 0], [0, 0, 12, 0], [6, 0, 6, 2], [12, 0, 12, 2], [0, 6, 0, 8], [0, 8, 12, 8], [6, 6, 6, 8], [6, 8, 6, 9],

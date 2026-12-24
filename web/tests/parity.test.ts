@@ -60,6 +60,50 @@ function expectSame(netlist: string): string {
   return actual.status;
 }
 
+interface NativeTransient {
+  status: string;
+  times: number[];
+  voltages: Record<string, number[]>;
+  currents: Record<string, number[]>;
+}
+
+describe("validation/transient", () => {
+  const url = new URL("validation/transient/", root);
+  test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
+    const netlist = readFileSync(new URL(name, url), "utf8");
+    const expected = runNative(netlist) as unknown as NativeTransient;
+    const actual = komvos.solveTransient(netlist, 0, false);
+    expect(actual.status).toBe(expected.status);
+    expect(actual.status).toBe("solved");
+    // The two use different sin and pow functions, which may differ in the last
+    // digit. pow sets the step size, so the times drift apart slightly as well.
+    // Measured: identical in most circuits, at worst 2e-10 of the peak (10).
+    const n = expected.times.length;
+    expect(actual.times.length).toBe(n);
+    const close = (mine: Float64Array, theirs: number[], what: string) => {
+      const size = Math.max(...theirs.map(Math.abs));
+      const worst = theirs.reduce((most, v, i) => Math.max(most, Math.abs(mine[i]! - v)), 0);
+      expect(worst, what).toBeLessThanOrEqual(1e-9 * size);
+    };
+    close(actual.times, expected.times, "times");
+    expect([...actual.nodes].sort()).toEqual(Object.keys(expected.voltages).sort());
+    actual.nodes.forEach((node, i) => close(actual.voltages.subarray(i * n, (i + 1) * n), expected.voltages[node]!, node));
+    actual.parts.forEach((part, i) => close(actual.currents.subarray(i * n, (i + 1) * n), expected.currents[part]!, part));
+  });
+});
+
+test("a transient that cannot run says why", () => {
+  const r = komvos.solveTransient("V1 a 0 SIN(0 1 1g)\nR1 a 0 1k\n", 1, false);
+  expect([r.status, r.diagnostics[0]!.code, r.times.length, r.voltages.length]).toEqual(["failed", "too-many-steps", 0, 0]);
+  expect(komvos.solveTransient("V1 a 0 5\nC1 a b\n", 0, false).diagnostics[0]!.code).toBe("syntax");
+});
+
+test("with no stop time the solver chooses one", () => {
+  const r = komvos.solveTransient("V1 a 0 5\nR1 a b 1k\nC1 b 0 1u\n", 0, false);
+  expect(r.stop).toBe(5e-3);
+  expect(r.times.at(-1)).toBe(5e-3);
+});
+
 describe.each(["circuits", "errors"])("validation/%s", (folder) => {
   const url = new URL(`validation/${folder}/`, root);
   const files = readdirSync(url).filter((name) => name.endsWith(".cir"));
@@ -82,8 +126,29 @@ test("text that is not a netlist", () => {
 });
 
 test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
-  const drawn = komvos.solveDc(toNetlist(normalise(drawing)));
-  const validated = komvos.solveDc(readFileSync(new URL(`validation/${source}.cir`, root), "utf8"));
+  const netlist = toNetlist(normalise(drawing));
+  const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8");
+  const { type, stop } = drawing.analysis;
+  if (type === "transient") {
+    const tran = `.tran ${/^\.tran (.+)$/m.exec(reference)![1]}`;
+    expect(parseValue(stop)).toBe(parseValue(tran.split(" ")[2]!));
+    // With the same .tran line, the same circuit gives the very same numbers.
+    const mine = komvos.solveTransient(netlist.replace(".end", tran), 0, false), theirs = komvos.solveTransient(reference, 0, false);
+    expect(mine.status).toBe("solved");
+    expect(mine.times).toEqual(theirs.times);
+    const wave = (r: typeof mine, name: string) => {
+      const i = r.parts.indexOf(name), n = r.times.length;
+      return r.currents.subarray(i * n, (i + 1) * n);
+    };
+    expect([...mine.parts].sort()).toEqual([...theirs.parts].sort());
+    for (const name of mine.parts) {
+      const a = wave(mine, name), b = wave(theirs, name), size = b.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      expect(a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i]!)), 0), name).toBeLessThanOrEqual(1e-9 * size);
+    }
+    return;
+  }
+  const drawn = komvos.solveDc(netlist);
+  const validated = komvos.solveDc(reference);
   expect(drawn.status).toBe(validated.status);
   expect(drawn.diagnostics.map((d) => d.code)).toEqual(validated.diagnostics.map((d) => d.code));
   // Node names differ, so compare currents, which carry the part names.
@@ -96,9 +161,9 @@ test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ s
 });
 
 test("the page and the solver read values alike", () => {
-  const numbers = ["1", "-2.5", "+3", ".5", "5.", "1e3", "1.5E-3", "", "-", ".", "1e", "1e+", "4k7", "1..2", "0x10", "nan", "inf", "1e999", "1,5", "1e308"];
+  const numbers = ["1", "-2.5", "+3", ".5", "5.", "1e3", "1.5E-3", "", "-", ".", "1e", "1e+", "4k7", "1..2", "0x10", "nan", "inf", "1e999", "1e-999", "2e+3", "200", "0.0012", "1,5", "1e308"];
   const scales = ["", "t", "G", "meg", "MEG", "k", "m", "M", "u", "n", "p", "f", "x", "mil"];
-  const units = ["", "ohm", "Ohms", "V", "volts", "a", "A", " ", "s"];
+  const units = ["", "ohm", "Ohms", "V", "volts", "a", "A", " ", "s", "F", "h", "Hz", "sec"];
   for (const n of numbers) for (const s of scales) for (const u of units)
     expect(parseValue(n + s + u), `"${n + s + u}"`).toBe(komvos.parseValue(n + s + u));
 });

@@ -5,7 +5,7 @@ import { EXAMPLES } from "../src/circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, toLink } from "../src/circuit/file";
 import { History } from "../src/circuit/history";
 import { findNets, toNetlist } from "../src/circuit/netlist";
-import { parseValue, tidyValue, valueProblem } from "../src/circuit/value";
+import { joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem } from "../src/circuit/value";
 
 const R = (name: string, x: number, y: number, rot = 0): Part => ({ kind: "R", name, x, y, rot, value: "1k" });
 const drawing = (parts: Part[], wires: Wire[] = []): Drawing => normalise({ ...EMPTY, parts, wires });
@@ -142,6 +142,13 @@ describe("saving", () => {
     ["a fractional position", change((d) => (d.parts[1][2] = 0.5))],
     ["a huge position", change((d) => (d.parts[1][2] = 1e9))],
     ["a slanted wire", change((d) => (d.wires[0] = [0, 0, 1, 1]))],
+    ["a netlist hidden in a source", change((d) => (d.parts[0][5] = "SIN(0 1 1k)\nR9 0 0 1"))],
+    ["a netlist hidden inside brackets", change((d) => (d.parts[0][5] = "SIN(0 1 1k\nR9)"))],
+    ["a source with a missing number", change((d) => (d.parts[0][5] = "PULSE(0 5 0 1u 1u 1m)"))],
+    ["a sine on a resistor", change((d) => (d.parts[1][5] = "SIN(0 1 1k)"))],
+    ["a bad stop time", change((d) => (d.analysis = ["transient", "-1", "zero"]))],
+    ["a netlist hidden in the stop time", change((d) => (d.analysis = ["transient", "1\nR9 0 0 1", "zero"]))],
+    ["a bad start", change((d) => (d.analysis = ["transient", "1m", "x"]))],
     ["too many parts", change((d) => (d.parts = Array(1001).fill(d.parts[0])))],
   ])("refuses %s", (_, text) => {
     expect(() => parseFile(text)).toThrow(BadFile);
@@ -164,4 +171,23 @@ test("unusable values are explained", () => {
   expect(valueProblem("R", "4k7")).toMatch(/such as/);
   expect(valueProblem("R", "0")).toMatch(/greater than zero/);
   expect(valueProblem("V", "0")).toBeUndefined();
+});
+
+test("values made of several numbers", () => {
+  for (const [kind, text] of [["C", "1u"], ["C", "1u IC=-2"], ["L", "1m IC=20m"], ["V", "SIN(1 2 1k)"], ["I", "PULSE(0 5 0 1u 1u 1m 3m)"], ["V", "5"]] as const) {
+    expect(valueProblem(kind, text), text).toBeUndefined();
+    expect(joinSpec(kind, splitSpec(kind, text)!)).toBe(text);
+  }
+  expect(valueProblem("C", "0")).toBe("Capacitance must be greater than zero.");
+  expect(valueProblem("C", "1u IC=x")).toMatch(/such as/);
+  expect(valueProblem("C", "1u 5")).toMatch(/not complete/);
+  expect(valueProblem("V", "SIN(0 1 0)")).toBe("Frequency must be greater than zero.");
+  expect(valueProblem("V", "PULSE(0 5 -1 1u 1u 1m 3m)")).toBe("Delay cannot be negative.");
+  expect(valueProblem("V", "PULSE(0 5 0 1u 1u 1m 1m)")).toMatch(/repeat no sooner/);
+  expect(valueProblem("C", tidyValue("10 µF"))).toBeUndefined();
+});
+test("changing the shape of a source keeps its size", () => {
+  expect(reshape("V", "12", "sin")).toBe("SIN(0 12 1k)");
+  expect(reshape("V", "SIN(1 2 1k)", "pulse")).toBe("PULSE(0 2 0 1u 1u 500u 1m)");
+  expect(reshape("I", "PULSE(0 5m 0 1u 1u 1m 3m)", "dc")).toBe("5m");
 });

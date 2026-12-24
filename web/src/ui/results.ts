@@ -1,8 +1,9 @@
-// The solver's answer, arranged for the drawing and the side panel.
+// The solver's answer at one moment, arranged for the drawing and side panel.
 import { type Part, key, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
 import { engineering } from "../format";
-import type { DcResult } from "../protocol";
+import type { DcResult, TransientResult } from "../protocol";
+import { type Numbers, type Waves, range, valueAt } from "../waves";
 
 export interface PartReading {
   /** Voltage of the first pin minus the second. */
@@ -13,32 +14,86 @@ export interface PartReading {
   readonly flow: readonly [dx: number, dy: number];
 }
 
+/** Voltages and currents by name, and the ends of the colour scale. */
+interface Moment {
+  readonly volts: ReadonlyMap<string, number>;
+  readonly amperes: ReadonlyMap<string, number>;
+  readonly low: number;
+  readonly high: number;
+}
+
+const largest = (values: Iterable<number>): number => {
+  let most = 0;
+  for (const v of values) most = Math.max(most, Math.abs(v));
+  return most;
+};
+
+export function dcMoment(result: DcResult): Moment {
+  // Anything below the solver's own error estimate is rounding noise, such as
+  // 1e-19 A in a balanced bridge. Show it as the zero it stands for.
+  const clean = (values: Numbers) => {
+    const noise = result.estimatedError * largest(values);
+    return [...values].map((v) => (Math.abs(v) <= noise ? 0 : v));
+  };
+  const volts = clean(result.voltages), amperes = clean(result.currents);
+  return {
+    volts: new Map([["0", 0], ...result.nodes.map((n, i) => [n, volts[i]!] as const)]),
+    amperes: new Map(result.parts.map((n, i) => [n, amperes[i]!])),
+    low: Math.min(0, ...volts),
+    high: Math.max(0, ...volts),
+  };
+}
+
+/** A transient answer that can be read at any moment. */
+export class Recording {
+  readonly waves: Waves;
+  readonly #low: number;
+  readonly #high: number;
+  readonly #noise: { V: number; A: number };
+
+  constructor(readonly result: TransientResult) {
+    const n = result.times.length;
+    const cut = (all: Numbers, i: number) => all.subarray(i * n, (i + 1) * n);
+    this.waves = {
+      times: result.times,
+      signals: [
+        ...result.nodes.map((name, i) => ({ id: `V(${name})`, unit: "V" as const, values: cut(result.voltages, i) })),
+        ...result.parts.map((name, i) => ({ id: `I(${name})`, unit: "A" as const, values: cut(result.currents, i) })),
+      ],
+    };
+    // The colour scale covers the whole run, so a colour means the same
+    // voltage at every moment.
+    const [low, high] = range(result.voltages);
+    this.#low = Math.min(0, low);
+    this.#high = Math.max(0, high);
+    this.#noise = { V: result.voltageError, A: result.currentError }; // as for DC
+  }
+
+  at(time: number): Moment {
+    const volts = new Map([["0", 0]]), amperes = new Map<string, number>();
+    for (const { id, unit, values } of this.waves.signals) {
+      const v = valueAt(this.waves.times, values, time);
+      (unit === "V" ? volts : amperes).set(id.slice(2, -1), Math.abs(v) <= this.#noise[unit] ? 0 : v);
+    }
+    return { volts, amperes, low: this.#low, high: this.#high };
+  }
+}
+
 export class Readings {
-  readonly #volts: Map<string, number>;
-  readonly #amperes: Map<string, number>;
   readonly low: number;
   readonly high: number;
 
-  constructor(result: DcResult, readonly nets: Nets) {
-    // Anything below the solver's own error estimate is rounding noise, such as
-    // 1e-19 A in a balanced bridge. Show it as the zero it stands for.
-    const clean = (values: Float64Array) => {
-      const largest = values.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
-      return [...values].map((v) => (Math.abs(v) <= result.estimatedError * largest ? 0 : v));
-    };
-    const volts = clean(result.voltages), amperes = clean(result.currents);
-    this.#volts = new Map([["0", 0], ...result.nodes.map((n, i) => [n, volts[i]!] as const)]);
-    this.#amperes = new Map(result.parts.map((n, i) => [n, amperes[i]!]));
-    this.low = Math.min(...this.#volts.values());
-    this.high = Math.max(...this.#volts.values());
+  constructor(readonly moment: Moment, readonly nets: Nets) {
+    this.low = moment.low;
+    this.high = moment.high;
   }
 
   netVolts(net: string | undefined): number | undefined {
-    return net === undefined ? undefined : this.#volts.get(net);
+    return net === undefined ? undefined : this.moment.volts.get(net);
   }
 
   part(part: Part): PartReading | undefined {
-    const amperes = this.#amperes.get(part.name);
+    const amperes = this.moment.amperes.get(part.name);
     const [a, b] = pins(part);
     if (amperes === undefined || !a || !b) return undefined;
     const at = (p: typeof a) => this.netVolts(this.nets.at.get(key(p))) ?? 0;

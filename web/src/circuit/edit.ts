@@ -4,6 +4,8 @@ import { route } from "./route";
 
 export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   R: { value: "1k", rot: 0 },
+  C: { value: "1u", rot: 1 },
+  L: { value: "1m", rot: 0 },
   V: { value: "5", rot: 1 }, // + at the top
   I: { value: "1m", rot: 3 }, // arrow pointing up
   G: { value: "", rot: 0 },

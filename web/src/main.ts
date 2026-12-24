@@ -2,17 +2,21 @@ import "@fontsource/barlow/latin-400.css";
 import "@fontsource/barlow/latin-500.css";
 import "@fontsource/barlow/latin-600.css";
 import "./style.css";
-import { type Drawing, EMPTY, normalise } from "./circuit/drawing";
+import { type Analysis, type Drawing, EMPTY, normalise } from "./circuit/drawing";
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
-import { BadFile, fromLink, parseFile, serialise, toLink } from "./circuit/file";
+import { BadFile, fromLink, parseFile, serialise, stopProblem, toLink } from "./circuit/file";
 import { History } from "./circuit/history";
 import { findNets, toNetlist } from "./circuit/netlist";
-import type { DcResult } from "./protocol";
+import { parseValue, tidyValue } from "./circuit/value";
+import { engineering } from "./format";
+import { type DcResult, type Job, isTransient } from "./protocol";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
 import { Panel, make } from "./ui/panel";
-import { Readings } from "./ui/results";
+import { Plot } from "./ui/plot";
+import { Readings, Recording, dcMoment } from "./ui/results";
+import { toCsv } from "./waves";
 
 function element<T extends Element>(id: string): T {
   const found = document.getElementById(id);
@@ -30,6 +34,11 @@ const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
 const status = element<HTMLElement>("status");
 const scale = element<HTMLElement>("scale");
+const plotArea = element<HTMLElement>("plot");
+const stopBox = element<HTMLInputElement>("stop");
+const stopNote = element<HTMLElement>("stop-note");
+const startBox = element<HTMLSelectElement>("start");
+const csvButton = element<HTMLButtonElement>("csv");
 const small = matchMedia("(max-width: 640px)");
 
 // ---- State
@@ -39,8 +48,8 @@ let preview: Drawing | undefined;
 let selection: Selection;
 /** True after Run: results then follow every edit. */
 let live = false;
-/** The latest answer and the exact netlist it belongs to. */
-let answer: { netlist: string; result: DcResult } | { netlist: string; problem: string } | undefined;
+/** The latest answer and the exact job it belongs to. */
+let answer: { key: string } & ({ dc: DcResult } | { recording: Recording } | { problem: string }) | undefined;
 let solving: string | undefined;
 let slow = false;
 let hint = "";
@@ -72,7 +81,10 @@ const editor = new Editor(element<SVGSVGElement>("canvas"), () => !small.matches
 });
 
 const panel = new Panel(element("panel"), {
-  value: (name, value) => edit(setValue(history.present, name, value), `value:${name}`),
+  value(name, change) {
+    const part = history.present.parts.find((p) => p.name === name);
+    if (part) edit(setValue(history.present, name, change(part.value)), `value:${name}`);
+  },
   valueDone() {
     history.endGroup();
     render();
@@ -80,6 +92,19 @@ const panel = new Panel(element("panel"), {
   rotate: () => editor.rotate(),
   remove: () => editor.remove(),
 });
+
+const plot = new Plot(element<SVGSVGElement>("waves"), element("legend"), element("cursor"), {
+  // The drawing shows the moment under the cursor. Once per frame is enough.
+  moved() {
+    if (moving) return;
+    moving = true;
+    requestAnimationFrame(() => {
+      moving = false;
+      render();
+    });
+  },
+});
+let moving = false;
 
 function edit(next: Drawing, group?: string): void {
   history.push(next, group);
@@ -109,6 +134,7 @@ function open(d: Drawing, run: boolean): void {
   history.push(normalise(d));
   selection = undefined;
   live = run;
+  plot.reset();
   editor.setTool("select");
   render();
   editor.fit();
@@ -116,18 +142,23 @@ function open(d: Drawing, run: boolean): void {
 
 // ---- Solving
 
-function solve(netlist: string): void {
-  solving = netlist;
+function jobFor(d: Drawing, netlist: string): Job {
+  const { type, stop, start } = d.analysis;
+  return type === "dc" ? { netlist } : { netlist, transient: { stop: parseValue(stop) ?? 0, steady: start === "steady" } };
+}
+
+function solve(job: Job, key: string): void {
+  solving = key;
   // Only mention it if it takes long enough to notice.
   const timer = setTimeout(() => {
     slow = true;
     render();
   }, 300);
-  solver.solve(netlist).then(
-    ({ result }) => { answer = { netlist, result }; },
+  solver.solve(job).then(
+    ({ result }) => { answer = isTransient(result) ? { key, recording: new Recording(result) } : { key, dc: result }; },
     (error: unknown) => {
       if (error instanceof Cancelled) live = false;
-      else answer = { netlist, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` };
+      else answer = { key, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` };
     },
   ).finally(() => {
     clearTimeout(timer);
@@ -146,15 +177,19 @@ const FRIENDLY: Record<string, string> = {
 function render(): void {
   const drawing = preview ?? history.present;
   const nets = findNets(drawing);
-  const netlist = toNetlist(drawing, nets);
+  const job = jobFor(drawing, toNetlist(drawing, nets));
+  const jobKey = JSON.stringify(job);
   const hasParts = drawing.parts.some((p) => p.kind !== "G");
-  if (live && hasParts && !solving && answer?.netlist !== netlist) solve(netlist);
+  if (live && hasParts && !solving && answer?.key !== jobKey) solve(job, jobKey);
 
   // An answer is shown only for the exact circuit it was worked out for.
-  const current = live && hasParts && answer?.netlist === netlist ? answer : undefined;
-  const result = current && "result" in current ? current.result : undefined;
+  const current = live && hasParts && answer?.key === jobKey ? answer : undefined;
+  const recording = current && "recording" in current ? current.recording : undefined;
+  const result = recording?.result ?? (current && "dc" in current ? current.dc : undefined);
   const failed = result?.status === "failed" ? result : undefined;
-  const readings = result && !failed ? new Readings(result, nets) : undefined;
+  showAnalysis(drawing.analysis, failed ? undefined : recording, solving !== undefined && !slow);
+  const moment = !result || failed ? undefined : recording ? recording.at(plot.time) : dcMoment(result as DcResult);
+  const readings = moment && new Readings(moment, nets);
 
   const selectedPart = selection && "part" in selection ? selection.part : undefined;
   const part = drawing.parts.find((p) => p.name === selectedPart);
@@ -169,7 +204,7 @@ function render(): void {
     badNets: new Set(failed?.diagnostics.filter((d) => d.code === "floating-node").flatMap((d) => d.nodes)),
   });
 
-  if (part) panel.showPart(part, readings?.part(part));
+  if (part) panel.showPart(part, readings?.part(part), recording && !failed ? `at ${engineering(plot.time, "s", 4)}` : undefined);
   else if (selection && "wires" in selection) panel.showWire();
   else if (editor.tool === "wire")
     panel.showText("New wire", "Click a pin to start and another to finish.", "Click empty grid to add a corner. Esc cancels.");
@@ -192,7 +227,9 @@ function render(): void {
   } else if (result?.status === "warning") {
     status.className = "warn";
     lines.push(`Solved, but take care: ${result.diagnostics.map((d) => d.message).join("; ")}.`);
-  } else if (result) lines.push("Solved. Currents balance at every node.");
+  } else if (recording)
+    lines.push(`Solved from 0 to ${engineering(recording.result.stop, "s", 4)} in ${recording.result.times.length - 1} steps. Currents balance at every node.`);
+  else if (result) lines.push("Solved. Currents balance at every node.");
   else if (!live) lines.push("Press Run to see voltages and currents.");
   // While a quick solve is under way, leave the last message alone.
   if (lines.length > 0 && lines.join("\n") !== [...status.children].map((c) => c.textContent).join("\n"))
@@ -205,6 +242,33 @@ function render(): void {
   if (document.activeElement !== titleBox) titleBox.value = drawing.title;
   document.title = drawing.title ? `${drawing.title} | Komvos` : "Komvos";
   showScale(readings);
+}
+
+/** pending: a new answer is due any moment, so keep the old curves, faded. */
+function showAnalysis({ type, stop, start }: Analysis, recording: Recording | undefined, pending: boolean): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysis]"))
+    button.setAttribute("aria-pressed", String(button.dataset.analysis === type));
+  const visible = type === "transient";
+  if (plotArea.hidden === visible) {
+    plotArea.hidden = !visible;
+    if (history.present.parts.length > 0) editor.fit();
+  }
+  if (document.activeElement !== stopBox) {
+    stopBox.value = stop;
+    showStopProblem();
+  }
+  startBox.value = start;
+  csvButton.disabled = !recording;
+  plotArea.classList.toggle("pending", !recording && pending);
+  if (!visible || recording || !pending) plot.show(visible ? recording?.waves : undefined);
+  if (recording) stopBox.placeholder = `${engineering(recording.result.stop, "s", 4)} (chosen for you)`;
+  else if (!pending) stopBox.placeholder = "chosen for you";
+}
+
+function showStopProblem(): void {
+  const problem = stopProblem(tidyValue(stopBox.value));
+  stopNote.textContent = problem ?? "";
+  stopBox.setAttribute("aria-invalid", String(problem !== undefined));
 }
 
 function showScale(readings: Readings | undefined): void {
@@ -233,6 +297,27 @@ element("zoom-in").addEventListener("click", () => editor.zoom(1.25));
 element("zoom-out").addEventListener("click", () => editor.zoom(0.8));
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool-button]"))
   button.addEventListener("click", () => editor.setTool(button.dataset.toolButton as Tool));
+const setAnalysis = (change: Partial<Analysis>, group?: string): void =>
+  edit({ ...history.present, analysis: { ...history.present.analysis, ...change } }, group);
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysis]"))
+  button.addEventListener("click", () => {
+    const type = button.dataset.analysis as Analysis["type"];
+    if (type !== history.present.analysis.type) setAnalysis({ type });
+  });
+stopBox.addEventListener("input", () => {
+  const stop = tidyValue(stopBox.value);
+  showStopProblem();
+  if (!stopProblem(stop)) setAnalysis({ stop }, "stop");
+});
+stopBox.addEventListener("blur", () => {
+  history.endGroup();
+  render();
+});
+stopBox.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === "Escape") && stopBox.blur());
+startBox.addEventListener("change", () => setAnalysis({ start: startBox.value as Analysis["start"] }));
+csvButton.addEventListener("click", () => {
+  if (answer && "recording" in answer) download(toCsv(answer.recording.waves), "csv", "text/csv");
+});
 titleBox.addEventListener("input", () => edit({ ...history.present, title: titleBox.value }, "title"));
 titleBox.addEventListener("blur", () => history.endGroup());
 titleBox.addEventListener("keydown", (e) => e.key === "Enter" && titleBox.blur());
@@ -246,7 +331,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return run();
   }
-  if (e.target instanceof HTMLInputElement || document.querySelector("[popover]:popover-open")) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || document.querySelector("[popover]:popover-open")) return;
   if (command && !e.altKey && e.key.toLowerCase() === "z") {
     e.preventDefault();
     return e.shiftKey ? redo() : undo();
@@ -313,7 +398,12 @@ function download(text: string, extension: string, type: string): void {
 element("download").addEventListener("click", () => download(serialise(history.present), "komvos.json", "application/json"));
 element("download-netlist").addEventListener("click", () => {
   const title = history.present.title.replace(/[^\p{L}\p{N} .,()-]/gu, "");
-  download(`* ${title}\n${toNetlist(history.present)}`, "cir", "text/plain");
+  // With a time chosen by the solver, only the solver knows it.
+  const { type, stop, start } = history.present.analysis;
+  const seconds = parseValue(stop) ?? (answer && "recording" in answer ? answer.recording.result.stop : 0);
+  const extra = type === "transient" && seconds > 0
+    ? [`.tran ${Number((seconds / 100).toPrecision(12))} ${seconds}${start === "zero" ? " uic" : ""}`] : [];
+  download(`* ${title}\n${toNetlist(history.present, undefined, extra)}`, "cir", "text/plain");
 });
 const filePicker = element<HTMLInputElement>("file");
 element("open-file").addEventListener("click", () => filePicker.click());

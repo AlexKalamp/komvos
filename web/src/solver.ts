@@ -1,22 +1,22 @@
-import type { DcResult, Request, Response } from "./protocol";
+import type { Job, Request, Response, Result } from "./protocol";
 
-export type Run = { result: DcResult; milliseconds: number };
+export type Run = { result: Result; milliseconds: number };
 
 export class Cancelled extends Error {}
 
-/** Runs netlists in a Web Worker, one at a time. */
+/** Runs circuits in a Web Worker, one at a time. */
 export class Solver {
   #worker = this.#start();
   #nextId = 0;
   #pending: { id: number; resolve: (r: Run) => void; reject: (e: Error) => void } | undefined;
 
   /** Starting a new run cancels the one in progress. */
-  solve(netlist: string): Promise<Run> {
+  solve(job: Job): Promise<Run> {
     this.cancel();
     return new Promise((resolve, reject) => {
       const id = this.#nextId++;
       this.#pending = { id, resolve, reject };
-      this.#worker.postMessage({ id, netlist } satisfies Request);
+      this.#worker.postMessage({ id, job } satisfies Request);
     });
   }
 

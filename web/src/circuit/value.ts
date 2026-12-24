@@ -2,16 +2,17 @@
 // that the two always agree.
 import type { Kind } from "./drawing";
 
+/** Powers of ten. */
 const SCALES: Record<string, number> = {
-  t: 1e12, g: 1e9, meg: 1e6, k: 1e3, m: 1e-3, u: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15, "": 1,
+  t: 12, g: 9, meg: 6, k: 3, m: -3, u: -6, n: -9, p: -12, f: -15, "": 0,
 };
 
 export function parseValue(text: string): number | undefined {
-  const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|[tgkmunpf])?(ohms?|volts?|v|a)?$/i.exec(text);
+  const match = /^([+-]?(?:\d+\.?\d*|\.\d+))(?:e([+-]?\d+))?(meg|[tgkmunpf])?(ohms?|volts?|v|a|f|h|hz|s)?$/i.exec(text);
   if (!match) return undefined;
-  const [, number, scale = "", unit = ""] = match;
+  const [, number, exponent = "0", scale = "", unit = ""] = match;
   if (scale === "" && unit.toLowerCase() === "a") return undefined; // ngspice reads "10A" as 10 atto
-  const value = Number(number) * SCALES[scale.toLowerCase()]!;
+  const value = Number(`${number}e${Number(exponent) + SCALES[scale.toLowerCase()]!}`);
   return Number.isFinite(value) ? value : undefined;
 }
 
@@ -20,12 +21,97 @@ export function tidyValue(text: string): string {
   return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "ohm");
 }
 
-export const UNITS: Record<Kind, string> = { R: "Ω", V: "V", I: "A", G: "" };
+export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", G: "" };
+
+/** How a source changes with time. */
+export type Shape = "dc" | "sin" | "pulse";
+
+export interface Field {
+  readonly label: string;
+  readonly unit: string;
+  /** May be left empty. */
+  readonly optional?: boolean;
+  /** Smallest value allowed, if there is a limit. */
+  readonly above?: "zero" | "or-zero";
+}
+
+/** What a part's value is made of. Several values are kept together as one text, just as in the netlist. */
+export interface Spec {
+  readonly shape: Shape;
+  /** One text per field, as typed. */
+  readonly texts: readonly string[];
+}
+
+export const isSource = (kind: Kind): boolean => kind === "V" || kind === "I";
+
+export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
+  const unit = UNITS[kind];
+  switch (kind) {
+    case "G": return [];
+    case "R": return [{ label: "Resistance", unit, above: "zero" }];
+    case "C": return [{ label: "Capacitance", unit, above: "zero" }, { label: "Starting voltage", unit: "V", optional: true }];
+    case "L": return [{ label: "Inductance", unit, above: "zero" }, { label: "Starting current", unit: "A", optional: true }];
+  }
+  if (shape === "sin")
+    return [{ label: "Middle", unit }, { label: "Amplitude", unit }, { label: "Frequency", unit: "Hz", above: "zero" }];
+  if (shape === "pulse")
+    return [{ label: "Low", unit }, { label: "High", unit }, { label: "Delay", unit: "s", above: "or-zero" },
+      { label: "Rise time", unit: "s", above: "zero" }, { label: "Fall time", unit: "s", above: "zero" },
+      { label: "Time at high", unit: "s", above: "or-zero" }, { label: "Repeats every", unit: "s", above: "zero" }];
+  return [{ label: kind === "V" ? "Voltage" : "Current", unit }];
+}
+
+/** Takes a value text apart. Undefined if it is not in the form joinSpec writes. */
+export function splitSpec(kind: Kind, text: string): Spec | undefined {
+  if (isSource(kind)) {
+    const wave = /^(SIN|PULSE)\(([^()]*)\)$/.exec(text);
+    if (wave) return { shape: wave[1] === "SIN" ? "sin" : "pulse", texts: wave[2]!.split(" ") };
+  } else if (kind === "C" || kind === "L") {
+    const [value = "", initial, ...rest] = text.split(" ");
+    if (rest.length > 0 || (initial !== undefined && !/^IC=./.test(initial))) return undefined;
+    return { shape: "dc", texts: [value, initial?.slice(3) ?? ""] };
+  }
+  return { shape: "dc", texts: [text] };
+}
+
+export function joinSpec(kind: Kind, { shape, texts }: Spec): string {
+  if (shape === "sin") return `SIN(${texts.join(" ")})`;
+  if (shape === "pulse") return `PULSE(${texts.join(" ")})`;
+  if (kind === "C" || kind === "L") return texts[1] ? `${texts[0]} IC=${texts[1]}` : texts[0]!;
+  return texts[0]!;
+}
+
+export function fieldProblem(field: Field, text: string): string | undefined {
+  if (text === "" && field.optional) return undefined;
+  const value = parseValue(text);
+  if (value === undefined) return "Use a number such as 100, 4.7k, 10m or 1meg.";
+  if (field.above === "zero" && (value <= 0 || !Number.isFinite(1 / value))) return `${field.label} must be greater than zero.`;
+  if (field.above === "or-zero" && value < 0) return `${field.label} cannot be negative.`;
+  return undefined;
+}
 
 /** Explains why a value cannot be used, or returns undefined if it can. */
 export function valueProblem(kind: Kind, text: string): string | undefined {
-  const value = parseValue(text);
-  if (value === undefined) return "Use a number such as 100, 4.7k, 10m or 1meg.";
-  if (kind === "R" && (value <= 0 || !Number.isFinite(1 / value))) return "Resistance must be greater than zero.";
+  const spec = splitSpec(kind, text);
+  const fields = fieldsOf(kind, spec?.shape ?? "dc");
+  if (!spec || spec.texts.length !== fields.length) return "This value is not complete.";
+  for (const [i, field] of fields.entries()) {
+    const problem = fieldProblem(field, spec.texts[i]!);
+    if (problem) return problem;
+  }
+  if (spec.shape === "pulse") {
+    const [, , , rise, fall, width, period] = spec.texts.map((t) => parseValue(t)!) as [number, number, number, number, number, number, number];
+    if (period < rise + width + fall) return "The pulse must repeat no sooner than its rise, high and fall times together.";
+  }
   return undefined;
+}
+
+/** Keeps the source's size when its shape changes. */
+export function reshape(kind: Kind, text: string, shape: Shape): string {
+  const spec = splitSpec(kind, text);
+  if (!spec || spec.shape === shape) return text;
+  const size = spec.shape === "dc" ? spec.texts[0]! : spec.texts[1]!;
+  if (shape === "sin") return `SIN(0 ${size} 1k)`;
+  if (shape === "pulse") return `PULSE(0 ${size} 0 1u 1u 500u 1m)`;
+  return size;
 }

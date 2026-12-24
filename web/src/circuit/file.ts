@@ -1,7 +1,7 @@
 // Saved circuits: the text in files and browser storage, and the short form in
 // links. Files and links may come from anyone, so everything is checked.
-import { type Drawing, type Kind, type Part, type Wire, normalise } from "./drawing";
-import { valueProblem } from "./value";
+import { type Analysis, DC, type Drawing, type Kind, type Part, type Wire, normalise } from "./drawing";
+import { parseValue, valueProblem } from "./value";
 
 const LIMITS = { bytes: 1_000_000, parts: 1000, wires: 5000, coordinate: 1000, title: 80 };
 
@@ -12,7 +12,18 @@ export function serialise(d: Drawing): string {
     title: d.title,
     parts: d.parts.map((p) => [p.kind, p.name, p.x, p.y, p.rot, p.value]),
     wires: d.wires,
+    // Left out for plain DC, which keeps links short.
+    ...(d.analysis.type === "dc" && d.analysis.stop === "" && d.analysis.start === "zero"
+      ? {} : { analysis: [d.analysis.type, d.analysis.stop, d.analysis.start] }),
   });
+}
+
+/** Explains why a stop time cannot be used. */
+export function stopProblem(text: string): string | undefined {
+  if (text === "") return undefined;
+  const seconds = parseValue(text);
+  if (seconds === undefined) return "Use a time such as 5m or 20u, or leave it empty.";
+  return seconds > 0 ? undefined : "The time must be greater than zero.";
 }
 
 export class BadFile extends Error {}
@@ -41,8 +52,8 @@ export function parseFile(text: string): Drawing {
   const readParts = parts.map((row: unknown): Part => {
     need(Array.isArray(row) && row.length === 6, "This circuit is damaged.");
     const [kind, name, x, y, rot, value] = row as unknown[];
-    need(typeof kind === "string" && "RVIG".includes(kind) && kind.length === 1, "This circuit has an unknown part.");
-    need(typeof name === "string" && /^[RVIG][A-Za-z0-9_]{1,11}$/.test(name) && name[0] === kind, "A part has a bad name.");
+    need(typeof kind === "string" && "RCLVIG".includes(kind) && kind.length === 1, "This circuit has an unknown part.");
+    need(typeof name === "string" && /^[RCLVIG][A-Za-z0-9_]{1,11}$/.test(name) && name[0] === kind, "A part has a bad name.");
     need(!names.has(name.toUpperCase()), `Two parts are called ${name}.`);
     names.add(name.toUpperCase());
     need(isCoordinate(x) && isCoordinate(y) && [0, 1, 2, 3].includes(rot as number), `${name} has a bad position.`);
@@ -56,7 +67,17 @@ export function parseFile(text: string): Drawing {
     need(x1 === x2 || y1 === y2, "A wire is not straight.");
     return [x1, y1, x2, y2];
   });
+  let analysis = DC;
+  if (data.analysis !== undefined) {
+    const row = data.analysis;
+    need(Array.isArray(row) && row.length === 3, "This circuit is damaged.");
+    const [type, stop, start] = row as unknown[];
+    need((type === "dc" || type === "transient") && (start === "zero" || start === "steady") &&
+      typeof stop === "string" && !stopProblem(stop), "This circuit has bad time settings.");
+    analysis = { type, stop, start } satisfies Analysis;
+  }
   return normalise({
+    analysis,
     title: typeof title === "string" ? title.slice(0, LIMITS.title) : "",
     parts: readParts,
     wires: readWires,

@@ -49,6 +49,14 @@
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 13h8l2-6 4 12 4-12 4 12 4-12 4 12 2-6h8" /></svg>
           <span>Resistor <kbd>R</kbd></span>
         </button>
+        <button type="button" data-tool-button="C" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 13h17M19 4v18M25 4v18M25 13h17" /></svg>
+          <span>Capacitor <kbd>C</kbd></span>
+        </button>
+        <button type="button" data-tool-button="L" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 15h6a3.500 3.500 0 0 1 7 0a3.500 3.500 0 0 1 7 0a3.500 3.500 0 0 1 7 0a3.500 3.500 0 0 1 7 0h6" /></svg>
+          <span>Inductor <kbd>L</kbd></span>
+        </button>
         <button type="button" data-tool-button="V" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="22" cy="13" r="9" /><path d="M2 13h11M31 13h11M16 13h4M18 11v4M25 13h4" /></svg>
           <span>Voltage <kbd>V</kbd></span>
@@ -63,7 +71,12 @@
         </button>
       </div>
 
+      <div id="centre">
       <div id="stage">
+        <div id="analysis" role="group" aria-label="Analysis">
+          <button type="button" data-analysis="dc" title="Steady voltages and currents">DC</button>
+          <button type="button" data-analysis="transient" title="Voltages and currents over time">Transient</button>
+        </div>
         <svg id="canvas" tabindex="0" role="application" aria-label="Circuit drawing" data-tool="select"></svg>
         <div id="scale" hidden><span></span><i></i><span></span></div>
         <div id="view">
@@ -71,6 +84,24 @@
           <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
           <button type="button" id="fit">Fit</button>
         </div>
+      </div>
+
+      <section id="plot" aria-label="Waveforms" hidden>
+        <div class="controls">
+          <label>Run for <input id="stop" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="stop-note" /></label>
+          <label>Start from
+            <select id="start">
+              <option value="zero">zero or starting values</option>
+              <option value="steady">the DC answer</option>
+            </select>
+          </label>
+          <button type="button" id="csv">Download CSV</button>
+          <span id="stop-note" class="bad"></span>
+          <output id="cursor"></output>
+        </div>
+        <div id="legend" role="group" aria-label="Curves"></div>
+        <svg id="waves" tabindex="0" role="slider" aria-label="Time cursor"></svg>
+      </section>
       </div>
 
       <aside id="panel" aria-label="Selection"></aside>

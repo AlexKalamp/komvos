@@ -1,6 +1,8 @@
-// The side panel: the selected part's value and readings.
+// The side panel: the selected part's values and readings.
 import type { Part } from "../circuit/drawing";
-import { UNITS, parseValue, tidyValue, valueProblem } from "../circuit/value";
+import {
+  type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem,
+} from "../circuit/value";
 import { engineering } from "../format";
 import { type PartReading, flowWords, powerWords } from "./results";
 
@@ -12,10 +14,10 @@ export function make<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-const QUANTITY = { R: "Resistance", V: "Voltage", I: "Current", G: "" } as const;
+const SHAPES: Record<Shape, string> = { dc: "Constant", sin: "Sine wave", pulse: "Pulses" };
 
 export interface PanelEvents {
-  value(name: string, value: string): void;
+  value(name: string, change: (value: string) => string): void;
   valueDone(): void;
   rotate(): void;
   remove(): void;
@@ -23,15 +25,15 @@ export interface PanelEvents {
 
 export class Panel {
   #shown: string | undefined;
-  #input: HTMLInputElement | undefined;
+  #inputs: { field: Field; input: HTMLInputElement }[] = [];
   #note = make("p", { id: "value-note" });
   #readings = make("dl");
 
   constructor(readonly root: HTMLElement, readonly events: PanelEvents) {}
 
   focusValue(): void {
-    this.#input?.focus();
-    this.#input?.select();
+    this.#inputs[0]?.input.focus();
+    this.#inputs[0]?.input.select();
   }
 
   /** Text for when no part is selected. */
@@ -39,7 +41,7 @@ export class Panel {
     const shown = `text:${title}${lines.join()}`;
     if (shown === this.#shown) return;
     this.#shown = shown;
-    this.#input = undefined;
+    this.#inputs = [];
     this.root.replaceChildren(make("h2", { textContent: title }), ...lines.map((textContent) => make("p", { textContent })));
   }
 
@@ -48,16 +50,23 @@ export class Panel {
     if (!this.root.querySelector("button")) this.root.append(this.#button("Delete", () => this.events.remove()));
   }
 
-  showPart(part: Part, reading: PartReading | undefined): void {
-    // Rebuild only for a different part, so typing is not interrupted.
-    if (this.#shown !== `part:${part.name}`) this.#build(part);
-    if (this.#input && document.activeElement !== this.#input) {
-      this.#input.value = part.value;
-      this.#explain(part.kind, part.value);
+  /** when: the moment of the readings, for a transient. */
+  showPart(part: Part, reading: PartReading | undefined, when?: string): void {
+    const spec = splitSpec(part.kind, part.value);
+    // Rebuild only for a different part or form, so typing is not interrupted.
+    const shown = `part:${part.name}:${spec?.shape}`;
+    if (this.#shown !== shown) {
+      this.#shown = shown;
+      this.#build(part, spec?.shape ?? "dc");
+    }
+    if (!this.#inputs.some(({ input }) => input === document.activeElement)) {
+      this.#inputs.forEach(({ input }, i) => { input.value = spec?.texts[i] ?? ""; });
+      this.#explain(part.kind, 0);
     }
     const rows: [string, string][] = [];
     if (reading) {
       const words = flowWords(part, reading);
+      if (when) rows.push(["Readings", when]);
       rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V")]);
       rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A")]);
       rows.push(["Power", powerWords(part, reading)]);
@@ -66,27 +75,42 @@ export class Panel {
       [make("dt", { textContent: term }), make("dd", { textContent: value })]));
   }
 
-  #build(part: Part): void {
-    this.#shown = `part:${part.name}`;
-    this.#input = undefined;
+  #build(part: Part, shape: Shape): void {
+    this.#inputs = [];
     this.root.replaceChildren(make("h2", { textContent: part.kind === "G" ? "Ground" : part.name }));
     const buttons = make("p", { className: "actions" });
     if (part.kind === "G") {
       this.root.append(make("p", { textContent: "This point is 0 V. All other voltages are measured from it." }));
     } else {
-      const input = make("input", { id: "value", type: "text", autocomplete: "off", spellcheck: false, autocapitalize: "off" });
-      input.setAttribute("aria-describedby", "value-note");
-      input.addEventListener("input", () => {
-        const value = tidyValue(input.value);
-        this.#explain(part.kind, value);
-        if (!valueProblem(part.kind, value)) this.events.value(part.name, value);
+      if (isSource(part.kind)) {
+        const select = make("select", { id: "shape" }, ...Object.entries(SHAPES).map(([value, textContent]) => make("option", { value, textContent })));
+        select.value = shape;
+        select.addEventListener("change", () => {
+          // Read the value afresh: it may have been edited since the form was built.
+          this.events.value(part.name, (now) => reshape(part.kind, now, select.value as Shape));
+          this.events.valueDone();
+          this.root.querySelector<HTMLSelectElement>("#shape")?.focus();
+        });
+        this.root.append(make("label", { htmlFor: "shape", textContent: "Shape" }), select);
+      }
+      fieldsOf(part.kind, shape).forEach((field, i) => {
+        const id = i === 0 ? "value" : `value-${i}`;
+        const input = make("input", { id, type: "text", autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: field.optional ? "0" : "" });
+        input.setAttribute("aria-describedby", "value-note");
+        input.addEventListener("focus", () => this.#explain(part.kind, i));
+        input.addEventListener("input", () => {
+          this.#explain(part.kind, i);
+          const text = this.#text(part.kind, shape);
+          if (!valueProblem(part.kind, text)) this.events.value(part.name, () => text);
+        });
+        input.addEventListener("blur", () => this.events.valueDone());
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === "Escape") input.blur();
+        });
+        this.#inputs.push({ field, input });
+        this.root.append(make("label", { htmlFor: id, textContent: field.label }), input);
       });
-      input.addEventListener("blur", () => this.events.valueDone());
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === "Escape") input.blur();
-      });
-      this.#input = input;
-      this.root.append(make("label", { htmlFor: "value", textContent: QUANTITY[part.kind] }), input, this.#note, this.#readings);
+      this.root.append(this.#note, this.#readings);
       buttons.append(this.#button("Rotate", () => this.events.rotate()));
     }
     buttons.append(this.#button("Delete", () => this.events.remove()));
@@ -99,13 +123,25 @@ export class Panel {
     return button;
   }
 
-  #explain(kind: Part["kind"], text: string): void {
-    const problem = valueProblem(kind, text);
+  #text(kind: Part["kind"], shape: Shape): string {
+    return joinSpec(kind, { shape, texts: this.#inputs.map(({ input }) => tidyValue(input.value)) });
+  }
+
+  /** Marks every unusable field, and explains the one being edited. */
+  #explain(kind: Part["kind"], edited: number): void {
+    if (this.#inputs.length === 0) return;
+    const problems = this.#inputs.map(({ field, input }) => fieldProblem(field, tidyValue(input.value)));
+    this.#inputs.forEach(({ input }, i) => input.setAttribute("aria-invalid", String(problems[i] !== undefined)));
+    const { field, input } = this.#inputs[edited]!;
+    const text = tidyValue(input.value);
+    const shape = (this.root.querySelector<HTMLSelectElement>("#shape")?.value ?? "dc") as Shape;
+    const problem = problems[edited] ?? problems.find((p) => p) ?? valueProblem(kind, this.#text(kind, shape));
     const value = parseValue(text);
     this.#note.className = problem ? "bad" : "quiet";
-    this.#input?.setAttribute("aria-invalid", String(problem !== undefined));
-    this.#note.textContent = problem ?? `Read as ${engineering(value!, UNITS[kind])}.` +
-      // As in SPICE, M is milli. Say so to anyone who meant mega.
-      (/\dM(?!eg)/.test(text) ? " For mega, type meg." : "");
+    this.#note.textContent = problem ?? (value === undefined ? "Used when a transient starts from zero."
+      : `Read as ${engineering(value, field.unit)}.` +
+        // As in SPICE, M is milli. Say so to anyone who meant mega.
+        (/\dM(?!eg)/.test(text) ? " For mega, type meg." : ""));
+    input.after(this.#note);
   }
 }
