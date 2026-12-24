@@ -12,6 +12,9 @@ export interface PartReading {
   readonly amperes: number;
   /** Where current really flows on the drawing. (0,0) if there is none. */
   readonly flow: readonly [dx: number, dy: number];
+  /** Only for a transistor. The numbers above are then those from collector to
+   *  emitter, and the current is the one into the collector. */
+  readonly base?: { readonly volts: number; readonly amperes: number };
 }
 
 /** Voltages and currents by name, and the ends of the colour scale. */
@@ -93,12 +96,17 @@ export class Readings {
   }
 
   part(part: Part): PartReading | undefined {
-    const amperes = this.moment.amperes.get(part.name);
-    const [a, b] = pins(part);
+    const transistor = part.kind === "Q";
+    const amperes = this.moment.amperes.get(transistor ? `${part.name}.c` : part.name);
+    const all = pins(part);
+    const [a, b] = transistor ? [all[0], all[2]] : all;
     if (amperes === undefined || !a || !b) return undefined;
     const at = (p: typeof a) => this.netVolts(this.nets.at.get(key(p))) ?? 0;
     const sign = Math.sign(amperes);
-    return { volts: at(a) - at(b), amperes, flow: [sign * Math.sign(b[0] - a[0]), sign * Math.sign(b[1] - a[1])] };
+    return {
+      volts: at(a) - at(b), amperes, flow: [sign * Math.sign(b[0] - a[0]), sign * Math.sign(b[1] - a[1])],
+      ...(transistor && { base: { volts: at(all[1]!) - at(b), amperes: this.moment.amperes.get(`${part.name}.b`) ?? 0 } }),
+    };
   }
 
   /** Position of a voltage on the colour scale, from 0 to 1. */
@@ -123,9 +131,17 @@ export function flowWords(part: Part, reading: PartReading): string {
   return dx > 0 ? "left to right" : dx < 0 ? "right to left" : dy > 0 ? "downwards" : "upwards";
 }
 
+/** What a transistor is doing, in the words of a textbook. */
+export function transistorState(reading: PartReading, forwardGain: number): string {
+  const ic = reading.amperes, ib = reading.base!.amperes;
+  if (Math.abs(ic) + Math.abs(ib) < 1e-6) return "off";
+  if (ic < 0) return "conducting backwards";
+  return ic < 0.9 * forwardGain * ib ? "saturated (fully on)" : "active (amplifying)";
+}
+
 /** Power is positive when the part absorbs it. */
 export function powerWords(part: Part, reading: PartReading): string {
-  const watts = reading.volts * reading.amperes;
+  const watts = reading.volts * reading.amperes + (reading.base ? reading.base.volts * reading.base.amperes : 0);
   const amount = engineering(Math.abs(watts), "W", 3);
   if (part.kind === "R" || watts === 0) return amount;
   return `${amount} ${watts < 0 ? "delivered" : "absorbed"}`;

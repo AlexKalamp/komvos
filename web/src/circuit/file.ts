@@ -52,8 +52,8 @@ export function parseFile(text: string): Drawing {
   const readParts = parts.map((row: unknown): Part => {
     need(Array.isArray(row) && row.length === 6, "This circuit is damaged.");
     const [kind, name, x, y, rot, value] = row as unknown[];
-    need(typeof kind === "string" && "RCLVIG".includes(kind) && kind.length === 1, "This circuit has an unknown part.");
-    need(typeof name === "string" && /^[RCLVIG][A-Za-z0-9_]{1,11}$/.test(name) && name[0] === kind, "A part has a bad name.");
+    need(typeof kind === "string" && "RCLVIDQG".includes(kind) && kind.length === 1, "This circuit has an unknown part.");
+    need(typeof name === "string" && /^[RCLVIDQG][A-Za-z0-9_]{1,11}$/.test(name) && name[0] === kind, "A part has a bad name.");
     need(!names.has(name.toUpperCase()), `Two parts are called ${name}.`);
     names.add(name.toUpperCase());
     need(isCoordinate(x) && isCoordinate(y) && [0, 1, 2, 3].includes(rot as number), `${name} has a bad position.`);

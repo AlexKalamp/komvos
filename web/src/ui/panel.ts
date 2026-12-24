@@ -4,7 +4,7 @@ import {
   type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem,
 } from "../circuit/value";
 import { engineering } from "../format";
-import { type PartReading, flowWords, powerWords } from "./results";
+import { type PartReading, flowWords, powerWords, transistorState } from "./results";
 
 export function make<K extends keyof HTMLElementTagNameMap>(
   tag: K, properties: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]
@@ -67,8 +67,15 @@ export class Panel {
     if (reading) {
       const words = flowWords(part, reading);
       if (when) rows.push(["Readings", when]);
+      if (reading.base) {
+        const { volts, amperes } = reading.base;
+        rows.push(["State", transistorState(reading, parseValue(spec?.texts[1] ?? "") ?? 0)]);
+        rows.push(["Collector current", engineering(reading.amperes, "A")], ["Base current", engineering(amperes, "A")]);
+        rows.push(["Base to emitter", engineering(volts, "V")], ["Collector to emitter", engineering(reading.volts, "V")]);
+      } else {
       rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V")]);
       rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A")]);
+      }
       rows.push(["Power", powerWords(part, reading)]);
     }
     this.#readings.replaceChildren(...rows.flatMap(([term, value]) =>
@@ -111,6 +118,8 @@ export class Panel {
         this.root.append(make("label", { htmlFor: id, textContent: field.label }), input);
       });
       this.root.append(this.#note, this.#readings);
+      if (part.kind === "D" || part.kind === "Q")
+        this.root.append(make("p", { className: "quiet", textContent: "An ideal model at 27 °C. It stores no charge, so it switches faster than a real one." }));
       buttons.append(this.#button("Rotate", () => this.events.rotate()));
     }
     buttons.append(this.#button("Delete", () => this.events.remove()));
@@ -139,7 +148,7 @@ export class Panel {
     const value = parseValue(text);
     this.#note.className = problem ? "bad" : "quiet";
     this.#note.textContent = problem ?? (value === undefined ? "Used when a transient starts from zero."
-      : `Read as ${engineering(value, field.unit)}.` +
+      : `Read as ${engineering(value, field.unit).trim()}.` +
         // As in SPICE, M is milli. Say so to anyone who meant mega.
         (/\dM(?!eg)/.test(text) ? " For mega, type meg." : ""));
     input.after(this.#note);

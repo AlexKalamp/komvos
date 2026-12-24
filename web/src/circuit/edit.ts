@@ -8,6 +8,8 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   L: { value: "1m", rot: 0 },
   V: { value: "5", rot: 1 }, // + at the top
   I: { value: "1m", rot: 3 }, // arrow pointing up
+  D: { value: "IS=10f N=1", rot: 0 },
+  Q: { value: "IS=10f BF=100 BR=1", rot: 0 },
   G: { value: "", rot: 0 },
 };
 
@@ -25,10 +27,9 @@ export function isFree(d: Drawing, part: Part): boolean {
 
 /** A part dropped onto a wire goes into it, instead of being shorted by it. */
 function insertIntoWires(wires: readonly Wire[], part: Part): Wire[] {
-  const [a, b] = pins(part);
-  if (!a || !b) return [...wires];
   return wires.flatMap((w): Wire[] => {
-    if (!onWire(a, w) || !onWire(b, w)) return [w];
+    const [a, b] = pins(part).filter((p) => onWire(p, w));
+    if (!a || !b) return [w];
     const [start, end] = ends(w);
     const distance = (p: Point) => Math.abs(p[0] - start[0]) + Math.abs(p[1] - start[1]);
     const [near, far] = distance(a) < distance(b) ? [a, b] : [b, a];

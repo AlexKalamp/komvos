@@ -29,7 +29,7 @@ export class Plot {
   #charts: Chart[] = [];
   readonly #lines = svg("g");
   readonly #marks = svg("g");
-  readonly #rows = new Map<string, { value: HTMLElement; signal: Signal }>();
+  readonly #rows = new Map<string, { value: HTMLElement; signal: Signal; peak: number }>();
 
   constructor(readonly root: SVGSVGElement, readonly legend: HTMLElement, readonly readout: HTMLElement, readonly events: PlotEvents) {
     root.append(this.#lines, this.#marks);
@@ -126,7 +126,7 @@ export class Plot {
       const button = make("button", { type: "button" }, make("i"), make("span", { textContent: signal.id }), value);
       button.dataset.signal = signal.id;
       button.addEventListener("click", () => this.#toggle(signal.id));
-      this.#rows.set(signal.id, { value, signal });
+      this.#rows.set(signal.id, { value, signal, peak: Math.max(...range(signal.values).map(Math.abs)) });
       return button;
     }));
     this.#updateLegend();
@@ -235,9 +235,11 @@ export class Plot {
     const span = anchor === undefined ? 0 : Math.abs(time - anchor);
     const at = `At ${engineering(time, "s", 4)}`;
     this.readout.textContent = span > 0 ? `${at}. Interval ${engineering(span, "s", 4)}, or ${engineering(1 / span, "Hz", 4)}` : at;
-    for (const { value, signal } of this.#rows.values()) {
-      const now = valueAt(waves.times, signal.values, time);
-      const change = span > 0 ? now - valueAt(waves.times, signal.values, anchor!) : undefined;
+    for (const { value, signal, peak } of this.#rows.values()) {
+      // A sine never crosses exactly zero: sin(6π) is about 1e-15 in a computer.
+      const clean = (v: number) => (Math.abs(v) < 1e-12 * peak ? 0 : v);
+      const now = clean(valueAt(waves.times, signal.values, time));
+      const change = span > 0 ? clean(now - valueAt(waves.times, signal.values, anchor!)) : undefined;
       value.textContent = engineering(now, signal.unit, 4) +
         (change === undefined ? "" : ` (${change > 0 ? "+" : ""}${engineering(change, signal.unit, 4)})`);
     }

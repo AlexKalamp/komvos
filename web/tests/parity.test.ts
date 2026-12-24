@@ -67,6 +67,30 @@ interface NativeTransient {
   currents: Record<string, number[]>;
 }
 
+type Values = ArrayLike<number>;
+const peak = (v: Values): number => Array.from(v).reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+const farthest = (a: Values, b: Values): number => peak(Array.from(a, (v, i) => v - b[i]!));
+/** The value of a wave at rising times, on straight lines between its points. */
+function sample(times: Values, values: Values, at: Values): number[] {
+  let i = 1;
+  return Array.from(at, (t) => {
+    while (i < times.length - 1 && times[i]! < t) ++i;
+    const from = times[i - 1]!, to = times[i]!;
+    return values[i - 1]! + ((values[i]! - values[i - 1]!) * (t - from)) / (to - from);
+  });
+}
+/** Largest difference between two waves at 5000 evenly spaced times. */
+function gap(timesA: Values, a: Values, timesB: Values, b: Values): number {
+  const stop = timesB[timesB.length - 1]!;
+  const at = Array.from({ length: 5001 }, (_, i) => (stop * i) / 5000);
+  return farthest(sample(timesA, a, at), sample(timesB, b, at));
+}
+/**
+ * Allowed for that, relative to the peak. Measured: at worst 3.3e-6 (14). The
+ * steps themselves are chosen for an error of about 5e-4.
+ */
+const WAVES = 1e-4;
+
 describe("validation/transient", () => {
   const url = new URL("validation/transient/", root);
   test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
@@ -75,20 +99,25 @@ describe("validation/transient", () => {
     const actual = komvos.solveTransient(netlist, 0, false);
     expect(actual.status).toBe(expected.status);
     expect(actual.status).toBe("solved");
-    // The two use different sin and pow functions, which may differ in the last
-    // digit. pow sets the step size, so the times drift apart slightly as well.
-    // Measured: identical in most circuits, at worst 2e-10 of the peak (10).
-    const n = expected.times.length;
-    expect(actual.times.length).toBe(n);
-    const close = (mine: Float64Array, theirs: number[], what: string) => {
-      const size = Math.max(...theirs.map(Math.abs));
-      const worst = theirs.reduce((most, v, i) => Math.max(most, Math.abs(mine[i]! - v)), 0);
-      expect(worst, what).toBeLessThanOrEqual(1e-9 * size);
-    };
-    close(actual.times, expected.times, "times");
     expect([...actual.nodes].sort()).toEqual(Object.keys(expected.voltages).sort());
-    actual.nodes.forEach((node, i) => close(actual.voltages.subarray(i * n, (i + 1) * n), expected.voltages[node]!, node));
-    actual.parts.forEach((part, i) => close(actual.currents.subarray(i * n, (i + 1) * n), expected.currents[part]!, part));
+    const n = actual.times.length;
+    const signals: [string, Float64Array, number[]][] = [
+      ...actual.nodes.map((name, i) => [name, actual.voltages.subarray(i * n, (i + 1) * n), expected.voltages[name]!] as [string, Float64Array, number[]]),
+      ...actual.parts.map((name, i) => [name, actual.currents.subarray(i * n, (i + 1) * n), expected.currents[name]!] as [string, Float64Array, number[]]),
+    ];
+    // The two use different sin, exp and pow functions, which may differ in the
+    // last digit. pow sets the step size, so the times drift apart slightly too.
+    if (!/^[dq]/im.test(netlist)) {
+      // Measured: identical in most circuits, at worst 2e-10 of the peak (10).
+      expect(n).toBe(expected.times.length);
+      expect(farthest(actual.times, expected.times), "times").toBeLessThanOrEqual(1e-9 * peak(expected.times));
+      for (const [name, mine, theirs] of signals) expect(farthest(mine, theirs), name).toBeLessThanOrEqual(1e-9 * peak(theirs));
+      return;
+    }
+    // A diode's exponential enlarges those last digits until the two choose
+    // different steps, so compare the waves at the same times instead.
+    for (const [name, mine, theirs] of signals)
+      expect(gap(actual.times, mine, expected.times, theirs), name).toBeLessThanOrEqual(WAVES * peak(theirs));
   });
 });
 

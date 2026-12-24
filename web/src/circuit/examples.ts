@@ -11,8 +11,10 @@ export interface Example {
   readonly drawing: Drawing;
 }
 
-const example = (source: string, title: string, parts: Part[], wires: Wire[], stop?: string): Example =>
-  ({ source, drawing: { title, parts, wires, analysis: stop === undefined ? DC : { type: "transient", stop, start: "zero" } } });
+const example = (source: string, title: string, parts: Part[], wires: Wire[], stop?: string, start: "zero" | "steady" = "zero"): Example =>
+  ({ source, drawing: { title, parts, wires, analysis: stop === undefined ? DC : { type: "transient", stop, start } } });
+
+const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1";
 
 /** A source feeding a resistor and a capacitor in series. */
 const rc = (source: string, title: string, v: string, c: string, stop: string): Example =>
@@ -65,6 +67,41 @@ export const EXAMPLES: readonly Example[] = [
       [16, 6, 16, 8], [8, 8, 8, 9]], "1m"),
   rc("transient/06-rc-sine", "RC filter with a sine", "SIN(1 2 1k)", "100n", "5m"),
   rc("transient/09-rc-pulse-train", "RC filter with pulses", "PULSE(0 5 100u 10u 10u 400u 1m)", "100n", "5m"),
+  example("transient/12-half-wave-rectifier", "Half-wave rectifier",
+    [part("V1", 0, 4, 1, "SIN(0 10 50)"), part("D1", 5, 0, 0, DIODE), part("R1", 10, 4, 1, "1k"), part("G1", 5, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8],
+      [5, 8, 5, 9]], "60m"),
+  example("transient/14-bridge-rectifier", "Bridge rectifier",
+    [part("V1", 9, 6, 0, "SIN(0 10 50)"), part("D1", 4, 3, 3, DIODE), part("D2", 14, 3, 3, DIODE),
+      part("D3", 4, 9, 3, DIODE), part("D4", 14, 9, 3, DIODE), part("R1", 20, 6, 1, "1k"), part("C1", 26, 6, 1, "47u"),
+      part("G1", 14, 13)],
+    [[4, 1, 4, 0], [14, 1, 14, 0], [4, 0, 26, 0], [4, 5, 4, 7], [14, 5, 14, 7], [4, 6, 7, 6], [11, 6, 14, 6],
+      [4, 11, 4, 12], [14, 11, 14, 12], [14, 12, 14, 13], [4, 12, 26, 12], [20, 0, 20, 4], [20, 8, 20, 12], [26, 0, 26, 4],
+      [26, 8, 26, 12]], "100m"),
+  example("transient/15-diode-clipper", "Diode clipper",
+    [part("V1", 0, 4, 1, "SIN(0 5 1k)"), part("R1", 5, 0, 0, "1k"), part("D1", 10, 4, 1, DIODE),
+      part("D2", 15, 4, 3, DIODE), part("G1", 5, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 15, 0], [10, 0, 10, 2], [15, 0, 15, 2], [0, 6, 0, 8], [0, 8, 15, 8],
+      [10, 6, 10, 8], [15, 6, 15, 8], [5, 8, 5, 9]], "3m"),
+  example("transient/16-npn-switch", "Transistor switch",
+    [part("V1", 21, 6, 1, "5"), part("V2", -2, 12, 1, "PULSE(0 5 100u 1u 1u 400u 1m)"), part("R1", 10, 3, 1, "1k"),
+      part("R2", 3, 9, 0, "10k"), part("Q1", 10, 9, 0, NPN), part("C1", 16, 10, 1, "10n"), part("G1", 10, 15)],
+    [[-2, 9, -2, 10], [-2, 9, 1, 9], [5, 9, 8, 9], [10, 5, 10, 7], [10, 0, 10, 1], [10, 0, 21, 0], [21, 0, 21, 4], [21, 8, 21, 14],
+      [10, 6, 16, 6], [16, 6, 16, 8], [16, 12, 16, 14], [10, 11, 10, 14], [10, 14, 10, 15], [-2, 14, 21, 14]], "3m"),
+  example("transient/17-common-emitter", "Common-emitter amplifier",
+    [part("V1", 26, 8, 1, "12"), part("V2", -2, 11, 1, "SIN(0 10m 1k)"), part("R1", 9, 4, 1, "47k"),
+      part("R2", 9, 13, 1, "10k"), part("R3", 14, 4, 1, "4.7k"), part("R4", 14, 14, 1, "1k"), part("C1", 3, 9, 0, "10u"),
+      part("C2", 20, 14, 1, "100u"), part("Q1", 14, 9, 0, NPN), part("G1", 9, 18)],
+    [[-2, 9, 1, 9], [5, 9, 12, 9], [9, 6, 9, 9], [9, 9, 9, 11], [14, 6, 14, 7], [14, 11, 14, 12], [14, 11, 20, 11], [20, 11, 20, 12],
+      [9, 0, 9, 2], [14, 0, 14, 2], [9, 0, 26, 0], [26, 0, 26, 6], [26, 10, 26, 17], [-2, 13, -2, 17], [9, 15, 9, 17], [9, 17, 9, 18],
+      [14, 16, 14, 17], [20, 16, 20, 17], [-2, 17, 26, 17]], "5m", "steady"),
+  example("transient/18-relay-driver", "Coil driver with a protective diode",
+    [part("V1", 24, 9, 1, "12"), part("V2", -2, 15, 1, "PULSE(0 5 100u 1u 1u 2m 4m)"), part("R1", 3, 13, 0, "1k"),
+      part("R2", 10, 3, 1, "100"), part("L1", 10, 8, 1, "50m"), part("D1", 17, 5, 3, DIODE), part("Q1", 10, 13, 0, NPN),
+      part("G1", 10, 19)],
+    [[-2, 13, 1, 13], [5, 13, 8, 13], [10, 10, 10, 11], [10, 5, 10, 6], [10, 0, 10, 1], [10, 0, 24, 0], [17, 0, 17, 3],
+      [17, 7, 17, 10], [10, 10, 17, 10], [24, 0, 24, 7], [24, 11, 24, 18], [-2, 17, -2, 18], [10, 15, 10, 18], [10, 18, 10, 19],
+      [-2, 18, 24, 18]], "8m"),
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],
     [[0, 2, 0, 0], [0, 0, 12, 0], [6, 0, 6, 2], [12, 0, 12, 2], [0, 6, 0, 8], [0, 8, 12, 8], [6, 6, 6, 8], [6, 8, 6, 9],

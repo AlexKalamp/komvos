@@ -342,6 +342,70 @@ const checks = {
     assert.equal(await page.locator("#csv").isDisabled(), true);
   },
 
+  async "a diode and a transistor, drawn from nothing"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Blank circuit");
+    // V1 and R1 feed the base; the collector and R2 hang on the same source.
+    const place = async (key, x, y, ...turns) => {
+      await page.keyboard.press(key);
+      for (const turn of turns) await page.keyboard.press(turn);
+      await click(x, y);
+      await page.keyboard.press("Escape");
+    };
+    await place("v", -8, 0);
+    await place("d", -4, -6);
+    await place("r", 4, -4, "Space");
+    await place("r", 0, 0, "Space"); // the last turn is remembered, so turn it back
+    await place("q", 4, 0);
+    await place("g", 4, 4);
+    await page.keyboard.press("w");
+    for (const [x, y] of [[-8, -2], [-6, -6], [-2, -6], [4, -6], [-2, -6], [-2, 0], [4, 2], [4, 4], [-8, 2], [4, 4]]) await click(x, y);
+    await page.keyboard.press("Escape");
+    if (shots) await page.screenshot({ path: `${shots}/m5-drawn.png` });
+    await page.getByRole("button", { name: "Run" }).click();
+    await says("Solved.");
+    await part("Q1").click();
+    assert.equal(await reading("State"), "saturated (fully on)");
+    await part("D1").click();
+    const volts = Number.parseFloat(await reading("Voltage across"));
+    assert.ok(volts > 600 && volts < 800, `${volts} mV across a conducting diode`);
+    await page.getByLabel("Emission coefficient").fill("2");
+    await page.locator("#panel dd", { hasText: /^1\.\d+ V$/ }).waitFor();
+  },
+
+  async "a rectifier, a switch and an amplifier"() {
+    const { page, says, example, part, reading } = await visit();
+    for (const [name, stop, file, chosen] of [["Bridge rectifier", "100 ms", "bridge", "D1"], ["Transistor switch", "3 ms", "switch", "Q1"],
+      ["Common-emitter amplifier", "5 ms", "amplifier", "Q1"], ["Coil driver", "8 ms", "coil", "D1"],
+      ["Half-wave rectifier", "60 ms", "half-wave", "D1"], ["Diode clipper", "3 ms", "clipper", "D2"]]) {
+      await example(name);
+      await says(`Solved from 0 to ${stop}`);
+      await part(chosen).click();
+      if (file === "amplifier") assert.equal(await reading("State"), "active (amplifying)");
+      if (shots) await page.screenshot({ path: `${shots}/m5-${file}.png` });
+    }
+  },
+
+  async "a diode straight across a source gets a warning"() {
+    const { page, says, example, part } = await visit();
+    await example("Half-wave rectifier");
+    await says("Solved from 0 to 60 ms");
+    await part("R1").click();
+    await page.locator("#value").fill("1u");
+    await says("D1 would carry");
+    if (shots) await page.screenshot({ path: `${shots}/m5-warning.png` });
+  },
+
+  async "diodes on a phone, in the dark"() {
+    const { page, says, example, part } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
+    await example("Transistor switch");
+    await says("Solved from 0 to 3 ms");
+    await part("Q1").tap();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    if (shots) await page.screenshot({ path: `${shots}/m5-phone.png` });
+  },
+
   async "the plot on a phone, in the dark"() {
     const { page, says, example } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
     await example("A circuit that rings");

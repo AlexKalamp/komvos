@@ -19,7 +19,7 @@ export interface EditorEvents {
 
 export class Editor {
   #tool: Tool = "select";
-  #rotation: Record<Kind, number> = { R: DEFAULTS.R.rot, C: DEFAULTS.C.rot, L: DEFAULTS.L.rot, V: DEFAULTS.V.rot, I: DEFAULTS.I.rot, G: 0 };
+  #rotation = Object.fromEntries(Object.entries(DEFAULTS).map(([kind, { rot }]) => [kind, rot])) as Record<Kind, number>;
   /** The grid point under the pointer, or moved with the arrow keys. */
   #cursor: Point | undefined;
   #wire: { fixed: Wire[]; from: Point } | undefined;
@@ -276,7 +276,7 @@ export class Editor {
     if (!at || this.#drag) return;
     const ghost = this.#ghost(at);
     if (ghost) {
-      this.#overlay.append(svg("g", { class: "ghost" }, symbol(ghost, "var(--low)", "var(--low)", "var(--low)", "fade-ghost")));
+      this.#overlay.append(svg("g", { class: "ghost" }, symbol(ghost, pins(ghost).map(() => "var(--low)"), "var(--low)", "fade-ghost")));
       for (const p of pins(ghost)) if (connects(scene.drawing, p)) ring(p);
     } else if (this.#tool === "wire") {
       if (connects(scene.drawing, at)) ring(at);
@@ -303,7 +303,7 @@ export class Editor {
     }
     if (!this.canDraw() || this.#drag) return false;
 
-    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", g: "G" };
+    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", g: "G" };
     const tool = tools[e.key.toLowerCase()];
     if (tool) {
       this.setTool(tool);

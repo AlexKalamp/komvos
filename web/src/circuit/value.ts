@@ -21,7 +21,7 @@ export function tidyValue(text: string): string {
   return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "ohm");
 }
 
-export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", G: "" };
+export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Q: "A", G: "" };
 
 /** How a source changes with time. */
 export type Shape = "dc" | "sin" | "pulse";
@@ -42,6 +42,9 @@ export interface Spec {
   readonly texts: readonly string[];
 }
 
+/** Names of a model's numbers, in the order of its fields. */
+const MODELS: Partial<Record<Kind, readonly string[]>> = { D: ["IS", "N"], Q: ["IS", "BF", "BR"] };
+
 export const isSource = (kind: Kind): boolean => kind === "V" || kind === "I";
 
 export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
@@ -51,6 +54,9 @@ export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
     case "R": return [{ label: "Resistance", unit, above: "zero" }];
     case "C": return [{ label: "Capacitance", unit, above: "zero" }, { label: "Starting voltage", unit: "V", optional: true }];
     case "L": return [{ label: "Inductance", unit, above: "zero" }, { label: "Starting current", unit: "A", optional: true }];
+    case "D": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Emission coefficient", unit: "", above: "zero" }];
+    case "Q": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Forward gain", unit: "", above: "zero" },
+      { label: "Reverse gain", unit: "", above: "zero" }];
   }
   if (shape === "sin")
     return [{ label: "Middle", unit }, { label: "Amplitude", unit }, { label: "Frequency", unit: "Hz", above: "zero" }];
@@ -71,12 +77,20 @@ export function splitSpec(kind: Kind, text: string): Spec | undefined {
     if (rest.length > 0 || (initial !== undefined && !/^IC=./.test(initial))) return undefined;
     return { shape: "dc", texts: [value, initial?.slice(3) ?? ""] };
   }
+  const names = MODELS[kind];
+  if (names) {
+    const pairs = text.split(" ").map((pair) => pair.split("="));
+    if (pairs.length !== names.length || !pairs.every((pair, i) => pair.length === 2 && pair[0] === names[i])) return undefined;
+    return { shape: "dc", texts: pairs.map((pair) => pair[1]!) };
+  }
   return { shape: "dc", texts: [text] };
 }
 
 export function joinSpec(kind: Kind, { shape, texts }: Spec): string {
   if (shape === "sin") return `SIN(${texts.join(" ")})`;
   if (shape === "pulse") return `PULSE(${texts.join(" ")})`;
+  const names = MODELS[kind];
+  if (names) return names.map((name, i) => `${name}=${texts[i]}`).join(" ");
   if (kind === "C" || kind === "L") return texts[1] ? `${texts[0]} IC=${texts[1]}` : texts[0]!;
   return texts[0]!;
 }

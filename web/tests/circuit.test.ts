@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { type Drawing, type Part, type Wire, EMPTY, normalise, pins } from "../src/circuit/drawing";
+import { type Drawing, type Part, type Point, type Wire, EMPTY, key, normalise, pins } from "../src/circuit/drawing";
 import { addPart, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../src/circuit/edit";
 import { EXAMPLES } from "../src/circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, toLink } from "../src/circuit/file";
 import { History } from "../src/circuit/history";
 import { findNets, toNetlist } from "../src/circuit/netlist";
 import { joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem } from "../src/circuit/value";
+import { Readings, transistorState } from "../src/ui/results";
 
 const R = (name: string, x: number, y: number, rot = 0): Part => ({ kind: "R", name, x, y, rot, value: "1k" });
 const drawing = (parts: Part[], wires: Wire[] = []): Drawing => normalise({ ...EMPTY, parts, wires });
@@ -52,10 +53,21 @@ describe("editing", () => {
   test("every small move or turn of every part keeps its connections", () => {
     for (const { drawing: raw, source } of EXAMPLES) {
       const d = normalise(raw);
+      const nets = findNets(d);
+      const netsUnder = ([x, y]: Point) => [
+        nets.at.get(key([x, y])),
+        ...d.wires.filter(([x1, y1, x2, y2]) => (x === x1 && x === x2 && (y - y1) * (y - y2) <= 0) || (y === y1 && y === y2 && (x - x1) * (x - x2) <= 0))
+          .map(([x1, y1]) => nets.at.get(key([x1, y1]))),
+      ].filter((name) => name !== undefined);
       for (const part of d.parts) {
+        const own = pins(part).map((p) => nets.at.get(key(p)));
         for (let dx = -3; dx <= 3; ++dx)
-          for (let dy = -3; dy <= 3; ++dy)
-            expect(names(replacePart(d, { ...part, x: part.x + dx, y: part.y + dy })), `${source} ${part.name} ${dx},${dy}`).toBe(names(d));
+          for (let dy = -3; dy <= 3; ++dy) {
+            const moved = { ...part, x: part.x + dx, y: part.y + dy };
+            // A pin put exactly on a wire or pin of another net joins it. That is right too.
+            if (pins(moved).some((p, i) => netsUnder(p).some((name) => name !== own[i]))) continue;
+            expect(names(replacePart(d, moved)), `${source} ${part.name} ${dx},${dy}`).toBe(names(d));
+          }
         const otherPins = d.parts.filter((p) => p !== part).flatMap(pins).join(" ").split(" ");
         for (const rot of [0, 1, 2, 3]) {
           // Turned upside down, a pin can land on a neighbour's pin. Touching
@@ -190,4 +202,50 @@ test("changing the shape of a source keeps its size", () => {
   expect(reshape("V", "12", "sin")).toBe("SIN(0 12 1k)");
   expect(reshape("V", "SIN(1 2 1k)", "pulse")).toBe("PULSE(0 2 0 1u 1u 500u 1m)");
   expect(reshape("I", "PULSE(0 5m 0 1u 1u 1m 3m)", "dc")).toBe("5m");
+});
+
+describe("diodes and transistors", () => {
+  const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1";
+  const Q = (name: string, rot = 0, value = NPN): Part => ({ kind: "Q", name, x: 0, y: 0, rot, value });
+
+  test("pins are in SPICE order: anode, cathode and collector, base, emitter", () => {
+    expect(pins({ kind: "D", name: "D1", x: 0, y: 0, rot: 0, value: DIODE })).toEqual([[-2, 0], [2, 0]]);
+    expect(pins(Q("Q1"))).toEqual([[0, -2], [-2, 0], [0, 2]]);
+    expect(pins(Q("Q1", 1)).map((p) => p.map((v) => v + 0))).toEqual([[2, 0], [0, -2], [-2, 0]]);
+  });
+  test("parts with the same numbers share a model line", () => {
+    const d = drawing([Q("Q1"), { ...Q("Q2"), x: 9 }, { ...Q("Q3", 0, "IS=10f BF=50 BR=1"), x: 18 },
+      { kind: "D", name: "D1", x: 27, y: 0, rot: 0, value: DIODE }]);
+    expect(toNetlist(d)).toBe("Q1 n1 n2 n3 NPN1\nQ2 n4 n5 n6 NPN1\nQ3 n7 n8 n9 NPN2\nD1 n10 n11 DIODE3\n" +
+      `.model NPN1 NPN(${NPN})\n.model NPN2 NPN(IS=10f BF=50 BR=1)\n.model DIODE3 D(${DIODE})\n.end\n`);
+  });
+  test("their numbers are read, written and checked", () => {
+    expect(splitSpec("Q", NPN)!.texts).toEqual(["10f", "100", "1"]);
+    expect(joinSpec("Q", splitSpec("Q", NPN)!)).toBe(NPN);
+    expect(joinSpec("D", { shape: "dc", texts: ["1n", "2"] })).toBe("IS=1n N=2");
+    expect(valueProblem("D", DIODE)).toBeUndefined();
+    for (const bad of ["", "10f", "IS=10f", "IS=0 N=1", "N=1 IS=10f", "IS=10f N=-1", "IS=10f N=1 RS=1", "IS=10f N=1\n.end"])
+      expect(valueProblem("D", bad), bad).toBeDefined();
+  });
+  test("they survive a file and a link", async () => {
+    const d = drawing([Q("Q1", 3), { kind: "D", name: "D1", x: 9, y: 0, rot: 2, value: DIODE }]);
+    expect(parseFile(serialise(d))).toEqual(d);
+    expect(await fromLink(await toLink(d))).toEqual(d);
+  });
+});
+
+test("a transistor's readings and state", () => {
+  const d = drawing([{ kind: "Q", name: "Q1", x: 0, y: 0, rot: 0, value: "IS=10f BF=100 BR=1" }]);
+  const read = (collector: number, base: number) => new Readings({
+    volts: new Map([["n1", 5], ["n2", 0.7], ["n3", 0.1]]), low: 0, high: 5,
+    amperes: new Map([["Q1.c", collector], ["Q1.b", base], ["Q1.e", -collector - base]]),
+  }, findNets(d)).part(d.parts[0]!)!;
+  const r = read(1e-3, 1e-5);
+  expect([r.volts, r.amperes, r.base!.amperes]).toEqual([4.9, 1e-3, 1e-5]);
+  expect(r.base!.volts).toBeCloseTo(0.6, 12);
+  expect(r.flow.map((v) => v + 0)).toEqual([0, 1]); // collector at the top, emitter at the bottom
+  expect(transistorState(r, 100)).toBe("active (amplifying)");
+  expect(transistorState(read(1e-3, 1e-4), 100)).toBe("saturated (fully on)");
+  expect(transistorState(read(1e-12, 1e-12), 100)).toBe("off");
+  expect(transistorState(read(-1e-3, 2e-3), 100)).toBe("conducting backwards");
 });

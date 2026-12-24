@@ -48,11 +48,8 @@ function search(
   if (width * height > MAX_AREA) return undefined;
 
   const blocked = new Set(contacts.map(key));
-  const bodies = new Set(d.parts.flatMap((p) => {
-    const [a, b] = pins(p);
-    if (!a || !b) return [];
-    return [1, 2, 3].map((i) => key([a[0] + (i * (b[0] - a[0])) / 4, a[1] + (i * (b[1] - a[1])) / 4]));
-  }));
+  const bodies = new Set(d.parts.filter((p) => p.kind !== "G").flatMap((p) =>
+    [key([p.x, p.y]), ...pins(p).map(([x, y]) => key([(x + p.x) / 2, (y + p.y) / 2]))]));
 
   // Dijkstra's algorithm. A state is a point plus the direction of travel, so
   // that corners can cost extra. Costs are small whole numbers, so waiting

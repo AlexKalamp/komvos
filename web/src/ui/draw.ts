@@ -28,9 +28,10 @@ export interface Scene {
   readonly badNets: ReadonlySet<string>;
 }
 
-const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", G: "Ground" } as const;
+const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Q: "NPN transistor", G: "Ground" } as const;
 
 export function shownValue(part: Part): string {
+  if (part.kind === "D") return ""; // its numbers mean little at a glance
   const spec = splitSpec(part.kind, part.value);
   if (!spec) return part.value;
   const units = fieldsOf(part.kind, spec.shape).map((f) => f.unit);
@@ -38,6 +39,7 @@ export function shownValue(part: Part): string {
     const value = parseValue(text);
     return value === undefined ? text : engineering(value, units[i] ?? UNITS[part.kind]);
   });
+  if (part.kind === "Q") return `gain ${spec.texts[1]}`;
   if (spec.shape === "sin") return `${shown[1]} sine, ${shown[2]}`;
   if (spec.shape === "pulse") return `${shown[0]} to ${shown[1]} pulses`;
   return shown[1] ? `${shown[0]}, from ${shown[1]}` : shown[0]!;
@@ -47,8 +49,9 @@ const ZIGZAG = "M-40 0H-30" + [0, 1, 2, 3, 4, 5].map((i) => `L${-25 + 10 * i} ${
 
 const COIL = "M-40 0H-28" + "a7 7 0 0 1 14 0".repeat(4) + "H40";
 
-/** The symbol alone. Colours are for the first and second pin. */
-export function symbol(part: Part, first: string, second: string, body: string, id: string): SVGElement {
+/** The symbol alone. One colour per pin, in the order of pins(). */
+export function symbol(part: Part, colours: readonly string[], body: string, id: string): SVGElement {
+  const [first, second, third] = [colours[0]!, colours[1] ?? body, colours[2] ?? body];
   const group = svg("g", { transform: `translate(${part.x * STEP} ${part.y * STEP})` });
   if (part.kind === "G") {
     group.append(svg("path", { class: "w", d: "M0 0V10M-14 10H14M-9 16H9M-4 22H4", style: `stroke:${body}` }));
@@ -65,6 +68,20 @@ export function symbol(part: Part, first: string, second: string, body: string, 
       svg("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: -30, y1: 0, x2: 30, y2: 0 },
         svg("stop", { style: `stop-color:${first}` }), svg("stop", { offset: 1, style: `stop-color:${second}` })),
       svg("path", { class: "w", d: part.kind === "R" ? ZIGZAG : COIL, stroke: `url(#${id})` }));
+  } else if (part.kind === "D") {
+    turned.append(
+      svg("path", { class: "w", d: "M-40 0H-9", style: `stroke:${first}` }),
+      svg("path", { class: "w", d: "M9 0H40", style: `stroke:${second}` }),
+      svg("path", { class: "w", d: "M-9 -11V11L9 0zM9 -11V11", style: `stroke:${body}` }));
+  } else if (part.kind === "Q") {
+    turned.append(
+      svg("path", { class: "w", d: "M-9 -5L0 -13V-40", style: `stroke:${first}` }),
+      svg("path", { class: "w", d: "M-40 0H-9", style: `stroke:${second}` }),
+      svg("path", { class: "w", d: "M-9 5L0 13V40", style: `stroke:${third}` }),
+      svg("circle", { class: "w thin", cx: -3, r: 20, style: `stroke:${body}` }),
+      svg("path", { class: "w", d: "M-9 -12V12", style: `stroke:${body}` }),
+      // The emitter's arrow points the way current flows.
+      svg("path", { d: "M1 14L-7.500 12.500L-2 6z", style: `fill:${body}` }));
   } else {
     turned.append(
       svg("path", { class: "w", d: "M-40 0H-18", style: `stroke:${first}` }),
@@ -92,7 +109,14 @@ const overlap = (a: Box, b: Box) =>
 function bodyBox(part: Part): Box {
   const x = part.x * STEP, y = part.y * STEP;
   if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
-  const across = part.kind === "R" || part.kind === "L" ? 11 : part.kind === "C" ? 15 : 20;
+  if (part.kind === "Q") {
+    // From the base pin to just past the circle, turned with the part.
+    const [left, right] = [40, 18];
+    const w = left + right, h = 80;
+    return [{ x: x - left, y: y - 40, w, h }, { x: x - 40, y: y - left, w: h, h: w },
+      { x: x - right, y: y - 40, w, h }, { x: x - 40, y: y - right, w: h, h: w }][part.rot % 4]!;
+  }
+  const across = part.kind === "D" ? 13 : part.kind === "R" || part.kind === "L" ? 11 : part.kind === "C" ? 15 : 20;
   return part.rot % 2 ? { x: x - across, y: y - 40, w: 2 * across, h: 80 } : { x: x - 40, y: y - across, w: 80, h: 2 * across };
 }
 
@@ -109,7 +133,7 @@ function flowArrow([dx, dy]: readonly [number, number]): SVGElement {
 
 function partLabels(part: Part, scene: Scene): Label[] {
   const value = shownValue(part);
-  const lines = [svg("text", {}, svg("tspan", { class: "name" }, part.name), svg("tspan", { dx: 7 }, value))];
+  const lines = [svg("text", {}, svg("tspan", { class: "name" }, part.name), ...(value ? [svg("tspan", { dx: 7 }, value)] : []))];
   const widths = [textWidth(part.name + value) + 7];
   const reading = scene.readings?.part(part);
   if (reading) {
@@ -121,8 +145,9 @@ function partLabels(part: Part, scene: Scene): Label[] {
     widths.push(textWidth(text) + 16);
   }
   const x = part.x * STEP, y = part.y * STEP;
-  const side = part.kind === "R" || part.kind === "L" ? 18 : part.kind === "C" ? 24 : 29;
-  if (part.rot % 2 === 0)
+  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" ? 18 : part.kind === "C" ? 24 : 29;
+  // A transistor stands upright when its base points left or right.
+  if ((part.rot % 2 === 0) !== (part.kind === "Q"))
     // Lying flat: the name goes above and the current below.
     return lines.map((line, i) => {
       const width = widths[i]!, above = y - side - LINE, below = y + side;
@@ -196,22 +221,22 @@ export function drawScene(scene: Scene): SVGElement {
   });
 
   drawing.parts.forEach((part, i) => {
-    const [a, b = a] = pins(part) as [Point, Point?];
+    const at = pins(part);
     const bad = scene.badParts.has(part.name);
     const box = bodyBox(part);
     const reading = readings?.part(part);
-    const label = `${NAMES[part.kind]} ${part.name}` + (part.kind === "G" ? "" : `, ${shownValue(part)}`) +
+    const label = `${NAMES[part.kind]} ${part.name}` + (shownValue(part) && `, ${shownValue(part)}`) +
       (reading ? `, ${engineering(Math.abs(reading.amperes), "A", 3)}` : "");
     const group = svg("g", {
       class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,
       "aria-pressed": String(scene.selectedPart === part.name),
     });
-    const area = part.kind === "G" ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
+    const area = part.kind === "G" || part.kind === "Q" ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
       w: box.w + (part.rot % 2 ? 10 : -10), h: box.h + (part.rot % 2 ? -10 : 10) };
     group.append(
       svg("rect", { class: scene.selectedPart === part.name ? "area selected" : "area", x: area.x, y: area.y, width: area.w, height: area.h, rx: 5 }),
-      symbol(part, bad ? "var(--bad)" : colourAt(a), bad ? "var(--bad)" : colourAt(b),
-        bad ? "var(--bad)" : part.kind === "G" ? colourAt(a) : "var(--ink)", `fade-${i}`));
+      symbol(part, at.map((p) => (bad ? "var(--bad)" : colourAt(p))),
+        bad ? "var(--bad)" : part.kind === "G" ? colourAt(at[0]!) : "var(--ink)", `fade-${i}`));
     root.append(group);
   });
 

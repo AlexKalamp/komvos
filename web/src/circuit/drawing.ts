@@ -5,7 +5,8 @@
 // where wire ends or pins share a point. normalise() splits wires wherever
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
-export type Kind = "R" | "C" | "L" | "V" | "I" | "G";
+/** D is a diode and Q an NPN transistor. */
+export type Kind = "R" | "C" | "L" | "V" | "I" | "D" | "Q" | "G";
 export type Point = readonly [x: number, y: number];
 /** A straight horizontal or vertical stretch. */
 export type Wire = readonly [x1: number, y1: number, x2: number, y2: number];
@@ -19,7 +20,8 @@ export interface Part {
   readonly y: number;
   /** Quarter turns clockwise. */
   readonly rot: number;
-  /** As in the netlist: "4.7k", "1u IC=2" or "SIN(0 1 1k)". Empty for ground. */
+  /** As in the netlist: "4.7k", "1u IC=2" or "SIN(0 1 1k)", or the
+   *  model of a diode or transistor: "IS=10f N=1". Empty for ground. */
   readonly value: string;
 }
 
@@ -51,12 +53,15 @@ export const same = (a: Point, b: Point): boolean => a[0] === b[0] && a[1] === b
 export const ends = (w: Wire): [Point, Point] => [[w[0], w[1]], [w[2], w[3]]];
 
 /**
- * The first pin is the "+" of a voltage source and the tail of a current
- * source's arrow, which is the first node in the netlist.
+ * In netlist order. The first pin is the "+" of a voltage source, the tail of a
+ * current source's arrow and the anode of a diode. A transistor has collector,
+ * base and emitter.
  */
 export function pins(part: Part): Point[] {
   if (part.kind === "G") return [[part.x, part.y]];
   const [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][part.rot % 4] as [number, number];
+  if (part.kind === "Q")
+    return [[part.x + REACH * dy, part.y - REACH * dx], [part.x - REACH * dx, part.y - REACH * dy], [part.x - REACH * dy, part.y + REACH * dx]];
   return [[part.x - REACH * dx, part.y - REACH * dy], [part.x + REACH * dx, part.y + REACH * dy]];
 }
 
