@@ -3,9 +3,18 @@
 Uses fractions, so there is no rounding. Each entry returns (node voltages,
 voltage-source currents). Currents follow the SPICE sign: positive into the
 source's + end. These formulas do not use the solver's method (MNA).
+
+A diode circuit has no formula, but by hand it comes down to one equation in one
+unknown. That is solved here by bisection with 40 digits: no Newton iteration
+and no linearisation, unlike the solver.
 """
 
+from decimal import Decimal as D
+from decimal import getcontext
 from fractions import Fraction as F
+
+getcontext().prec = 40
+THERMAL = D("1.380649e-23") * D("300.15") / D("1.602176634e-19")  # k T / q at 27 degrees C
 
 
 def parallel(*r):
@@ -77,6 +86,54 @@ def extreme_values():
     return {"in": F(10), "a": a, "b": a / (g + 1)}, {"V1": -(10 - a)}
 
 
+def diode(volts, saturation="1e-14", emission="1"):
+    """Shockley's equation, with the 1e-12 S that SPICE puts across a junction."""
+    return D(saturation) * ((volts / (D(emission) * THERMAL)).exp() - 1) + D("1e-12") * volts
+
+
+def root(rising, low, high):
+    low, high = D(low), D(high)
+    while high - low > D("1e-32"):
+        middle = (low + high) / 2
+        low, high = (low, middle) if rising(middle) > 0 else (middle, high)
+    return low
+
+
+def diode_and_resistor(source, ohms, **model):
+    source, ohms = D(source), D(ohms)
+    v = root(lambda v: diode(v, **model) - (source - v) / ohms, 0, 2)
+    return {"in": source, "d": v}, {"V1": -diode(v, **model)}
+
+
+def diode_reverse():
+    d = root(lambda d: d - 5 - 1000 * diode(-d), 0, 6)
+    return {"in": D(5), "d": d}, {"V1": diode(-d)}
+
+
+def bridge_rectifier():
+    # The two conducting diodes both drop f and the two blocking ones both have
+    # -(p + f), where p = 10 - 2f is the output.
+    f = root(lambda f: diode(f) + diode(f - 10) - (10 - 2 * f) / 1000, 0, 2)
+    return {"p": 10 - 2 * f, "a": 10 - f, "b": -f}, {"V1": diode(f - 10) - diode(f)}
+
+
+def diode_chain():
+    f = root(lambda f: diode(f) - (20 - 20 * f) / 100, 0, 1)
+    volts = {f"n{k}": (21 - k) * f for k in range(1, 21)}
+    return volts | {"n0": D(20)}, {"V1": -diode(f)}
+
+
+def diodes_opposed():
+    # D2 blocks, so m sets the current, and the current sets the drop across D1.
+    def around(m):
+        current = -diode(-m)
+        return current, root(lambda f: diode(f) - current, 0, 1)
+
+    m = root(lambda m: m + around(m)[1] + 1000 * around(m)[0] - 5, 0, 5)
+    current, drop = around(m)
+    return {"in": D(5), "a": m + drop, "m": m}, {"V1": -current}
+
+
 EXACT = {
     "01-divider": divider,
     "02-parallel-resistors": parallel_resistors,
@@ -88,5 +145,13 @@ EXACT = {
     "08-absorbing-source": absorbing_source,
     "09-r2r-ladder": r2r_ladder,
     "10-extreme-values": extreme_values,
-    # 11-resistor-grid has no formula here: compared with ngspice only.
+    "12-diode-forward": lambda: diode_and_resistor(5, 1000),
+    "13-diode-reverse": diode_reverse,
+    "14-diode-faint": lambda: diode_and_resistor("0.6", 100000, saturation="2e-9", emission="1.8"),
+    "15-diode-heavy": lambda: diode_and_resistor(100, "0.1"),
+    "16-bridge-rectifier": bridge_rectifier,
+    "17-diode-chain": diode_chain,
+    "18-diodes-opposed": diodes_opposed,
+    # 11-resistor-grid and the transistors have no formula here: compared with
+    # ngspice only. Tests in solver/tests check the transistor equations.
 }

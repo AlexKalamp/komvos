@@ -23,6 +23,14 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 09-rc-pulse-train | solved | 748 | | | | no formula |
 | 10-rlc-fast-edges | solved | 1238 | | | | no formula |
 | 11-two-speeds | solved | 177 | 1416 | 0.011% | I(R2) at 0 s | pass |
+| 12-half-wave-rectifier | solved | 691 | | | | no formula |
+| 13-smoothed-rectifier | solved | 1240 | | | | no formula |
+| 14-bridge-rectifier | solved | 1650 | | | | no formula |
+| 15-diode-clipper | solved | 994 | | | | no formula |
+| 16-npn-switch | solved | 952 | | | | no formula |
+| 17-common-emitter | solved | 466 | | | | no formula |
+| 18-relay-driver | solved | 770 | | | | no formula |
+| 19-voltage-doubler | solved | 2294 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -42,3 +50,11 @@ own points, as on the plot.
 | 09-rc-pulse-train | solved | 748 | 1644 | 0.043% | V(out) at 0.000513 s | pass |
 | 10-rlc-fast-edges | solved | 1238 | 2565 | 0.027% | I(l1) at 2.66e-05 s | pass |
 | 11-two-speeds | solved | 177 | 2000 | 0.036% | V(a) at 6.93e-08 s | pass |
+| 12-half-wave-rectifier | solved | 691 | 1449 | 0.056% | V(out) at 0.0096 s | pass |
+| 13-smoothed-rectifier | solved | 1240 | 1449 | 0.041% | V(out) at 0.0842 s | pass |
+| 14-bridge-rectifier | solved | 1650 | 1932 | 0.05% | V(a) at 0.031 s | pass |
+| 15-diode-clipper | solved | 994 | 1449 | 0.026% | I(v1) at 0.0016 s | pass |
+| 16-npn-switch | solved | 952 | 3174 | 0.04% | V(c) at 0.000102 s | pass |
+| 17-common-emitter | solved | 466 | 3381 | 0.13% | V(e) at 0.00404 s | pass |
+| 18-relay-driver | solved | 770 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
+| 19-voltage-doubler | solved | 2294 | 1932 | 0.079% | I(v1) at 0.00873 s | pass |

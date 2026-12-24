@@ -14,6 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# Diodes and transistors are solved by iteration, and ngspice stops within 0.1% by
+# default. Make it stop far later, so that its own error is small next to the
+# 0.1% allowed. Linear circuits are not affected.
+OPTIONS = ".options reltol=1e-9 abstol=1e-15 vntol=1e-12"
 
 
 def ngspice_version():
@@ -39,7 +43,7 @@ def run(circuit, version):
         # ".end" with commands that save the answer at full precision.
         body = re.sub(r"(?im)^\.end\s*$", "", text)
         deck = Path(folder, "deck.cir")
-        deck.write_text(f"{circuit.stem}\n{body}\n.control\nset filetype=ascii\nop\nwrite out.raw\nquit\n.endc\n.end\n")
+        deck.write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\nset filetype=ascii\nop\nwrite out.raw\nquit\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", deck.name], cwd=folder, capture_output=True, text=True, timeout=30)
         raw = Path(folder, "out.raw")
         if not raw.exists():
@@ -56,6 +60,7 @@ def run(circuit, version):
         del volts["all"]
     return {
         "ngspice_version": version,
+        "options": OPTIONS,
         "circuit_sha256": hashlib.sha256(text.encode()).hexdigest(),
         "voltages": volts,
         "currents": amps,

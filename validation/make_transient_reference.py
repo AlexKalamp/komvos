@@ -61,10 +61,10 @@ def wanted_times(text, stop):
 
 def run(circuit, version):
     text = circuit.read_text()
-    stop_text = re.search(r"(?im)^\.tran\s+\S+\s+(\S+)\s+uic\s*$", text).group(1)
+    stop_text, uic = re.search(r"(?im)^\.tran\s+\S+\s+(\S+)(\s+uic)?\s*$", text).groups()
     stop = value(stop_text)
     body = re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text)
-    commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / STEPS:g} uic\nwrite out.raw\nquit"
+    commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / STEPS:g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\n{commands}\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=60)
