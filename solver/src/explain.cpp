@@ -100,17 +100,18 @@ Equations explain_ac(const Circuit& circuit, double frequency, const DcSettings&
         return out;
     }
     out.status = out.diagnostics.empty() ? Status::Solved : Status::Warning;
-    out.unknowns = unknowns(circuit, signal.mna);
-    add_matrix(out, circuit, signal.mna, signal.slopes(frequency), signal.transistors);
+    const Mna& mna = signal.mna(point->capacitor_branches);
+    out.unknowns = unknowns(circuit, mna);
+    add_matrix(out, circuit, mna, signal.slopes(frequency, point->capacitor_branches), signal.transistors);
     for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
         const Part& p = circuit.parts[k];
         if (!is_source(p) || p.ac_amplitude == 0.0) continue;
-        if (const auto row = signal.mna.branch_row(k)) {
-            out.entries.push_back({p.name, *row, signal.mna.size(), signal.source(k)});
+        if (const auto row = mna.branch_row(k)) {
+            out.entries.push_back({p.name, *row, mna.size(), signal.source(k)});
             continue;
         }
-        if (p.a != ground) out.entries.push_back({p.name, p.a - 1, signal.mna.size(), -signal.source(k)});
-        if (p.b != ground) out.entries.push_back({p.name, p.b - 1, signal.mna.size(), signal.source(k)});
+        if (p.a != ground) out.entries.push_back({p.name, p.a - 1, mna.size(), -signal.source(k)});
+        if (p.b != ground) out.entries.push_back({p.name, p.b - 1, mna.size(), signal.source(k)});
     }
     out.solution = point->unknowns;
     return out;

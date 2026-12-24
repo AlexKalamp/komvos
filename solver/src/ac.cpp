@@ -33,8 +33,8 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
     // transient step.
     diagnostics = check_topology(circuit_, Analysis::Transient);
     if (!diagnostics.empty()) return false;
-    if (mna.size() > settings.max_unknowns) {
-        diagnostics.push_back({Severity::Error, Code::TooLarge, "the circuit has " + std::to_string(mna.size()) +
+    if (plain_.size() > settings.max_unknowns) {
+        diagnostics.push_back({Severity::Error, Code::TooLarge, "the circuit has " + std::to_string(plain_.size()) +
                                    " unknowns; the limit is " + std::to_string(settings.max_unknowns), 0, {}, {}});
         return false;
     }
@@ -59,7 +59,7 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
     if (dc.status == Status::Failed) return false;
     std::vector<double> volts{0.0};
     for (const NodeVoltage& v : dc.voltages) volts.push_back(v.volts);
-    Terms terms = mna.dc_terms();
+    Terms terms = plain_.dc_terms();
     devices.linearise(devices.voltages(volts), terms);
     diode_slopes_ = std::move(terms.slope);
     transistors = std::move(terms.transistors);
@@ -71,14 +71,14 @@ Complex SmallSignal::source(std::size_t k) const {
     return std::polar(p.ac_amplitude, p.ac_phase * std::numbers::pi / 180.0);
 }
 
-std::vector<Complex> SmallSignal::slopes(double frequency) const {
+std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branches) const {
     const double w = 2.0 * std::numbers::pi * frequency;
     std::vector<Complex> out;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         switch (p.kind) {
             case PartKind::Resistor: out.emplace_back(1.0 / p.value); break;
-            case PartKind::Capacitor:
+            case PartKind::Capacitor: out.push_back(capacitor_branches ? Complex(0.0, -1.0 / (w * p.value)) : Complex(0.0, w * p.value)); break;
             case PartKind::Inductor: out.emplace_back(0.0, w * p.value); break;
             case PartKind::Diode: out.emplace_back(diode_slopes_[k]); break;
             default: out.emplace_back(0.0);
@@ -88,6 +88,15 @@ std::vector<Complex> SmallSignal::slopes(double frequency) const {
 }
 
 std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcSettings& settings) {
+    auto point = solve(frequency, settings, false);
+    if (point && point->estimated_error <= settings.warn_error) return point;
+    auto better = solve(frequency, settings, true);
+    if (better && point && point->estimated_error < better->estimated_error) return point;
+    return better;
+}
+
+std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcSettings& settings, bool capacitor_branches) {
+    const Mna& mna = this->mna(capacitor_branches);
     const auto fail = [&](Code code, const std::string& message) {
         failure = Diagnostic{Severity::Error, code, message, 0, {}, {}};
         return std::nullopt;
@@ -95,7 +104,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     const std::string at = " at " + number(frequency) + " Hz";
     const std::string advice = "; a coil and capacitor without resistance resonate without limit, and part values can be too far apart";
     const std::size_t size = mna.size(), voltages = circuit_.nodes.size() - 1;
-    const std::vector<Complex> slope = slopes(frequency);
+    const std::vector<Complex> slope = slopes(frequency, capacitor_branches);
     const ComplexMatrix a = mna.ac_matrix(slope, transistors);
     std::vector<Complex> b(size);
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
@@ -109,7 +118,16 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     if (!lu) return fail(Code::SingularMatrix, "the equations have no usable solution" + at + advice);
 
     Point point;
-    const std::vector<Complex>& x = point.unknowns = lu->solve(b);
+    point.capacitor_branches = capacitor_branches;
+    std::vector<Complex>& x = point.unknowns = lu->solve(b);
+    // Elimination mixes equations of very different size, and the small ones pick
+    // up rounding from the large. Solving once more for what is still missing
+    // makes every equation hold by its own standard (iterative refinement).
+    std::vector<Complex> missing = b;
+    for (std::size_t i = 0; i < size; ++i)
+        for (std::size_t j = 0; j < size; ++j) missing[i] -= a(i, j) * x[j];
+    const std::vector<Complex> correction = lu->solve(std::move(missing));
+    for (std::size_t i = 0; i < size; ++i) x[i] += correction[i];
     if (!std::all_of(x.begin(), x.end(), [](Complex v) { return std::isfinite(std::abs(v)); }))
         return fail(Code::Inaccurate, "the solution overflowed" + at + advice);
     point.volts.assign(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(voltages));
@@ -182,6 +200,17 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     point.estimated_error = lu->error_bound(bound, scale);
     if (!(point.estimated_error <= settings.fail_error))
         return fail(Code::Inaccurate, "estimated rounding error " + number(point.estimated_error) + " is too large" + at + advice);
+    point.volt_error = point.estimated_error * most_volts;
+    transistor = 0;
+    for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
+        if (circuit_.parts[k].kind == PartKind::Npn) {
+            const TransistorLine& t = transistors[transistor++];
+            const double conductance = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
+            point.ampere_errors.insert(point.ampere_errors.end(), 3, conductance * point.volt_error);
+        } else {
+            point.ampere_errors.push_back(mna.branch_row(k) ? point.estimated_error * most_amperes : std::abs(slope[k]) * point.volt_error);
+        }
+    }
     return point;
 }
 
@@ -254,6 +283,7 @@ AcResult solve_ac(const Circuit& circuit, const AcSettings& settings) {
         // Below a millionth of a signal's own peak (120 dB down) its shape is of no
         // interest: an exact null would otherwise need endless points.
         const std::size_t volts = circuit.nodes.size(), signals = volts + samples[0].point.amperes.size();
+        const auto noise = [&](const SmallSignal::Point& p, std::size_t i) { return i < volts ? p.volt_error : p.ampere_errors[i - volts]; };
         const auto value = [&](const SmallSignal::Point& p, std::size_t i) { return i < volts ? p.volts[i] : p.amperes[i - volts]; };
         std::vector<double> peaks(signals, 0.0);
         const auto note_peaks = [&](const SmallSignal::Point& p) {
@@ -276,7 +306,10 @@ AcResult solve_ac(const Circuit& circuit, const AcSettings& settings) {
                 note_peaks(*middle);
                 for (std::size_t i = 0; i < signals && !bends; ++i) {
                     const Complex a = value(left.point, i), m = value(*middle, i), b = value(right.point, i);
-                    bends = std::max({std::abs(a), std::abs(m), std::abs(b)}) > 1e-6 * peaks[i] && bend(a, m, b) > settings.curve_tolerance;
+                    const double size = std::max({std::abs(a), std::abs(m), std::abs(b)});
+                    // Nor is there any point in following rounding.
+                    const double floor = std::max(1e-6 * peaks[i], 2.0 * noise(*middle, i) / settings.curve_tolerance);
+                    bends = size > floor && bend(a, m, b) > settings.curve_tolerance;
                 }
                 if (bends) {
                     ahead.push_back({f, std::move(*middle)});

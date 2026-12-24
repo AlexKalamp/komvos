@@ -16,13 +16,17 @@ namespace komvos {
 //   source:     its AC value, which is zero for a plain DC supply
 class SmallSignal {
 public:
-    explicit SmallSignal(const Circuit& circuit) : mna(circuit), circuit_(circuit) {}
+    explicit SmallSignal(const Circuit& circuit) : circuit_(circuit), plain_(circuit), branches_(circuit, true) {}
 
     // Checks the circuit and, if it has diodes or transistors, finds the DC
     // solution. Returns false if that fails. Either way, adds to diagnostics.
     bool prepare(const DcSettings& settings, std::vector<Diagnostic>& diagnostics);
 
-    std::vector<Complex> slopes(double frequency) const;
+    // The equations come in two forms. In the plain one a capacitor is a
+    // conductance j w C. The other gives it a current unknown, v = i / (j w C),
+    // which is larger but stays accurate when j w C dwarfs everything around it.
+    const Mna& mna(bool capacitor_branches) const { return capacitor_branches ? branches_ : plain_; }
+    std::vector<Complex> slopes(double frequency, bool capacitor_branches) const;
     // The AC value of source k as a complex number.
     Complex source(std::size_t k) const;
 
@@ -32,16 +36,21 @@ public:
         std::vector<Complex> amperes;  // laid out as in Solution
         double kcl_error = 0.0;
         double estimated_error = 0.0;
+        double volt_error = 0.0;            // the same, in volts, for any node
+        std::vector<double> ampere_errors;  // and in amperes, for each current
+        bool capacitor_branches = false;    // the form used
     };
-    // On failure returns nothing and sets failure.
+    // Uses the second form only if rounding shows in the first. On failure returns nothing and sets failure.
     std::optional<Point> solve(double frequency, const DcSettings& settings);
     std::optional<Diagnostic> failure;
 
-    const Mna mna;
     std::vector<TransistorLine> transistors;
 
 private:
+    std::optional<Point> solve(double frequency, const DcSettings& settings, bool capacitor_branches);
+
     const Circuit& circuit_;
+    const Mna plain_, branches_;
     std::vector<double> diode_slopes_;  // by part; empty for a linear circuit
 };
 
