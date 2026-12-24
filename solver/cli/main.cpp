@@ -1,4 +1,6 @@
-// Command-line program: komvos [--json] file.cir
+// Command-line program: komvos [--json | --csv] file.cir
+// A netlist with a .tran line gets a transient analysis, any other gets DC.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +10,7 @@
 #include <string>
 
 #include "komvos/dc.hpp"
+#include "komvos/transient.hpp"
 
 namespace {
 
@@ -52,16 +55,52 @@ std::string json(double value) {
     return text;
 }
 
-void print_json(const komvos::DcResult& r) {
-    std::string out = "{\"status\": " + json(std::string(to_string(r.status))) + ", \"diagnostics\": [";
+std::string json(const std::vector<double>& values) {
+    std::string out = "[";
+    for (double v : values) out += (out.size() > 1 ? ", " : "") + json(v);
+    return out + "]";
+}
+
+template <class Result>
+std::string json_status(const Result& r) {
+    std::string out = "\"status\": " + json(std::string(to_string(r.status))) + ", \"diagnostics\": [";
     const char* separator = "";
     for (const auto& d : r.diagnostics) {
         out += separator + ("{\"code\": " + json(std::string(to_string(d.code)))) + ", \"line\": " +
                std::to_string(d.line) + ", \"message\": " + json(d.message) + "}";
         separator = ", ";
     }
-    out += "], \"voltages\": {";
-    separator = "";
+    return out + "]";
+}
+
+void print_json(const komvos::TransientResult& r) {
+    std::string out = "{" + json_status(r) + ", \"times\": " + json(r.times) + ", \"voltages\": {";
+    for (std::size_t n = 0; n < r.voltages.size(); ++n) out += (n ? ", " : "") + json(r.nodes[n]) + ": " + json(r.voltages[n]);
+    out += "}, \"currents\": {";
+    for (std::size_t k = 0; k < r.currents.size(); ++k) out += (k ? ", " : "") + json(r.parts[k]) + ": " + json(r.currents[k]);
+    out += "}, \"rejected_steps\": " + std::to_string(r.rejected_steps) + ", \"kcl_error\": " + json(r.kcl_error) +
+           ", \"estimated_error\": " + json(r.estimated_error) + "}";
+    std::puts(out.c_str());
+}
+
+// One row per time, in seconds, volts and amperes.
+void print_csv(const komvos::TransientResult& r) {
+    std::string header = "time";
+    for (const auto& n : r.nodes) header += ",V(" + n + ")";
+    for (const auto& p : r.parts) header += ",I(" + p + ")";
+    std::puts(header.c_str());
+    for (std::size_t t = 0; t < r.times.size(); ++t) {
+        std::string row = json(r.times[t]);
+        for (const auto& v : r.voltages) row += "," + json(v[t]);
+        for (const auto& c : r.currents) row += "," + json(c[t]);
+        std::puts(row.c_str());
+    }
+}
+
+void print_json(const komvos::DcResult& r) {
+    std::string out = "{" + json_status(r);
+    const char* separator = "";
+    out += ", \"voltages\": {";
     for (const auto& v : r.voltages) {
         out += separator + json(v.node) + ": " + json(v.volts);
         separator = ", ";
@@ -77,13 +116,35 @@ void print_json(const komvos::DcResult& r) {
     std::puts(out.c_str());
 }
 
-void print_text(const komvos::DcResult& r) {
-    std::printf("Status: %s\n", to_string(r.status));
+template <class Result>
+void print_status(const Result& r, std::FILE* file) {
+    std::fprintf(file, "Status: %s\n", to_string(r.status));
     for (const auto& d : r.diagnostics) {
-        std::printf("  %s", d.severity == komvos::Severity::Error ? "error" : "warning");
-        if (d.line > 0) std::printf(" on line %d", d.line);
-        std::printf(": %s\n", d.message.c_str());
+        std::fprintf(file, "  %s", d.severity == komvos::Severity::Error ? "error" : "warning");
+        if (d.line > 0) std::fprintf(file, " on line %d", d.line);
+        std::fprintf(file, ": %s\n", d.message.c_str());
     }
+}
+
+void print_text(const komvos::TransientResult& r) {
+    print_status(r, stdout);
+    if (r.status == komvos::Status::Failed) return;
+    std::printf("\n%zu times from 0 to %s\n\n  %-10s %14s %14s %14s\n", r.times.size(),
+                engineering(r.times.back(), "s").c_str(), "", "lowest", "highest", "at the end");
+    const auto row = [](const std::string& name, const std::vector<double>& values, const char* unit) {
+        const auto [low, high] = std::minmax_element(values.begin(), values.end());
+        std::printf("  %-10s %14s %14s %14s\n", name.c_str(), engineering(*low, unit).c_str(),
+                    engineering(*high, unit).c_str(), engineering(values.back(), unit).c_str());
+    };
+    for (std::size_t n = 0; n < r.nodes.size(); ++n) row("V(" + r.nodes[n] + ")", r.voltages[n], "V");
+    for (std::size_t k = 0; k < r.parts.size(); ++k) row("I(" + r.parts[k] + ")", r.currents[k], "A");
+    std::printf("\nChecks: worst current imbalance at a node %.1e A, estimated rounding error %.1e\n", r.kcl_error,
+                r.estimated_error);
+    std::puts("Use --csv for every value.");
+}
+
+void print_text(const komvos::DcResult& r) {
+    print_status(r, stdout);
     if (r.status == komvos::Status::Failed) return;
 
     std::puts("\nNode voltages");
@@ -103,17 +164,18 @@ void print_text(const komvos::DcResult& r) {
 
 // Exit code: 0 solved (perhaps with a warning), 1 failed, 2 wrong usage.
 int main(int argc, char** argv) {
-    bool as_json = false;
+    bool as_json = false, as_csv = false;
     std::string path;
     bool usage_ok = argc > 1;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--json") as_json = true;
+        else if (arg == "--csv") as_csv = true;
         else if (path.empty() && (arg == "-" || !arg.starts_with("-"))) path = arg;
         else usage_ok = false;
     }
-    if (!usage_ok || path.empty()) {
-        std::fputs("usage: komvos [--json] FILE\n  FILE is a netlist, or - to read standard input\n", stderr);
+    if (!usage_ok || path.empty() || (as_json && as_csv)) {
+        std::fputs("usage: komvos [--json | --csv] FILE\n  FILE is a netlist, or - to read standard input\n  --csv needs a .tran line in the netlist\n", stderr);
         return 2;
     }
     std::string text;
@@ -126,6 +188,22 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "komvos: cannot read %s\n", path.c_str());
             return 2;
         }
+    }
+    const auto parsed = komvos::parse_netlist(text);
+    if (const auto settings = komvos::transient_settings(parsed)) {
+        komvos::TransientResult result;
+        if (parsed.ok()) result = komvos::solve_transient(parsed.circuit, *settings);
+        else result.diagnostics = parsed.errors;
+        const bool failed = result.status == komvos::Status::Failed;
+        if (as_json) print_json(result);
+        else if (!as_csv) print_text(result);
+        else if (failed) print_status(result, stderr);
+        else print_csv(result);
+        return failed ? 1 : 0;
+    }
+    if (as_csv) {
+        std::fputs("komvos: --csv needs a .tran line in the netlist\n", stderr);
+        return 2;
     }
     const komvos::DcResult result = komvos::solve_dc(text);
     as_json ? print_json(result) : print_text(result);

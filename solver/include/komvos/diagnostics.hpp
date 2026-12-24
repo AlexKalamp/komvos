@@ -20,10 +20,13 @@ enum class Code {
     FloatingNode,
     VoltageSourceLoop,
     TooLarge,
+    InvalidTime,
     // Solving
     SingularMatrix,
     Inaccurate,
     Sensitive,
+    StepTooSmall,
+    TooManySteps,
 };
 
 const char* to_string(Code code);

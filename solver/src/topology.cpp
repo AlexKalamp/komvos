@@ -36,15 +36,20 @@ std::string list(const std::vector<std::string>& names) {
     return out;
 }
 
-void find_floating_nodes(const Circuit& circuit, std::vector<Diagnostic>& out) {
-    // A current source fixes a current, not a voltage, so it does not join nodes.
+void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<Diagnostic>& out) {
+    // A current source fixes a current, not a voltage, so it does not join
+    // nodes. Neither does a capacitor in DC, where it carries no current.
+    const auto joins = [analysis](const Part& p) {
+        return p.kind != PartKind::CurrentSource && !(p.kind == PartKind::Capacitor && analysis == Analysis::Dc);
+    };
     Groups groups(circuit.nodes.size());
     for (const Part& p : circuit.parts)
-        if (p.kind != PartKind::CurrentSource) groups.join(p.a, p.b);
+        if (joins(p)) groups.join(p.a, p.b);
 
     struct Island {
         std::vector<std::string> nodes, parts;
         bool has_current_source = false;
+        bool has_capacitor = false;
     };
     std::map<std::size_t, Island> islands;  // by group
     for (NodeId n = 1; n < circuit.nodes.size(); ++n)
@@ -55,6 +60,7 @@ void find_floating_nodes(const Circuit& circuit, std::vector<Diagnostic>& out) {
             if (it == islands.end()) return;
             it->second.parts.push_back(p.name);
             it->second.has_current_source |= p.kind == PartKind::CurrentSource;
+            it->second.has_capacitor |= !joins(p) && p.kind == PartKind::Capacitor;
         };
         const std::size_t group_a = groups.find(p.a), group_b = groups.find(p.b);
         add(group_a);
@@ -65,6 +71,8 @@ void find_floating_nodes(const Circuit& circuit, std::vector<Diagnostic>& out) {
                               (island.nodes.size() == 1 ? " has" : " have") + " no path to ground";
         message += island.has_current_source
                        ? " except through a current source, which does not set a voltage; add a resistor to ground"
+                   : island.has_capacitor
+                       ? " for steady current, which capacitors block; add a resistor to ground"
                        : "; connect them to the rest of the circuit";
         message += " (parts: " + list(island.parts) + ")";
         out.push_back({Severity::Error, Code::FloatingNode, std::move(message), 0, std::move(island.parts),
@@ -72,13 +80,15 @@ void find_floating_nodes(const Circuit& circuit, std::vector<Diagnostic>& out) {
     }
 }
 
-void find_voltage_source_loops(const Circuit& circuit, std::vector<Diagnostic>& out) {
-    // Add the sources one by one. A source whose ends are already joined by
+void find_voltage_loops(const Circuit& circuit, Analysis analysis, std::vector<Diagnostic>& out) {
+    // In DC an inductor is a plain wire, which fixes its voltage at zero, so it
+    // counts as a source here. Add the sources one by one. A source whose ends are already joined by
     // earlier sources closes a loop; that path plus the source is the loop.
     Groups groups(circuit.nodes.size());
     std::vector<std::vector<std::pair<NodeId, const Part*>>> links(circuit.nodes.size());
     for (const Part& source : circuit.parts) {
-        if (source.kind != PartKind::VoltageSource) continue;
+        if (source.kind != PartKind::VoltageSource && !(source.kind == PartKind::Inductor && analysis == Analysis::Dc))
+            continue;
         if (groups.join(source.a, source.b)) {
             links[source.a].emplace_back(source.b, &source);
             links[source.b].emplace_back(source.a, &source);
@@ -100,12 +110,19 @@ void find_voltage_source_loops(const Circuit& circuit, std::vector<Diagnostic>& 
         }
         // List the sources in netlist order, which is how people think of them.
         std::vector<std::string> ordered;
-        for (const Part& p : circuit.parts)
-            if (std::find(parts.begin(), parts.end(), p.name) != parts.end()) ordered.push_back(p.name);
+        bool has_inductor = false;
+        for (const Part& p : circuit.parts) {
+            if (std::find(parts.begin(), parts.end(), p.name) == parts.end()) continue;
+            ordered.push_back(p.name);
+            has_inductor |= p.kind == PartKind::Inductor;
+        }
         parts = std::move(ordered);
         std::string message =
             parts.size() == 1
                 ? source.name + " has both ends on node " + nodes[0]
+            : has_inductor
+                ? list(parts) + " form a loop with no resistance, because inductors are plain wires in DC; add a "
+                  "resistor in series"
                 : "voltage sources " + list(parts) + " form a loop, so their currents cannot be determined; "
                   "remove one or add a resistor in series";
         out.push_back({Severity::Error, Code::VoltageSourceLoop, std::move(message), source.line,
@@ -115,16 +132,16 @@ void find_voltage_source_loops(const Circuit& circuit, std::vector<Diagnostic>& 
 
 }  // namespace
 
-std::vector<Diagnostic> check_topology(const Circuit& circuit) {
+std::vector<Diagnostic> check_topology(const Circuit& circuit, Analysis analysis) {
     std::vector<Diagnostic> problems;
     const bool grounded = std::any_of(circuit.parts.begin(), circuit.parts.end(),
                                       [](const Part& p) { return p.a == ground || p.b == ground; });
     if (grounded)
-        find_floating_nodes(circuit, problems);
+        find_floating_nodes(circuit, analysis, problems);
     else
         problems.push_back({Severity::Error, Code::NoGround,
                             "no part is connected to ground; name one node 0 or gnd", 0, {}, {}});
-    find_voltage_source_loops(circuit, problems);
+    find_voltage_loops(circuit, analysis, problems);
     return problems;
 }
 

@@ -138,3 +138,18 @@ TEST_CASE("overflow is a failure, not infinity") {
     CHECK(r.status == Status::Failed);
     CHECK(r.voltages.empty());
 }
+
+TEST_CASE("in DC a capacitor is open and an inductor is a wire") {
+    const auto r = solve_dc("V1 in 0 10\nR1 in a 1k\nL1 a b 1m\nR2 b 0 3k\nC1 b 0 1u\n");
+    REQUIRE(r.status == Status::Solved);
+    CHECK_THAT(volts(r, "a"), WithinRel(7.5, 1e-14));
+    CHECK_THAT(volts(r, "b"), WithinRel(7.5, 1e-14));
+    CHECK_THAT(amperes(r, "L1"), WithinRel(2.5e-3, 1e-14));
+    CHECK(amperes(r, "C1") == 0.0);
+}
+
+TEST_CASE("DC uses a source's value at time zero") {
+    const auto r = solve_dc("V1 a 0 SIN(3 1 1k)\nR1 a 0 1k\n");
+    REQUIRE(r.status == Status::Solved);
+    CHECK_THAT(volts(r, "a"), WithinRel(3.0, 1e-14));
+}

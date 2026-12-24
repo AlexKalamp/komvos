@@ -34,13 +34,6 @@ std::vector<std::string_view> split(std::string_view line) {
     return tokens;
 }
 
-// True for source descriptions that later milestones will add.
-bool is_waveform(std::string_view token) {
-    const std::string word = lower(token.substr(0, token.find('(')));
-    return word == "sin" || word == "pulse" || word == "ac" || word == "pwl" || word == "exp" ||
-           word == "sffm" || word == "am";
-}
-
 std::string quoted(std::string_view s) { return "'" + std::string(s) + "'"; }
 
 class Parser {
@@ -63,7 +56,7 @@ public:
             if (tokens[0].front() == '.')
                 ended = read_command(tokens);
             else
-                read_part(tokens);
+                read_part(tokens, line);
         }
         if (result_.circuit.parts.empty() && result_.errors.empty()) {
             line_ = 0;
@@ -82,58 +75,152 @@ private:
         const std::string command = lower(tokens[0]);
         if (tokens.size() == 1 && command == ".end") return true;
         if (tokens.size() == 1 && command == ".op") return false;
-        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .op and .end are");
+        if (command == ".tran") {
+            read_tran(tokens);
+            return false;
+        }
+        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .tran, .op and .end are");
         return false;
     }
 
-    void read_part(const std::vector<std::string_view>& tokens) {
+    void read_tran(const std::vector<std::string_view>& tokens) {
+        const bool uic = tokens.size() == 4 && lower(tokens[3]) == "uic";
+        if (tokens.size() != 3 && !uic) return error(Code::Syntax, "expected '.tran step stop' or '.tran step stop uic'");
+        const auto step = parse_value(tokens[1]), stop = parse_value(tokens[2]);
+        if (!step || !stop || *step <= 0.0 || *stop <= 0.0)
+            return error(Code::InvalidValue, ".tran: the step and stop time must be greater than zero, as in .tran 1u 5m");
+        result_.tran = TranCommand{*step, *stop, uic};
+    }
+
+    void read_part(const std::vector<std::string_view>& tokens, std::string_view line) {
         const std::string name(tokens[0]);
         Part part;
         switch (lower(name).front()) {
             case 'r': part.kind = PartKind::Resistor; break;
+            case 'c': part.kind = PartKind::Capacitor; break;
+            case 'l': part.kind = PartKind::Inductor; break;
             case 'v': part.kind = PartKind::VoltageSource; break;
             case 'i': part.kind = PartKind::CurrentSource; break;
-            case 'c': case 'l': case 'd': case 'q':
-                return error(Code::Unsupported,
-                             name + ": capacitors, inductors, diodes and transistors are not supported yet", {name});
+            case 'd': case 'q':
+                return error(Code::Unsupported, name + ": diodes and transistors are not supported yet", {name});
             default:
-                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, V or I");
+                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V or I");
         }
         if (name.size() < 2 || !is_name(name))
             return error(Code::Syntax, quoted(name) + " is not a valid part name: use a letter for the type, then "
                                        "letters, digits or '_', as in R1");
         if (const auto [it, added] = part_lines_.emplace(lower(name), line_); !added)
             return error(Code::DuplicateName, name + " is already used on line " + std::to_string(it->second), {name});
-        const bool source = part.kind != PartKind::Resistor;
 
-        std::size_t value_at = 3;
-        if (source && tokens.size() > 3 && lower(tokens[3]) == "dc") value_at = 4;
-        for (std::size_t i = 3; source && i < tokens.size(); ++i)
-            if (is_waveform(tokens[i]))
-                return error(Code::Unsupported, name + ": only DC sources are supported so far", {name});
-        if (tokens.size() != value_at + 1)
-            return error(Code::Syntax, name + ": expected '" + name + " node node " +
-                                       (source ? "[DC] value'" : "value'"), {name});
+        const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
+        const bool stores = part.kind == PartKind::Capacitor || part.kind == PartKind::Inductor;
+        const std::string form = name + " node node " + (source ? "[DC] value" : stores ? "value [IC=value]" : "value");
+        if (tokens.size() < 4) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
         for (std::size_t i : {std::size_t{1}, std::size_t{2}})
             if (!is_name(tokens[i]))
                 return error(Code::Syntax, name + ": " + quoted(tokens[i]) +
                                            " is not a valid node name: use letters, digits or '_'", {name});
 
-        const auto value = parse_value(tokens[value_at]);
-        if (!value)
-            return error(Code::InvalidValue, name + ": " + quoted(tokens[value_at]) +
-                                             " is not a valid value: use forms like 100, 4.7k, 10m or 1meg", {name});
-        // The second test catches resistances so small that 1/R overflows.
-        if (!source && (*value <= 0.0 || !std::isfinite(1.0 / *value)))
-            return error(Code::InvalidValue, name + ": resistance must be greater than zero (for a plain "
-                                             "connection use the same node name, or a 0 V source)", {name});
+        if (source) {
+            const std::size_t rest = static_cast<std::size_t>(tokens[3].data() - line.data());
+            if (!read_waveform(name, line.substr(rest), form, part.waveform)) return;
+        } else {
+            if (tokens.size() > (stores ? 5u : 4u)) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
+            const auto value = parse_value(tokens[3]);
+            if (!value) return bad_value(name, tokens[3]);
+            // The second test catches values so small that 1/value overflows.
+            if (*value <= 0.0 || !std::isfinite(1.0 / *value)) {
+                const char* quantity = part.kind == PartKind::Resistor    ? "resistance"
+                                       : part.kind == PartKind::Capacitor ? "capacitance"
+                                                                          : "inductance";
+                return error(Code::InvalidValue, name + ": " + quantity + " must be greater than zero", {name});
+            }
+            part.value = *value;
+            if (tokens.size() == 5) {
+                if (!lower(tokens[4]).starts_with("ic="))
+                    return error(Code::Syntax, name + ": expected '" + form + "'", {name});
+                part.initial = parse_value(tokens[4].substr(3));
+                if (!part.initial) return bad_value(name, tokens[4].substr(3));
+            }
+        }
 
         part.name = name;
         part.a = node(tokens[1]);
         part.b = node(tokens[2]);
-        part.value = *value;
         part.line = line_;
         result_.circuit.parts.push_back(std::move(part));
+    }
+
+    void bad_value(const std::string& name, std::string_view text) {
+        error(Code::InvalidValue, name + ": " + quoted(text) + " is not a valid value: use forms like 100, 4.7k, 10m or 1meg",
+              {name});
+    }
+
+    // Reads "5", "DC 5", "SIN(...)" or "PULSE(...)". Reports any error itself
+    // and returns false.
+    bool read_waveform(const std::string& name, std::string_view text, const std::string& form, Waveform& out) {
+        const std::size_t open = text.find('(');
+        if (open == std::string_view::npos) {
+            auto words = split(text);
+            const std::string first = lower(words[0]);
+            if (first == "ac" || first == "pwl" || first == "exp" || first == "sffm" || first == "am" ||
+                (words.size() > 1 && lower(words.back()).find_first_of("0123456789") == 0 && lower(words[words.size() - 2]) == "ac")) {
+                error(Code::Unsupported, name + ": only DC, SIN and PULSE sources are supported so far", {name});
+                return false;
+            }
+            if (first == "dc") words.erase(words.begin());
+            if (words.size() != 1) {
+                error(Code::Syntax, name + ": expected '" + form + "', SIN(...) or PULSE(...)", {name});
+                return false;
+            }
+            const auto value = parse_value(words[0]);
+            if (!value) {
+                bad_value(name, words[0]);
+                return false;
+            }
+            out = Dc{*value};
+            return true;
+        }
+
+        const auto before = split(text.substr(0, open));
+        const std::string kind = before.size() == 1 ? lower(before[0]) : "";
+        const bool sine = kind == "sin", pulse = kind == "pulse";
+        if (!sine && !pulse) {
+            error(Code::Unsupported, name + ": only DC, SIN and PULSE sources are supported so far", {name});
+            return false;
+        }
+        const char* expected = sine ? "SIN(offset amplitude frequency)" : "PULSE(low high delay rise fall width period)";
+        const std::size_t close = text.find(')');
+        const std::string_view after = close == std::string_view::npos ? "x" : text.substr(close + 1);
+        std::string inside(text.substr(open + 1, close == std::string_view::npos ? close : close - open - 1));
+        std::replace(inside.begin(), inside.end(), ',', ' ');
+        const auto words = split(inside);
+        if (!split(after).empty() || words.size() != (sine ? 3u : 7u)) {
+            error(Code::Syntax, name + ": expected " + expected, {name});
+            return false;
+        }
+        std::vector<double> v;
+        for (const auto word : words) {
+            const auto value = parse_value(word);
+            if (!value) {
+                bad_value(name, word);
+                return false;
+            }
+            v.push_back(*value);
+        }
+        std::string problem;
+        if (sine) {
+            if (v[2] <= 0.0) problem = "the frequency must be greater than zero";
+            out = Sine{v[0], v[1], v[2]};
+        } else {
+            const Pulse p{v[0], v[1], v[2], v[3], v[4], v[5], v[6]};
+            if (p.delay < 0.0 || p.width < 0.0) problem = "the delay and width cannot be negative";
+            else if (p.rise <= 0.0 || p.fall <= 0.0) problem = "the rise and fall times must be greater than zero, as in 1n";
+            else if (p.period < p.rise + p.width + p.fall) problem = "the period is shorter than the rise, width and fall together";
+            out = p;
+        }
+        if (!problem.empty()) error(Code::InvalidValue, name + ": " + problem, {name});
+        return problem.empty();
     }
 
     NodeId node(std::string_view name) {

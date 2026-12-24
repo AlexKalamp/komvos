@@ -71,3 +71,19 @@ TEST_CASE("voltage source loops name exactly the sources in the loop") {
         CHECK(e[0].parts == Names{"V1"});
     }
 }
+
+TEST_CASE("capacitors and inductors: DC and transient differ") {
+    const auto count = [](const std::string& text, Analysis analysis) {
+        const auto parsed = parse_netlist(text);
+        REQUIRE(parsed.ok());
+        return check_topology(parsed.circuit, analysis).size();
+    };
+    const std::string between_capacitors = "V1 a 0 5\nC1 a b 1u\nC2 b 0 1u\n";
+    CHECK(count(between_capacitors, Analysis::Dc) == 1);
+    CHECK(count(between_capacitors, Analysis::Transient) == 0);
+    const std::string inductor_across_source = "V1 a 0 5\nL1 a 0 1m\n";
+    CHECK(count(inductor_across_source, Analysis::Dc) == 1);
+    CHECK(count(inductor_across_source, Analysis::Transient) == 0);
+    // Only a current source: floating in both.
+    CHECK(count("I1 0 a 1m\nR1 b 0 1\n", Analysis::Transient) == 1);
+}
