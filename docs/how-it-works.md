@@ -94,3 +94,50 @@ program warns about it, and ngspice loses digits in the same place.
 | Checks before solving | Errors name the parts involved | More code, and new part types must be added to the checks |
 | Stricter than SPICE | Mistakes are not hidden | Some valid SPICE files need small edits |
 | Error estimate on every solve | Bad answers are caught | A few extra solves; it is an estimate, not a guarantee |
+
+## Milestone 2: the solver in the browser
+
+The same C++ now also runs on a web page. You type a netlist, press Run, and the
+answer is worked out on your own device. No server is involved.
+
+### From C++ to the browser
+
+**Emscripten** compiles C++ to **WebAssembly**, a compact code format that every
+modern browser can run at close to native speed. The result is one 98 KB file (41 KB
+compressed) and a small JavaScript file that loads it.
+
+The solver did not change for this. A thin layer, `solver/wasm/bindings.cpp`, turns
+its result into a JavaScript object. Voltages and currents travel as arrays of
+numbers rather than text, which will matter once waveforms have thousands of points.
+TypeScript definitions are generated from the C++, so the page cannot quietly fall
+out of step with the solver.
+
+### Why a Web Worker?
+
+A web page does its drawing and its JavaScript on a single thread. A long
+calculation there would freeze the page. A **Web Worker** is a second thread: the
+page sends it the netlist and carries on until the answer comes back.
+
+C++ code in the middle of a calculation cannot hear a "stop" message. So Cancel
+ends the whole worker and starts a fresh one. We do the same if the solver crashes.
+
+### Is it the same solver?
+
+A test runs every circuit through both builds and compares them. The allowed
+difference is 1 part in 10^12. When this was written, all 149 values in the
+validation circuits matched to the last bit.
+
+One setting makes that possible. Some processors can compute a x b + c in one step
+with a single rounding, and compilers use it when they can. Standard WebAssembly
+rounds twice. We turn the shortcut off (`-ffp-contract=off`) so both builds do the
+same arithmetic.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| WebAssembly rather than TypeScript | One tested solver everywhere, and fast | An extra compiler, and harder debugging |
+| Web Worker | The page never freezes, and runs can be cancelled | Messages are asynchronous, so late answers must be ignored |
+| Cancel by restarting | Simple, and always works | The solver has to load again |
+| No fused multiply-add | Same digits natively and in the browser | Slightly slower native code |
+| WebAssembly memory capped at 512 MB | A huge circuit cannot use up the device | Very large circuits are refused |

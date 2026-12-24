@@ -4,8 +4,10 @@
 
 A circuit simulator with its own C++ solver, being built to run in the browser.
 
-**Current state: Milestone 1 of 8.** A command-line program solves DC circuits
-made of resistors, voltage sources and current sources. There is no website yet.
+**Current state: Milestone 2 of 8.** The solver handles DC circuits made of
+resistors, voltage sources and current sources. It runs as a command-line program
+and on a plain web page where you type the circuit. The drawing editor comes next,
+and the site is not online yet.
 
 ## Build and run
 
@@ -15,6 +17,18 @@ Needs a C++20 compiler and CMake 3.24 or newer. The first build downloads Catch2
 cmake -S solver -B build && cmake --build build -j
 ./build/komvos validation/circuits/01-divider.cir
 ctest --test-dir build --output-on-failure
+```
+
+## Run the page
+
+Also needs Emscripten (7.0.5 tested) and Node.js 22.12 or newer.
+
+```sh
+cd web
+npm install
+npm run dev            # compiles the solver to WebAssembly, then prints a link
+npm test               # native against WebAssembly; needs the native build above
+npm run build && npm run test:browser   # needs Google Chrome
 ```
 
 ## Netlist format
