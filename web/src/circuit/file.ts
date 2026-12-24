@@ -12,10 +12,14 @@ export function serialise(d: Drawing): string {
     title: d.title,
     parts: d.parts.map((p) => [p.kind, p.name, p.x, p.y, p.rot, p.value]),
     wires: d.wires,
-    // Left out for plain DC, which keeps links short.
-    ...(d.analysis.type === "dc" && d.analysis.stop === "" && d.analysis.start === "zero"
-      ? {} : { analysis: [d.analysis.type, d.analysis.stop, d.analysis.start] }),
+    ...savedAnalysis(d.analysis),
   });
+}
+
+/** Leaves out what is not set, which keeps links short. */
+function savedAnalysis({ type, stop, start, from, to }: Analysis): { analysis?: string[] } {
+  if (from !== "" || to !== "") return { analysis: [type, stop, start, from, to] };
+  return type === "dc" && stop === "" && start === "zero" ? {} : { analysis: [type, stop, start] };
 }
 
 /** Explains why a stop time cannot be used. */
@@ -24,6 +28,24 @@ export function stopProblem(text: string): string | undefined {
   const seconds = parseValue(text);
   if (seconds === undefined) return "Use a time such as 5m or 20u, or leave it empty.";
   return seconds > 0 ? undefined : "The time must be greater than zero.";
+}
+
+/** The ends of a sweep in hertz, lowest first. */
+export function sweepEnds(from: string, to: string): [low: number, high: number] {
+  const a = parseValue(from) ?? 1, b = parseValue(to) ?? 1e6;
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
+/** Explains why a sweep cannot run between these frequencies. */
+export function sweepProblem(from: string, to: string): string | undefined {
+  for (const text of [from, to]) {
+    if (text === "") continue;
+    const hertz = parseValue(text);
+    if (hertz === undefined) return "Use a frequency such as 50, 1k or 10meg.";
+    if (hertz <= 0) return "Frequencies must be greater than zero.";
+  }
+  const [low, high] = sweepEnds(from, to);
+  return high > low ? undefined : "The two frequencies must differ.";
 }
 
 export class BadFile extends Error {}
@@ -70,11 +92,12 @@ export function parseFile(text: string): Drawing {
   let analysis = DC;
   if (data.analysis !== undefined) {
     const row = data.analysis;
-    need(Array.isArray(row) && row.length === 3, "This circuit is damaged.");
-    const [type, stop, start] = row as unknown[];
-    need((type === "dc" || type === "transient") && (start === "zero" || start === "steady") &&
+    need(Array.isArray(row) && (row.length === 3 || row.length === 5), "This circuit is damaged.");
+    const [type, stop, start, from = "", to = ""] = row as unknown[];
+    need((type === "dc" || type === "transient" || type === "ac") && (start === "zero" || start === "steady") &&
       typeof stop === "string" && !stopProblem(stop), "This circuit has bad time settings.");
-    analysis = { type, stop, start } satisfies Analysis;
+    need(typeof from === "string" && typeof to === "string" && !sweepProblem(from, to), "This circuit has bad frequency settings.");
+    analysis = { type, stop, start, from, to } satisfies Analysis;
   }
   return normalise({
     analysis,

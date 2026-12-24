@@ -2,6 +2,7 @@
 // Run "npm run build" first.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
 
@@ -406,6 +407,136 @@ const checks = {
     if (shots) await page.screenshot({ path: `${shots}/m5-phone.png` });
   },
 
+  async "an AC sweep: curves, corner frequency, and sizes on the drawing"() {
+    const { page, says, example, part, reading } = await visit();
+    await example("Low-pass filter");
+    await says("frequencies from 1 Hz to 1 MHz");
+    assert.equal(await page.locator("[data-trace]").count(), 4); // two voltages, in dB and in degrees
+    await part("C1").click();
+    const box = await page.locator("#waves").boundingBox();
+    const x = (hertz) => box.x + 58 + (Math.log10(hertz) / 6) * (box.width - 72), y = box.y + box.height / 2;
+    await page.mouse.click(x(1591.5), y);
+    await page.mouse.move(10, 10);
+    await page.locator("#panel dd", { hasText: "kHz" }).waitFor();
+    const [, size, angle] = /^([\d.]+) mV at (-[\d.]+)°$/.exec(await reading("Voltage across"));
+    assert.ok(Math.abs(size - 707) < 6 && Math.abs(+angle + 45) < 0.5, `${size} mV at ${angle}°`);
+    assert.equal(await page.locator(".flow").count(), 0); // an alternating current has no one direction
+    if (shots) await page.screenshot({ path: `${shots}/m6-low-pass.png` });
+    // One decade further, ten times less.
+    await page.mouse.move(x(1e4), y);
+    await page.mouse.down();
+    await page.mouse.move(x(1e5), y, { steps: 5 });
+    await page.mouse.up();
+    assert.match(await page.locator("#cursor").textContent(), /or (10|9\.9\d+|10\.\d+) times$/);
+    assert.match(await page.locator('[data-signal="V(n2)"]').textContent(), /\((-20|-19\.[89]\d*|-20\.[01]\d*) dB\)$/);
+    // Limits, file and netlist.
+    await page.locator("#from").fill("100");
+    await says("frequencies from 100 Hz to 1 MHz");
+    await page.locator("#to").fill("-5");
+    await page.getByText("Frequencies must be greater than zero.").waitFor();
+    await page.locator("#to").fill("10 kHz");
+    await says("frequencies from 100 Hz to 10 kHz");
+    await page.keyboard.press("Enter");
+    const csv = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download CSV" }).click();
+    assert.match(readFileSync(await (await csv).path(), "utf8"), /^frequency,V\(n1\),V\(n1\) degrees,V\(n2\).*\n100,1,0,0\.99/);
+    await page.getByRole("button", { name: "Share" }).click();
+    const file = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download netlist for SPICE" }).click();
+    assert.match(readFileSync(await (await file).path(), "utf8"), /V1 n1 0 0 AC 1\n[^]*\.ac dec 20 100 10000\n/);
+    await page.reload();
+    await says("frequencies from 100 Hz to 10 kHz");
+  },
+
+  async "AC without a signal says what to do, and the source can be given one"() {
+    const { page, says, example, part } = await visit();
+    await example("Charging a capacitor");
+    await says("Solved from 0 to 5 ms");
+    await part("V1").click();
+    assert.equal(await page.getByLabel("AC amplitude").isVisible(), false);
+    await page.getByRole("button", { name: "AC", exact: true }).click();
+    await says("No source has an AC amplitude");
+    assert.equal(await page.locator('[data-part="V1"] [style*="--bad"]').count() > 0, true);
+    await page.getByLabel("AC amplitude").fill("1");
+    await says("Solved at");
+    await page.getByLabel("AC phase").fill("30°");
+    await page.locator('[data-part="V1"][aria-label*="5 V, AC 1 V at 30°"]').waitFor();
+    await page.getByRole("button", { name: "Transient" }).click();
+    await says("Solved from 0 to 5 ms");
+    await page.locator('[data-part="V1"][aria-label*="5 V"]').waitFor();
+  },
+
+  async "the AC examples"() {
+    const { page, says, example } = await visit();
+    for (const [name, file] of [["High-pass", "high-pass"], ["Resonance", "resonance"], ["Twin-T", "notch"], ["Fifth-order", "ladder"], ["Amplifier: gain", "amplifier"]]) {
+      await example(name);
+      await says("Solved at");
+      if (shots) await page.screenshot({ path: `${shots}/m6-${file}.png` });
+    }
+  },
+
+  async "the maths of a DC, a transient and an AC answer"() {
+    const { page, says, example, part } = await visit();
+    await example("Voltage divider");
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    const matrix = page.locator("#matrix");
+    await matrix.locator("th", { hasText: "Current balance at n2" }).waitFor();
+    assert.deepEqual(await matrix.locator("tfoot td").allTextContents(), ["10 V", "7.5 V", "-2.5 mA", ""]);
+    await matrix.getByRole("button", { name: "1.333 mS" }).click();
+    await page.getByText("1.333 mS = 1 mS from R1 (1/R), 333.3 µS from R2 (1/R)").waitFor();
+    await part("R1").click();
+    assert.equal(await matrix.locator(".from-part").count(), 4);
+    if (shots) await page.screenshot({ path: `${shots}/m6-maths-dc.png` });
+    await page.locator("#value").fill("3k"); // follows edits
+    await matrix.locator("tfoot td", { hasText: /^5 V$/ }).waitFor();
+
+    await example("Charging a capacitor");
+    await page.locator("#maths", { hasText: "that ends at 5 ms" }).waitFor();
+    await page.locator("#waves").focus();
+    await page.keyboard.press("Home");
+    await page.locator("#maths", { hasText: "At the start" }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/m6-maths-transient.png` });
+
+    await example("Low-pass filter");
+    await page.locator("#maths", { hasText: "At 1 kHz" }).waitFor();
+    await matrix.locator("button", { hasText: "(1 + j0.6283) mS" }).click();
+    await page.getByText("j628.3 µS from C1 (jωC)").waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/m6-maths-ac.png` });
+
+    // Thirteen resistors in a row: too many equations for a table.
+    const chain = { format: "komvos", version: 1, title: "Chain", wires: [], parts: [["V", "V1", 0, 2, 1, "5"], ["G", "G1", 0, 4, 0, ""], ["G", "G2", 52, 0, 0, ""],
+      ...Array.from({ length: 13 }, (_, i) => ["R", `R${i + 1}`, 4 * i + 2, 0, 0, "1k"])] };
+    await page.locator("#file").setInputFiles({ name: "chain.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(chain)) });
+    await page.locator("#maths", { hasText: "This circuit has 14 equations: 13 current balances" }).waitFor();
+    await example("Mistake");
+    await page.locator("#maths", { hasText: "Once the circuit is solved" }).waitFor();
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    assert.equal(await page.locator("#lower").isVisible(), false);
+  },
+
+  async "the maths of diodes and transistors shows Newton's rounds"() {
+    const { page, example, says } = await visit({ width: 1440, height: 900 });
+    await example("Common-emitter");
+    await says("Solved from");
+    await page.getByRole("button", { name: "DC", exact: true }).click();
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.locator("#rounds tbody tr").nth(3).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/m6-maths-newton.png` });
+  },
+
+  async "AC and the maths on a phone, in the dark"() {
+    const { page, says, example } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
+    await example("Resonance");
+    await says("Solved at");
+    await page.getByRole("button", { name: "Show the maths" }).tap();
+    await page.locator("#matrix").waitFor();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    if (shots) await page.screenshot({ path: `${shots}/m6-phone.png` });
+    await page.locator("#matrix").scrollIntoViewIfNeeded();
+    if (shots) await page.screenshot({ path: `${shots}/m6-phone-maths.png` });
+  },
+
   async "the plot on a phone, in the dark"() {
     const { page, says, example } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
     await example("A circuit that rings");
@@ -418,9 +549,10 @@ const checks = {
 
 let failed = 0;
 try {
-  // Each check is a separate visitor, so several can run at once.
+  // Each check is a separate visitor, so several can run at once. Half the
+  // processors, because every page also has a solver of its own.
   const queue = Object.entries(checks);
-  await Promise.all(Array.from({ length: 4 }, async () => {
+  await Promise.all(Array.from({ length: Math.min(8, Math.max(4, availableParallelism() >> 1)) }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [name, check] = next;
       try {

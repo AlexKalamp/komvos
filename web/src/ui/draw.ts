@@ -1,8 +1,8 @@
 // Draws a circuit as SVG. Knows nothing about the mouse or keyboard.
 import { type Drawing, type Part, type Point, ends, key, meetings, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
-import { UNITS, fieldsOf, parseValue, splitSpec } from "../circuit/value";
-import { engineering } from "../format";
+import { UNITS, fieldsOf, isSource, parseValue, splitSpec } from "../circuit/value";
+import { engineering, plain } from "../format";
 import type { Readings } from "./results";
 
 /** Drawing units per grid step. */
@@ -30,7 +30,8 @@ export interface Scene {
 
 const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Q: "NPN transistor", G: "Ground" } as const;
 
-export function shownValue(part: Part): string {
+/** ac: the drawing is set up for an AC sweep, where only the size of the signal matters. */
+export function shownValue(part: Part, ac = false): string {
   if (part.kind === "D") return ""; // its numbers mean little at a glance
   const spec = splitSpec(part.kind, part.value);
   if (!spec) return part.value;
@@ -40,6 +41,14 @@ export function shownValue(part: Part): string {
     return value === undefined ? text : engineering(value, units[i] ?? UNITS[part.kind]);
   });
   if (part.kind === "Q") return `gain ${spec.texts[1]}`;
+  if (isSource(part.kind)) {
+    const [amplitude, phase] = shown.slice(-2);
+    if (ac && amplitude) {
+      const steady = spec.shape === "dc" && parseValue(spec.texts[0]!) !== 0 ? `${shown[0]}, ` : "";
+      return `${steady}AC ${amplitude}${phase ? ` at ${plain(parseValue(spec.texts.at(-1)!)!, "°")}` : ""}`;
+    }
+    if (spec.shape === "dc") return shown[0]!;
+  }
   if (spec.shape === "sin") return `${shown[1]} sine, ${shown[2]}`;
   if (spec.shape === "pulse") return `${shown[0]} to ${shown[1]} pulses`;
   return shown[1] ? `${shown[0]}, from ${shown[1]}` : shown[0]!;
@@ -132,13 +141,13 @@ function flowArrow([dx, dy]: readonly [number, number]): SVGElement {
 }
 
 function partLabels(part: Part, scene: Scene): Label[] {
-  const value = shownValue(part);
+  const value = shownValue(part, scene.drawing.analysis.type === "ac");
   const lines = [svg("text", {}, svg("tspan", { class: "name" }, part.name), ...(value ? [svg("tspan", { dx: 7 }, value)] : []))];
   const widths = [textWidth(part.name + value) + 7];
   const reading = scene.readings?.part(part);
   if (reading) {
     const text = engineering(Math.abs(reading.amperes), "A", 3);
-    const moving = reading.amperes !== 0;
+    const moving = reading.flow[0] !== 0 || reading.flow[1] !== 0;
     const line = svg("g", {}, svg("text", { class: "quiet", x: moving ? 16 : 0 }, text));
     if (moving) line.prepend(flowArrow(reading.flow));
     lines.push(line);
@@ -225,7 +234,8 @@ export function drawScene(scene: Scene): SVGElement {
     const bad = scene.badParts.has(part.name);
     const box = bodyBox(part);
     const reading = readings?.part(part);
-    const label = `${NAMES[part.kind]} ${part.name}` + (shownValue(part) && `, ${shownValue(part)}`) +
+    const value = shownValue(part, drawing.analysis.type === "ac");
+    const label = `${NAMES[part.kind]} ${part.name}` + (value && `, ${value}`) +
       (reading ? `, ${engineering(Math.abs(reading.amperes), "A", 3)}` : "");
     const group = svg("g", {
       class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,

@@ -12,7 +12,11 @@ export interface Example {
 }
 
 const example = (source: string, title: string, parts: Part[], wires: Wire[], stop?: string, start: "zero" | "steady" = "zero"): Example =>
-  ({ source, drawing: { title, parts, wires, analysis: stop === undefined ? DC : { type: "transient", stop, start } } });
+  ({ source, drawing: { title, parts, wires, analysis: stop === undefined ? DC : { ...DC, type: "transient", stop, start } } });
+
+/** The same drawing as an AC sweep between two frequencies. */
+const sweep = ({ source, drawing }: Example, from: string, to: string): Example =>
+  ({ source, drawing: { ...drawing, analysis: { ...DC, type: "ac", from, to } } });
 
 const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1";
 
@@ -22,6 +26,15 @@ const rc = (source: string, title: string, v: string, c: string, stop: string): 
     [part("V1", 0, 4, 1, v), part("R1", 5, 0, 0, "1k"), part("C1", 10, 4, 1, c), part("G1", 5, 9)],
     [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8],
       [5, 8, 5, 9]], stop);
+
+const commonEmitter = (source: string, title: string, input: string): Example =>
+  example(source, title,
+    [part("V1", 26, 8, 1, "12"), part("V2", -2, 11, 1, input), part("R1", 9, 4, 1, "47k"),
+      part("R2", 9, 13, 1, "10k"), part("R3", 14, 4, 1, "4.7k"), part("R4", 14, 14, 1, "1k"), part("C1", 3, 9, 0, "10u"),
+      part("C2", 20, 14, 1, "100u"), part("Q1", 14, 9, 0, NPN), part("G1", 9, 18)],
+    [[-2, 9, 1, 9], [5, 9, 12, 9], [9, 6, 9, 9], [9, 9, 9, 11], [14, 6, 14, 7], [14, 11, 14, 12], [14, 11, 20, 11], [20, 11, 20, 12],
+      [9, 0, 9, 2], [14, 0, 14, 2], [9, 0, 26, 0], [26, 0, 26, 6], [26, 10, 26, 17], [-2, 13, -2, 17], [9, 15, 9, 17], [9, 17, 9, 18],
+      [14, 16, 14, 17], [20, 16, 20, 17], [-2, 17, 26, 17]], "5m", "steady");
 
 export const EXAMPLES: readonly Example[] = [
   example("circuits/01-divider", "Voltage divider",
@@ -88,13 +101,7 @@ export const EXAMPLES: readonly Example[] = [
       part("R2", 3, 9, 0, "10k"), part("Q1", 10, 9, 0, NPN), part("C1", 16, 10, 1, "10n"), part("G1", 10, 15)],
     [[-2, 9, -2, 10], [-2, 9, 1, 9], [5, 9, 8, 9], [10, 5, 10, 7], [10, 0, 10, 1], [10, 0, 21, 0], [21, 0, 21, 4], [21, 8, 21, 14],
       [10, 6, 16, 6], [16, 6, 16, 8], [16, 12, 16, 14], [10, 11, 10, 14], [10, 14, 10, 15], [-2, 14, 21, 14]], "3m"),
-  example("transient/17-common-emitter", "Common-emitter amplifier",
-    [part("V1", 26, 8, 1, "12"), part("V2", -2, 11, 1, "SIN(0 10m 1k)"), part("R1", 9, 4, 1, "47k"),
-      part("R2", 9, 13, 1, "10k"), part("R3", 14, 4, 1, "4.7k"), part("R4", 14, 14, 1, "1k"), part("C1", 3, 9, 0, "10u"),
-      part("C2", 20, 14, 1, "100u"), part("Q1", 14, 9, 0, NPN), part("G1", 9, 18)],
-    [[-2, 9, 1, 9], [5, 9, 12, 9], [9, 6, 9, 9], [9, 9, 9, 11], [14, 6, 14, 7], [14, 11, 14, 12], [14, 11, 20, 11], [20, 11, 20, 12],
-      [9, 0, 9, 2], [14, 0, 14, 2], [9, 0, 26, 0], [26, 0, 26, 6], [26, 10, 26, 17], [-2, 13, -2, 17], [9, 15, 9, 17], [9, 17, 9, 18],
-      [14, 16, 14, 17], [20, 16, 20, 17], [-2, 17, 26, 17]], "5m", "steady"),
+  commonEmitter("transient/17-common-emitter", "Common-emitter amplifier", "SIN(0 10m 1k)"),
   example("transient/18-relay-driver", "Coil driver with a protective diode",
     [part("V1", 24, 9, 1, "12"), part("V2", -2, 15, 1, "PULSE(0 5 100u 1u 1u 2m 4m)"), part("R1", 3, 13, 0, "1k"),
       part("R2", 10, 3, 1, "100"), part("L1", 10, 8, 1, "50m"), part("D1", 17, 5, 3, DIODE), part("Q1", 10, 13, 0, NPN),
@@ -102,6 +109,27 @@ export const EXAMPLES: readonly Example[] = [
     [[-2, 13, 1, 13], [5, 13, 8, 13], [10, 10, 10, 11], [10, 5, 10, 6], [10, 0, 10, 1], [10, 0, 24, 0], [17, 0, 17, 3],
       [17, 7, 17, 10], [10, 10, 17, 10], [24, 0, 24, 7], [24, 11, 24, 18], [-2, 17, -2, 18], [10, 15, 10, 18], [10, 18, 10, 19],
       [-2, 18, 24, 18]], "8m"),
+  sweep(rc("ac/01-rc-low-pass", "Low-pass filter", "0 AC 1", "100n", ""), "1", "1meg"),
+  sweep(example("ac/02-rc-high-pass", "High-pass filter",
+    [part("V1", 0, 4, 1, "0 AC 1"), part("C1", 5, 0, 0, "100n"), part("R1", 10, 4, 1, "1k"), part("G1", 5, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8],
+      [5, 8, 5, 9]]), "1", "1meg"),
+  sweep(example("ac/03-rlc-resonance", "Resonance",
+    [part("V1", 0, 4, 1, "0 AC 1"), part("R1", 5, 0, 0, "10"), part("L1", 11, 0, 0, "1m"), part("C1", 16, 4, 1, "1u"),
+      part("G1", 8, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 9, 0], [13, 0, 16, 0], [16, 0, 16, 2], [0, 6, 0, 8], [0, 8, 16, 8],
+      [16, 6, 16, 8], [8, 8, 8, 9]]), "100", "1meg"),
+  sweep(example("ac/06-twin-t-notch", "Twin-T notch filter",
+    [part("V1", 0, 7, 1, "0 AC 1"), part("R1", 7, 0, 0, "10k"), part("R2", 15, 0, 0, "10k"), part("C3", 11, 3, 1, "20n"),
+      part("C1", 7, 8, 0, "10n"), part("C2", 15, 8, 0, "10n"), part("R3", 11, 11, 1, "5k"), part("G1", 11, 15), part("G2", 11, 6)],
+    [[0, 5, 0, 4], [0, 4, 4, 4], [4, 0, 4, 8], [4, 0, 5, 0], [4, 8, 5, 8], [9, 0, 13, 0], [11, 0, 11, 1], [11, 5, 11, 6],
+      [9, 8, 13, 8], [11, 8, 11, 9], [17, 0, 19, 0], [17, 8, 19, 8], [19, 0, 19, 8], [11, 13, 11, 15], [0, 9, 0, 14], [0, 14, 11, 14]]), "10", "1meg"),
+  sweep(example("ac/08-butterworth-ladder", "Fifth-order radio filter",
+    [part("V1", 0, 4, 1, "0 AC 2"), part("R1", 4, 0, 0, "50"), part("C1", 8, 4, 1, "1.967n"), part("L1", 12, 0, 0, "12.88u"),
+      part("C2", 16, 4, 1, "6.366n"), part("L2", 20, 0, 0, "12.88u"), part("C3", 24, 4, 1, "1.967n"), part("R2", 30, 4, 1, "50"), part("G1", 16, 9)],
+    [[0, 2, 0, 0], [0, 0, 2, 0], [6, 0, 10, 0], [8, 0, 8, 2], [14, 0, 18, 0], [16, 0, 16, 2], [22, 0, 30, 0], [24, 0, 24, 2],
+      [30, 0, 30, 2], [0, 6, 0, 8], [8, 6, 8, 8], [16, 6, 16, 8], [24, 6, 24, 8], [30, 6, 30, 8], [0, 8, 30, 8], [16, 8, 16, 9]]), "10k", "100meg"),
+  sweep(commonEmitter("ac/13-common-emitter", "Amplifier: gain against frequency", "0 AC 1"), "100m", "1meg"),
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],
     [[0, 2, 0, 0], [0, 0, 12, 0], [6, 0, 6, 2], [12, 0, 12, 2], [0, 6, 0, 8], [0, 8, 12, 8], [6, 6, 6, 8], [6, 8, 6, 9],

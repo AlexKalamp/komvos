@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { type Drawing, type Part, type Point, type Wire, EMPTY, key, normalise, pins } from "../src/circuit/drawing";
 import { addPart, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../src/circuit/edit";
 import { EXAMPLES } from "../src/circuit/examples";
-import { BadFile, fromLink, parseFile, serialise, toLink } from "../src/circuit/file";
+import { BadFile, fromLink, parseFile, serialise, sweepEnds, sweepProblem, toLink } from "../src/circuit/file";
 import { History } from "../src/circuit/history";
 import { findNets, toNetlist } from "../src/circuit/netlist";
 import { joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem } from "../src/circuit/value";
@@ -160,6 +160,11 @@ describe("saving", () => {
     ["a sine on a resistor", change((d) => (d.parts[1][5] = "SIN(0 1 1k)"))],
     ["a bad stop time", change((d) => (d.analysis = ["transient", "-1", "zero"]))],
     ["a netlist hidden in the stop time", change((d) => (d.analysis = ["transient", "1\nR9 0 0 1", "zero"]))],
+    ["a bad frequency", change((d) => (d.analysis = ["ac", "", "zero", "0", "1k"]))],
+    ["a netlist hidden in a frequency", change((d) => (d.analysis = ["ac", "", "zero", "1", "1k\nR9 0 0 1"]))],
+    ["a netlist hidden after an AC amplitude", change((d) => (d.parts[0][5] = "5 AC 1\nR9 0 0 1"))],
+    ["a netlist hidden before an AC amplitude", change((d) => (d.parts[0][5] = "5\nR9 0 0 1 AC 1"))],
+    ["an AC amplitude on a resistor", change((d) => (d.parts[1][5] = "1k AC 1"))],
     ["a bad start", change((d) => (d.analysis = ["transient", "1m", "x"]))],
     ["too many parts", change((d) => (d.parts = Array(1001).fill(d.parts[0])))],
   ])("refuses %s", (_, text) => {
@@ -248,4 +253,31 @@ test("a transistor's readings and state", () => {
   expect(transistorState(read(1e-3, 1e-4), 100)).toBe("saturated (fully on)");
   expect(transistorState(read(1e-12, 1e-12), 100)).toBe("off");
   expect(transistorState(read(-1e-3, 2e-3), 100)).toBe("conducting backwards");
+});
+
+describe("AC", () => {
+  test("a source's amplitude and phase stay through every change", () => {
+    for (const text of ["5 AC 1", "0 AC 1 -30", "SIN(0 1 1k) AC 2", "PULSE(0 5 0 1u 1u 1m 3m) AC 1 90"]) {
+      expect(valueProblem("V", text), text).toBeUndefined();
+      expect(joinSpec("V", splitSpec("V", text)!)).toBe(text);
+    }
+    expect(reshape("V", "5 AC 1 30", "sin")).toBe("SIN(0 5 1k) AC 1 30");
+    expect(reshape("V", "SIN(0 5 1k) AC 1 30", "dc")).toBe("5 AC 1 30");
+    expect(joinSpec("V", { shape: "dc", texts: ["5", "", "30"] })).toBe("5 AC 0 30");
+    expect(valueProblem("V", "5 AC x")).toMatch(/such as/);
+    expect(tidyValue("30°")).toBe("30");
+  });
+  test("old files open, and only a changed sweep makes files longer", () => {
+    const at = (analysis: unknown) => parseFile(JSON.stringify({ ...JSON.parse(serialise(DIVIDER)), analysis })).analysis;
+    expect(at(["transient", "1m", "zero"])).toEqual({ type: "transient", stop: "1m", start: "zero", from: "", to: "" });
+    expect(at(["ac", "", "zero", "10", "1k"])).toEqual({ type: "ac", stop: "", start: "zero", from: "10", to: "1k" });
+    expect(JSON.parse(serialise({ ...DIVIDER, analysis: at(["ac", "", "zero"]) })).analysis).toEqual(["ac", "", "zero"]);
+  });
+  test("either end of a sweep may come first", () => {
+    expect(sweepEnds("1meg", "10")).toEqual([10, 1e6]);
+    expect(sweepEnds("", "")).toEqual([1, 1e6]);
+    expect([sweepProblem("", ""), sweepProblem("1k", "10")]).toEqual([undefined, undefined]);
+    expect(sweepProblem("1k", "1000")).toMatch(/differ/);
+    expect(sweepProblem("-1", "")).toMatch(/greater/);
+  });
 });

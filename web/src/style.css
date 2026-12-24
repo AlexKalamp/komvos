@@ -97,14 +97,20 @@ kbd { font: inherit; color: var(--quiet); }
 
 #centre { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 #stage { flex: 1; }
-#analysis { position: absolute; z-index: 1; left: 0.6rem; top: 0.6rem; display: flex; background: var(--bar); border: 1px solid var(--line); border-radius: 4px; }
-#analysis button[aria-pressed="true"] { background: var(--ink); color: var(--bar); font-weight: 600; }
+#modes { position: absolute; z-index: 1; left: 0.6rem; top: 0.6rem; display: flex; gap: 0.5rem; }
+#analysis { display: flex; }
+#analysis, #show-maths { background: var(--bar); border: 1px solid var(--line); border-radius: 4px; }
+#modes button[aria-pressed="true"] { background: var(--ink); color: var(--bar); font-weight: 600; }
 
-#plot { display: flex; flex-direction: column; flex: 0 0 clamp(15rem, 48%, 32rem); min-height: 0; border-top: 1px solid var(--line); }
+#lower { display: flex; flex: 0 0 clamp(15rem, 48%, 32rem); min-height: 0; border-top: 1px solid var(--line); }
+#lower[hidden] { display: none; }
+#plot { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
 #plot[hidden] { display: none; }
+#plot .controls [hidden] { display: none; }
 #plot .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem; padding: 0.45rem 0.75rem 0; font-size: 0.9rem; }
 #plot .controls label { color: var(--quiet); }
 #plot .controls input { width: 11rem; }
+#plot .controls [data-for="ac"] input { width: 6rem; }
 #plot .controls :is(input, select) { color: var(--ink); padding-block: 0.2rem; }
 #plot .controls button { padding-block: 0.2rem; }
 #stop-note:empty { display: none; }
@@ -122,11 +128,32 @@ kbd { font: inherit; color: var(--quiet); }
 .tick { font-size: 12px; fill: var(--quiet); }
 .tick.title { font-weight: 600; }
 .rule { stroke: var(--line); stroke-width: 1; opacity: 0.6; }
+.rule.minor { opacity: 0.3; }
 .rule.zero { opacity: 1; stroke: var(--quiet); }
 .trace { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .cursor { stroke: var(--ink); stroke-width: 1; }
 .interval { fill: var(--ink); opacity: 0.08; }
 .point { stroke: var(--bar); stroke-width: 2; }
+
+#maths { flex: 1.25 1 0; min-width: 0; padding: 0.55rem 0.9rem; overflow: auto; font-size: 0.9rem; }
+#plot:not([hidden]) + #maths { border-left: 1px solid var(--line); }
+#maths.pending { opacity: 0.45; }
+#maths p { margin: 0 0 0.6rem; max-width: 44rem; }
+#maths h2 { margin-top: 1rem; font-size: 1rem; }
+#maths .scroll { overflow-x: auto; margin-bottom: 0.6rem; }
+#maths table { border-collapse: collapse; }
+#maths :is(th, td) { padding: 0.1rem 0.5rem; text-align: right; white-space: nowrap; font-weight: 400; }
+#maths thead th { color: var(--quiet); border-bottom: 1px solid var(--line); }
+#matrix tr > :first-child { padding-left: 0; text-align: left; }
+#matrix td { padding: 0.1rem 0; }
+#matrix td button { padding: 0.15rem 0.4rem; width: 100%; text-align: right; }
+#matrix td button[aria-pressed="true"] { background: var(--ink); color: var(--bar); }
+#matrix .from-part button { box-shadow: inset 0 0 0 1.5px var(--ink); }
+#matrix :is(.known, tfoot td) { padding-inline: 0.5rem; }
+#matrix .known { border-left: 1px solid var(--line); }
+#matrix tfoot td { white-space: pre; }
+#matrix tfoot :is(th, td) { vertical-align: top; border-top: 1px solid var(--line); padding-block: 0.3rem; font-weight: 600; }
+#rounds td:last-child { color: var(--quiet); text-align: left; }
 
 #panel { padding: 0.9rem; border-left: 1px solid var(--line); overflow: auto; }
 h2 { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 600; }
@@ -149,11 +176,12 @@ footer.bad { font-weight: 500; }
   #tools { display: none; }
   #panel { border-left: 0; border-top: 1px solid var(--line); max-height: 38vh; }
   /* With a plot there is too much for one screen, so the middle scrolls. */
-  main:has(#plot:not([hidden])) { display: block; overflow: auto; }
-  main:has(#plot:not([hidden])) #panel { max-height: none; }
+  main:has(#lower:not([hidden])) { display: block; overflow: auto; }
+  main:has(#lower:not([hidden])) #panel { max-height: none; }
+  #lower:not([hidden]) { display: block; }
   #plot { height: 23rem; }
-  #plot:not([hidden]) { display: flex; }
-  #centre:has(#plot:not([hidden])) #stage { flex: none; height: 17rem; }
+  #plot:not([hidden]) + #maths { border-left: 0; border-top: 1px solid var(--line); }
+  #centre:has(#lower:not([hidden])) #stage { flex: none; height: 17rem; }
   #plot .controls input { width: 9.5rem; }
   header { padding-inline: 0.5rem; }
   header button { padding-inline: 0.5rem; }

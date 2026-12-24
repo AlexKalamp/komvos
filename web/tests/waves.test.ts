@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { indexAt, thin, ticks, toCsv, valueAt } from "../src/waves";
+import { angleTicks, indexAt, logTicks, thin, ticks, toCsv, valueAt } from "../src/waves";
 
 const f = (...v: number[]) => Float64Array.from(v);
 
@@ -33,4 +33,22 @@ test("axis marks are round numbers inside the range", () => {
 test("CSV keeps full precision", () => {
   expect(toCsv({ times: f(0, 0.1), signals: [{ id: "V(n1)", unit: "V", values: f(1 / 3, -2e-20) }] }))
     .toBe("time,V(n1)\n0,0.3333333333333333\n0.1,-2e-20\n");
+});
+
+test("marks for frequencies: decades, then 2 and 5, then round numbers", () => {
+  const hertz = (low: number, high: number, about: number) =>
+    logTicks(Math.log10(low), Math.log10(high), about).labelled.map((p) => +(10 ** p).toPrecision(6));
+  expect(hertz(1, 1e6, 8)).toEqual([1, 10, 100, 1e3, 1e4, 1e5, 1e6]);
+  expect(hertz(1, 1e6, 3)).toEqual([1, 100, 1e4, 1e6]);
+  expect(hertz(10, 1000, 8)).toEqual([10, 20, 50, 100, 200, 500, 1000]);
+  expect(hertz(15715, 16115, 4)).toEqual([15800, 15900, 16000, 16100]);
+  expect(logTicks(0, 0, 4).labelled).toEqual([]);
+  expect(angleTicks(-95, 5, 4)).toEqual([-90, -60, -30, 0]);
+});
+
+test("thinning looks past gaps", () => {
+  const n = 10_000;
+  const t = Float64Array.from({ length: n }, (_, i) => i), v = Float64Array.from({ length: n }, (_, i) => (i % 50 === 0 ? NaN : i % 100));
+  const shown = thin(t, v, 100).map(([, y]) => y).filter((y) => !Number.isNaN(y));
+  expect([Math.min(...shown), Math.max(...shown)]).toEqual([1, 99]);
 });

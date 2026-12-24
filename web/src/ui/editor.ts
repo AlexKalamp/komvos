@@ -89,10 +89,12 @@ export class Editor {
       return this.#applyView();
     }
     const xs = points.map((p) => p[0] * STEP), ys = points.map((p) => p[1] * STEP);
-    const [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const [x1, x2] = [Math.min(...xs), Math.max(...xs)];
+    // Labels stand above the highest part, and a ground sign below the lowest.
+    const [y1, y2] = [Math.min(...ys) - 42, Math.max(...ys) + 26];
     const { width, height } = this.root.getBoundingClientRect();
     // Room for labels at the sides, and for the buttons above and below.
-    const scale = Math.min(1.5, width / (x2 - x1 + 200), Math.max(60, height - 96) / (y2 - y1 + 50));
+    const scale = Math.min(1.5, width / (x2 - x1 + 200), Math.max(60, height - 96) / (y2 - y1));
     this.#view = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, scale: Math.max(0.2, scale) };
     this.#applyView();
   }

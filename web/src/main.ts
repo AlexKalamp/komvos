@@ -5,18 +5,18 @@ import "./style.css";
 import { type Analysis, type Drawing, EMPTY, normalise } from "./circuit/drawing";
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
-import { BadFile, fromLink, parseFile, serialise, stopProblem, toLink } from "./circuit/file";
+import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
 import { History } from "./circuit/history";
 import { findNets, toNetlist } from "./circuit/netlist";
 import { parseValue, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
-import { type DcResult, type Job, isTransient } from "./protocol";
+import { type DcResult, type Job, isAc, isTransient } from "./protocol";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
+import { type Explained, Maths } from "./ui/maths";
 import { Panel, make } from "./ui/panel";
 import { Plot } from "./ui/plot";
-import { Readings, Recording, dcMoment } from "./ui/results";
-import { toCsv } from "./waves";
+import { type Played, Readings, Recording, Sweep, dcMoment } from "./ui/results";
 
 function element<T extends Element>(id: string): T {
   const found = document.getElementById(id);
@@ -35,6 +35,11 @@ const redoButton = element<HTMLButtonElement>("redo");
 const status = element<HTMLElement>("status");
 const scale = element<HTMLElement>("scale");
 const plotArea = element<HTMLElement>("plot");
+const lower = element<HTMLElement>("lower");
+const mathsArea = element<HTMLElement>("maths");
+const mathsButton = element<HTMLButtonElement>("show-maths");
+const fromBox = element<HTMLInputElement>("from");
+const toBox = element<HTMLInputElement>("to");
 const stopBox = element<HTMLInputElement>("stop");
 const stopNote = element<HTMLElement>("stop-note");
 const startBox = element<HTMLSelectElement>("start");
@@ -49,12 +54,20 @@ let selection: Selection;
 /** True after Run: results then follow every edit. */
 let live = false;
 /** The latest answer and the exact job it belongs to. */
-let answer: { key: string } & ({ dc: DcResult } | { recording: Recording } | { problem: string }) | undefined;
+let answer: { key: string } & ({ dc: DcResult } | { played: Recording | Sweep } | { problem: string }) | undefined;
 let solving: string | undefined;
 let slow = false;
 let hint = "";
 
+/** The equations on show, and what they belong to. */
+let explained: { key: string } & ({ about: Explained } | { problem: string }) | undefined;
+let explaining = false;
+/** Made when first needed. Separate, so that looking at the maths never
+ *  interrupts the main run. */
+let explainer: Solver | undefined;
+
 const solver = new Solver();
+const maths = new Maths(mathsArea);
 
 const editor = new Editor(element<SVGSVGElement>("canvas"), () => !small.matches, {
   edit,
@@ -143,8 +156,13 @@ function open(d: Drawing, run: boolean): void {
 // ---- Solving
 
 function jobFor(d: Drawing, netlist: string): Job {
-  const { type, stop, start } = d.analysis;
-  return type === "dc" ? { netlist } : { netlist, transient: { stop: parseValue(stop) ?? 0, steady: start === "steady" } };
+  const { type, stop, start, from, to } = d.analysis;
+  if (type === "dc") return { netlist };
+  if (type === "ac") {
+    const [low, high] = sweepEnds(from, to);
+    return { netlist, ac: { start: low, stop: high } };
+  }
+  return { netlist, transient: { stop: parseValue(stop) ?? 0, steady: start === "steady" } };
 }
 
 function solve(job: Job, key: string): void {
@@ -155,7 +173,9 @@ function solve(job: Job, key: string): void {
     render();
   }, 300);
   solver.solve(job).then(
-    ({ result }) => { answer = isTransient(result) ? { key, recording: new Recording(result) } : { key, dc: result }; },
+    (result) => {
+      answer = isTransient(result) ? { key, played: new Recording(result) } : isAc(result) ? { key, played: new Sweep(result) } : { key, dc: result };
+    },
     (error: unknown) => {
       if (error instanceof Cancelled) live = false;
       else answer = { key, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` };
@@ -168,8 +188,24 @@ function solve(job: Job, key: string): void {
   });
 }
 
+function explain(job: Job, key: string, value: number, at: string): void {
+  explaining = true;
+  explainer ??= new Solver();
+  explainer.explain(job, value).then(
+    (equations) => {
+      explained = equations.status === "failed" ? { key, problem: "There are no equations to show here." }
+        : { key, about: { equations, mode: job.ac ? "ac" : job.transient ? "transient" : "dc", at } };
+    },
+    (error: unknown) => { explained = { key, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` }; },
+  ).finally(() => {
+    explaining = false;
+    render(); // asks again if the cursor moved on meanwhile
+  });
+}
+
 const FRIENDLY: Record<string, string> = {
   "no-ground": "The circuit has no ground. Add one and wire it to the point you want to call 0 V.",
+  "no-ac-source": "No source has an AC amplitude, so there is no signal to follow. Click the source that is the input and give it one, such as 1.",
 };
 
 // ---- Showing
@@ -184,12 +220,14 @@ function render(): void {
 
   // An answer is shown only for the exact circuit it was worked out for.
   const current = live && hasParts && answer?.key === jobKey ? answer : undefined;
-  const recording = current && "recording" in current ? current.recording : undefined;
-  const result = recording?.result ?? (current && "dc" in current ? current.dc : undefined);
+  const played = current && "played" in current ? current.played : undefined;
+  const result = played?.result ?? (current && "dc" in current ? current.dc : undefined);
   const failed = result?.status === "failed" ? result : undefined;
-  showAnalysis(drawing.analysis, failed ? undefined : recording, solving !== undefined && !slow);
-  const moment = !result || failed ? undefined : recording ? recording.at(plot.time) : dcMoment(result as DcResult);
+  showAnalysis(drawing.analysis, failed ? undefined : played, solving !== undefined && !slow);
+  const moment = !result || failed ? undefined : played ? played.at(plot.position) : dcMoment(result as DcResult);
   const readings = moment && new Readings(moment, nets);
+
+  showMaths(job, jobKey, result && !failed ? { played } : undefined, selection && "part" in selection ? selection.part : undefined);
 
   const selectedPart = selection && "part" in selection ? selection.part : undefined;
   const part = drawing.parts.find((p) => p.name === selectedPart);
@@ -204,7 +242,7 @@ function render(): void {
     badNets: new Set(failed?.diagnostics.filter((d) => d.code === "floating-node").flatMap((d) => d.nodes)),
   });
 
-  if (part) panel.showPart(part, readings?.part(part), recording && !failed ? `at ${engineering(plot.time, "s", 4)}` : undefined);
+  if (part) panel.showPart(part, readings?.part(part), played && !failed ? `at ${played.view.describe(plot.position)}` : undefined, drawing.analysis.type === "ac");
   else if (selection && "wires" in selection) panel.showWire();
   else if (editor.tool === "wire")
     panel.showText("New wire", "Click a pin to start and another to finish.", "Click empty grid to add a corner. Esc cancels.");
@@ -227,8 +265,9 @@ function render(): void {
   } else if (result?.status === "warning") {
     status.className = "warn";
     lines.push(`Solved, but take care: ${result.diagnostics.map((d) => d.message).join("; ")}.`);
-  } else if (recording)
-    lines.push(`Solved from 0 to ${engineering(recording.result.stop, "s", 4)} in ${recording.result.times.length - 1} steps. Currents balance at every node.`);
+  } else if (played) lines.push(`${played.summary} Currents balance at every node.` +
+      (played instanceof Sweep && drawing.parts.some((p) => p.kind === "D" || p.kind === "Q")
+        ? " Diodes and transistors count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : ""));
   else if (result) lines.push("Solved. Currents balance at every node.");
   else if (!live) lines.push("Press Run to see voltages and currents.");
   // While a quick solve is under way, leave the last message alone.
@@ -245,30 +284,53 @@ function render(): void {
 }
 
 /** pending: a new answer is due any moment, so keep the old curves, faded. */
-function showAnalysis({ type, stop, start }: Analysis, recording: Recording | undefined, pending: boolean): void {
+function showAnalysis({ type, stop, start, from, to }: Analysis, played: Played | undefined, pending: boolean): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysis]"))
     button.setAttribute("aria-pressed", String(button.dataset.analysis === type));
-  const visible = type === "transient";
-  if (plotArea.hidden === visible) {
-    plotArea.hidden = !visible;
+  const visible = type !== "dc";
+  mathsButton.setAttribute("aria-pressed", String(!mathsArea.hidden));
+  plotArea.hidden = !visible;
+  const needed = visible || !mathsArea.hidden;
+  if (lower.hidden === needed) {
+    lower.hidden = !needed;
     if (history.present.parts.length > 0) editor.fit();
   }
-  if (document.activeElement !== stopBox) {
-    stopBox.value = stop;
-    showStopProblem();
-  }
+  for (const label of plotArea.querySelectorAll<HTMLElement>("[data-for]")) label.hidden = label.dataset.for !== type;
+  if (document.activeElement !== stopBox) stopBox.value = stop;
+  // While one end is being typed the other may still be wrong, so keep both.
+  if (document.activeElement !== fromBox && document.activeElement !== toBox) [fromBox.value, toBox.value] = [from, to];
+  showSettingProblem(type);
   startBox.value = start;
-  csvButton.disabled = !recording;
-  plotArea.classList.toggle("pending", !recording && pending);
-  if (!visible || recording || !pending) plot.show(visible ? recording?.waves : undefined);
-  if (recording) stopBox.placeholder = `${engineering(recording.result.stop, "s", 4)} (chosen for you)`;
+  csvButton.disabled = !played;
+  plotArea.classList.toggle("pending", !played && pending);
+  if (!visible || played || !pending) plot.show(visible ? played?.view : undefined);
+  if (played instanceof Recording) stopBox.placeholder = `${engineering(played.result.stop, "s", 4)} (chosen for you)`;
   else if (!pending) stopBox.placeholder = "chosen for you";
 }
 
-function showStopProblem(): void {
-  const problem = stopProblem(tidyValue(stopBox.value));
+function showSettingProblem(type: Analysis["type"]): void {
+  const problem = type === "ac" ? sweepProblem(tidyValue(fromBox.value), tidyValue(toBox.value)) : stopProblem(tidyValue(stopBox.value));
   stopNote.textContent = problem ?? "";
-  stopBox.setAttribute("aria-invalid", String(problem !== undefined));
+  for (const box of [stopBox, fromBox, toBox]) box.setAttribute("aria-invalid", String(problem !== undefined));
+}
+
+/** solved: there is an answer on show for this job. */
+function showMaths(job: Job, jobKey: string, solved: { played: Played | undefined } | undefined, part: string | undefined): void {
+  if (mathsArea.hidden) return;
+  if (!solved) {
+    // A new answer is due any moment, so keep the old equations, faded.
+    mathsArea.classList.toggle("pending", solving !== undefined);
+    if (solving === undefined) maths.showText("Once the circuit is solved, its equations appear here.");
+    return;
+  }
+  const { played } = solved;
+  const value = played ? played.value(plot.position) : 0;
+  const key = `${value} ${jobKey}`;
+  if (explained?.key !== key && !explaining) explain(job, key, value, played?.view.describe(plot.position) ?? "");
+  mathsArea.classList.toggle("pending", explained?.key !== key && !explained?.key.endsWith(jobKey));
+  if (!explained) maths.showText("Working out the equations.");
+  else if ("problem" in explained) maths.showText(explained.problem);
+  else maths.show(explained.about, part);
 }
 
 function showScale(readings: Readings | undefined): void {
@@ -304,19 +366,31 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysi
     const type = button.dataset.analysis as Analysis["type"];
     if (type !== history.present.analysis.type) setAnalysis({ type });
   });
-stopBox.addEventListener("input", () => {
-  const stop = tidyValue(stopBox.value);
-  showStopProblem();
-  if (!stopProblem(stop)) setAnalysis({ stop }, "stop");
-});
-stopBox.addEventListener("blur", () => {
-  history.endGroup();
+mathsButton.addEventListener("click", () => {
+  mathsArea.hidden = !mathsArea.hidden;
   render();
 });
-stopBox.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === "Escape") && stopBox.blur());
+stopBox.addEventListener("input", () => {
+  const stop = tidyValue(stopBox.value);
+  showSettingProblem("transient");
+  if (!stopProblem(stop)) setAnalysis({ stop }, "stop");
+});
+for (const box of [fromBox, toBox])
+  box.addEventListener("input", () => {
+    const from = tidyValue(fromBox.value), to = tidyValue(toBox.value);
+    showSettingProblem("ac");
+    if (!sweepProblem(from, to)) setAnalysis({ from, to }, "sweep");
+  });
+for (const box of [stopBox, fromBox, toBox]) {
+  box.addEventListener("blur", () => {
+    history.endGroup();
+    render();
+  });
+  box.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === "Escape") && box.blur());
+}
 startBox.addEventListener("change", () => setAnalysis({ start: startBox.value as Analysis["start"] }));
 csvButton.addEventListener("click", () => {
-  if (answer && "recording" in answer) download(toCsv(answer.recording.waves), "csv", "text/csv");
+  if (answer && "played" in answer) download(answer.played.csv(), "csv", "text/csv");
 });
 titleBox.addEventListener("input", () => edit({ ...history.present, title: titleBox.value }, "title"));
 titleBox.addEventListener("blur", () => history.endGroup());
@@ -399,9 +473,9 @@ element("download").addEventListener("click", () => download(serialise(history.p
 element("download-netlist").addEventListener("click", () => {
   const title = history.present.title.replace(/[^\p{L}\p{N} .,()-]/gu, "");
   // With a time chosen by the solver, only the solver knows it.
-  const { type, stop, start } = history.present.analysis;
-  const seconds = parseValue(stop) ?? (answer && "recording" in answer ? answer.recording.result.stop : 0);
-  const extra = type === "transient" && seconds > 0
+  const { type, stop, start, from, to } = history.present.analysis;
+  const seconds = parseValue(stop) ?? (answer && "played" in answer && answer.played instanceof Recording ? answer.played.result.stop : 0);
+  const extra = type === "ac" ? [`.ac dec 20 ${sweepEnds(from, to).join(" ")}`] : type === "transient" && seconds > 0
     ? [`.tran ${Number((seconds / 100).toPrecision(12))} ${seconds}${start === "zero" ? " uic" : ""}`] : [];
   download(`* ${title}\n${toNetlist(history.present, undefined, extra)}`, "cir", "text/plain");
 });
@@ -416,11 +490,11 @@ filePicker.addEventListener("change", async () => {
     open(parseFile(await file.text()), true);
     save();
   } catch (error) {
-    explain(error);
+    refuse(error);
   }
 });
 
-function explain(error: unknown): void {
+function refuse(error: unknown): void {
   hint = error instanceof BadFile ? error.message : "This circuit could not be opened.";
   render();
 }
@@ -433,7 +507,7 @@ async function openLink(): Promise<void> {
     // own circuit. Undo goes back to that one.
     open(await fromLink(code), true);
   } catch (error) {
-    explain(error);
+    refuse(error);
   }
 }
 window.addEventListener("hashchange", () => void openLink());

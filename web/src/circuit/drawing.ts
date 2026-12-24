@@ -20,19 +20,22 @@ export interface Part {
   readonly y: number;
   /** Quarter turns clockwise. */
   readonly rot: number;
-  /** As in the netlist: "4.7k", "1u IC=2" or "SIN(0 1 1k)", or the
+  /** As in the netlist: "4.7k", "1u IC=2", "5 AC 1" or "SIN(0 1 1k)", or the
    *  model of a diode or transistor: "IS=10f N=1". Empty for ground. */
   readonly value: string;
 }
 
 /** What Run works out. */
 export interface Analysis {
-  readonly type: "dc" | "transient";
+  readonly type: "dc" | "transient" | "ac";
   /** Length of a transient in seconds, as typed. Empty lets the solver choose. */
   readonly stop: string;
   /** "zero" starts each capacitor and inductor at its starting value, which is
    *  zero unless given. "steady" starts from the DC answer. */
   readonly start: "zero" | "steady";
+  /** Ends of an AC sweep in hertz, as typed. Empty means 1 Hz and 1 MHz. */
+  readonly from: string;
+  readonly to: string;
 }
 
 export interface Drawing {
@@ -42,7 +45,7 @@ export interface Drawing {
   readonly analysis: Analysis;
 }
 
-export const DC: Analysis = { type: "dc", stop: "", start: "zero" };
+export const DC: Analysis = { type: "dc", stop: "", start: "zero", from: "", to: "" };
 export const EMPTY: Drawing = { title: "Untitled circuit", parts: [], wires: [], analysis: DC };
 
 /** Distance from a part's centre to each pin. */

@@ -5,8 +5,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
 import { normalise } from "../src/circuit/drawing";
 import { EXAMPLES } from "../src/circuit/examples";
+import { sweepEnds } from "../src/circuit/file";
 import { toNetlist } from "../src/circuit/netlist";
 import { parseValue } from "../src/circuit/value";
+import { makeRounds, makeTable } from "../src/equations";
+import { Sweep } from "../src/ui/results";
 import createKomvos, { type MainModule } from "../src/wasm/komvos.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -121,6 +124,120 @@ describe("validation/transient", () => {
   });
 });
 
+describe("validation/ac", () => {
+  const url = new URL("validation/ac/", root);
+  test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
+    const netlist = readFileSync(new URL(name, url), "utf8");
+    const expected = runNative(netlist) as unknown as { status: string; frequencies: number[]; voltages: Record<string, [number, number][]>; currents: Record<string, [number, number][]> };
+    const actual = komvos.solveAc(netlist, 0, 0);
+    expect([actual.status, expected.status]).toEqual(["solved", "solved"]);
+    const n = 2 * expected.frequencies.length;
+    expect(farthest(actual.frequencies, expected.frequencies)).toBeLessThanOrEqual(1e-12 * peak(expected.frequencies));
+    for (const [names, values, reference] of [[actual.nodes, actual.voltages, expected.voltages], [actual.parts, actual.currents, expected.currents]] as const) {
+      expect([...names].sort()).toEqual(Object.keys(reference).sort());
+      // Signals that cancel exactly, such as I(V1) in 15, leave only rounding.
+      const rounding = 1e-12 * peak(Object.values(reference).flat(2));
+      names.forEach((name, i) => {
+        const want = reference[name]!.flat();
+        expect(farthest(values.subarray(i * n, (i + 1) * n), want), name).toBeLessThanOrEqual(Math.max(1e-9 * peak(want), rounding));
+      });
+    }
+  });
+});
+
+const LOW_PASS = "V1 in 0 AC 1\nR1 in out 1k\nC1 out 0 100n\n";
+
+test("a sweep read at the corner of a filter, between solved frequencies", () => {
+  const sweep = new Sweep(komvos.solveAc(LOW_PASS, 1, 1e6));
+  const corner = Math.log10(1 / (2 * Math.PI * 1e3 * 100e-9));
+  const { ac } = sweep.at(corner);
+  const out = ac!.across("out", "0"), drop = ac!.across("in", "out");
+  // Straight lines on the logarithmic axis are allowed to miss by 0.2%.
+  expect(Math.abs(out.size / Math.SQRT1_2 - 1)).toBeLessThan(2e-3);
+  expect(Math.abs(out.degrees + 45)).toBeLessThan(0.2);
+  expect(Math.abs(drop.size / Math.SQRT1_2 - 1)).toBeLessThan(2e-3);
+  expect(Math.abs(drop.degrees - 45)).toBeLessThan(0.2);
+  expect(sweep.view.reading("V(in)", corner)).toBe("1 V, 0 dB, 0°");
+  // Far below the corner the resistor's small voltage is still right: it is the
+  // difference of two nearly equal voltages.
+  const low = sweep.at(Math.log10(1.5)).ac!.across("in", "out");
+  expect(Math.abs(low.size / (2 * Math.PI * 1.5 * 1e3 * 100e-9) - 1)).toBeLessThan(2e-3);
+  expect(sweep.csv().split("\n")[0]).toBe("frequency,V(in),V(in) degrees,V(out),V(out) degrees,I(V1),I(V1) degrees,I(R1),I(R1) degrees,I(C1),I(C1) degrees");
+});
+
+test("a phase that passes 180 degrees does not jump, and silence is a gap", () => {
+  const netlist = readFileSync(new URL("validation/ac/08-butterworth-ladder.cir", root), "utf8");
+  const { charts } = new Sweep(komvos.solveAc(netlist, 0, 0)).view;
+  const phase = charts[2]!.curves.get("V(out)")!;
+  for (let i = 1; i < phase.length; ++i) expect(Math.abs(phase[i]! - phase[i - 1]!)).toBeLessThan(90);
+  expect(phase.at(-1)).toBeLessThan(-400);
+  const silent = new Sweep(komvos.solveAc("V1 a 0 AC 1\nR1 a 0 1\nV2 b 0 5\nR2 b 0 1\n", 1, 10)).view;
+  expect(silent.charts[0]!.curves.get("V(b)")!.every(Number.isNaN)).toBe(true);
+  expect(silent.reading("V(b)", 0.5)).toBe("0 V");
+  expect(silent.chosen).toEqual(["V(a)"]);
+});
+
+describe("the equations", () => {
+  const texts = (table: ReturnType<typeof makeTable>) => table.rows.map((r) => [r.label, ...r.cells.map((c) => c?.text ?? "")]);
+  test("of a DC circuit", () => {
+    const table = makeTable(komvos.explainDc("V1 a 0 10\nR1 a b 1k\nR2 b 0 3k\n"), "dc");
+    expect(table.unknowns).toEqual(["V(a)", "V(b)", "I(V1)"]);
+    expect(texts(table)).toEqual([
+      ["Current balance at a", "1 mS", "-1 mS", "1", ""],
+      ["Current balance at b", "-1 mS", "1.333 mS", "", ""],
+      ["Voltage across V1", "1", "", "", "10 V"],
+    ]);
+    expect(table.answers).toEqual(["10 V", "7.5 V", "-2.5 mA"]);
+    expect(table.rows[1]!.cells[1]!.shares).toEqual([{ part: "R1", text: "1 mS", why: "1/R" }, { part: "R2", text: "333.3 µS", why: "1/R" }]);
+  });
+  test("of an AC circuit", () => {
+    const table = makeTable(komvos.explainAc(LOW_PASS, 1591.549430919), "ac");
+    expect(texts(table)[1]).toEqual(["Current balance at out", "-1 mS", "(1 + j1) mS", "", ""]);
+    expect(table.rows[1]!.cells[1]!.shares[1]).toEqual({ part: "C1", text: "j1 mS", why: "jωC" });
+    expect(table.answers[1]).toBe("707.1 mV\nat -45°");
+  });
+  test("of one step of a transient", () => {
+    const e = komvos.explainTransient("V1 a 0 5\nR1 a b 1k\nC1 b 0 1u\n", 5e-3, false, 1e-3);
+    expect(e.time).toBeGreaterThanOrEqual(1e-3);
+    expect(e.time - e.step).toBeLessThan(1e-3);
+    const share = makeTable(e, "transient").rows[1]!.cells[1]!.shares[1]!;
+    expect(share.why).toBe("2C/h");
+    expect(Math.abs(e.solution[2]! - 5 * (1 - Math.exp(-e.time / 1e-3)))).toBeLessThan(5e-3);
+  });
+  // Every table must be true: the numbers shown, times the answers, give the known side.
+  test.each(EXAMPLES.filter((e) => !e.source.startsWith("errors/")))("of $source add up", ({ drawing }) => {
+    const { type, stop, from, to } = drawing.analysis;
+    const netlist = toNetlist(normalise(drawing));
+    const e = type === "dc" ? komvos.explainDc(netlist) : type === "ac" ? komvos.explainAc(netlist, Math.sqrt(sweepEnds(from, to).reduce((a, b) => a * b)))
+      : komvos.explainTransient(netlist, parseValue(stop)!, drawing.analysis.start === "steady", parseValue(stop)! / 3);
+    expect(e.status).toBe("solved");
+    const n = e.names.length;
+    if (!e.readable) return void expect(n).toBeGreaterThan(12);
+    const left = new Float64Array(2 * n), size = new Float64Array(n);
+    e.entryParts.forEach((_, k) => {
+      const row = e.entryRows[k]!, column = e.entryColumns[k]!, a = e.entryValues[2 * k]!, b = e.entryValues[2 * k + 1]!;
+      const [x, y] = column === n ? [-1, 0] : [e.solution[2 * column]!, e.solution[2 * column + 1]!];
+      left[2 * row]! += a * x - b * y;
+      left[2 * row + 1]! += a * y + b * x;
+      size[row] = Math.max(size[row]!, Math.hypot(a, b) * Math.hypot(x, y));
+    });
+    for (let row = 0; row < n; ++row) expect(Math.hypot(left[2 * row]!, left[2 * row + 1]!), e.names[row]).toBeLessThanOrEqual(1e-9 * size[row]!);
+  });
+  test("and Newton's rounds", () => {
+    const e = komvos.explainDc("V1 a 0 5\nR1 a b 1k\nD1 b 0 DX\n.model DX D(IS=10f N=1)\n");
+    const { helped, rounds } = makeRounds(e);
+    expect(helped).toEqual([]);
+    expect(rounds.length).toBeGreaterThan(2);
+    expect(rounds[0]!.change).toBe("");
+    expect(rounds.at(-1)!.volts).toEqual(["5 V", "692.89 mV"]);
+    expect(e.changes.at(-1)).toBeLessThan(1e-6);
+  });
+  test("of a circuit too large to list", () => {
+    const e = komvos.explainDc("V1 n0 0 1\n" + Array.from({ length: 20 }, (_, i) => `R${i} n${i} n${i + 1} 1k`).join("\n") + "\nRL n20 0 1k\n");
+    expect([e.status, e.readable, e.names.length, e.entryParts.length]).toEqual(["solved", false, 22, 0]);
+  });
+});
+
 test("a transient that cannot run says why", () => {
   const r = komvos.solveTransient("V1 a 0 SIN(0 1 1g)\nR1 a 0 1k\n", 1, false);
   expect([r.status, r.diagnostics[0]!.code, r.times.length, r.voltages.length]).toEqual(["failed", "too-many-steps", 0, 0]);
@@ -157,7 +274,21 @@ test("text that is not a netlist", () => {
 test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
   const netlist = toNetlist(normalise(drawing));
   const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8");
-  const { type, stop } = drawing.analysis;
+  const { type, stop, from, to } = drawing.analysis;
+  if (type === "ac") {
+    const ac = /^\.ac .+$/m.exec(reference)![0];
+    expect(sweepEnds(from, to)).toEqual(ac.split(" ").slice(3).map(parseValue));
+    const mine = komvos.solveAc(netlist.replace(".end", ac), 0, 0), theirs = komvos.solveAc(reference, 0, 0);
+    expect(mine.status).toBe("solved");
+    expect(mine.frequencies).toEqual(theirs.frequencies);
+    expect([...mine.parts].sort()).toEqual([...theirs.parts].sort());
+    const n = 2 * mine.frequencies.length;
+    mine.parts.forEach((name, i) => {
+      const j = theirs.parts.indexOf(name), want = theirs.currents.subarray(j * n, (j + 1) * n);
+      expect(farthest(mine.currents.subarray(i * n, (i + 1) * n), want), name).toBeLessThanOrEqual(1e-9 * peak(want));
+    });
+    return;
+  }
   if (type === "transient") {
     const tran = `.tran ${/^\.tran (.+)$/m.exec(reference)![1]}`;
     expect(parseValue(stop)).toBe(parseValue(tran.split(" ")[2]!));

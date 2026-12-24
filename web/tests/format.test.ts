@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { engineering } from "../src/format";
+import { complex, engineering, plain } from "../src/format";
 
 test.each([
   [7.5, "V", "7.5 V"],
@@ -21,4 +21,15 @@ test.each([
 test("fewer digits on the drawing", () => {
   expect(engineering(6.580645161, "V", 3)).toBe("6.58 V");
   expect(engineering(-4.77419e-3, "A", 3)).toBe("-4.77 mA");
+});
+
+test("angles, decibels and complex numbers", () => {
+  expect([plain(-3.0103, "dB"), plain(-45, "°"), plain(-1e-300, "°")]).toEqual(["-3.01 dB", "-45°", "0°"]);
+  expect(complex(1e-3, 0, "S")).toBe("1 mS");
+  expect(complex(0, 6.2832e-4, "S")).toBe("j628.3 µS");
+  expect(complex(0, -628.32, "Ω")).toBe("-j628.3 Ω");
+  expect(complex(1e-3, 6.2832e-4, "S")).toBe("(1 + j0.6283) mS");
+  expect(complex(-0.02, -5, "S")).toBe("(-0.02 - j5) S");
+  expect(complex(1, 0, "")).toBe("1");
+  expect(complex(2, 1, "")).toBe("(2 + j1)");
 });

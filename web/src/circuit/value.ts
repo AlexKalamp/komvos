@@ -18,7 +18,7 @@ export function parseValue(text: string): number | undefined {
 
 /** Accepts what people paste, such as "4.7 kΩ" or "10 µA", in netlist form. */
 export function tidyValue(text: string): string {
-  return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "ohm");
+  return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "ohm").replace(/°$/, "");
 }
 
 export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Q: "A", G: "" };
@@ -29,8 +29,10 @@ export type Shape = "dc" | "sin" | "pulse";
 export interface Field {
   readonly label: string;
   readonly unit: string;
-  /** May be left empty. */
-  readonly optional?: boolean;
+  /** Set if it may be left empty: what it is for. */
+  readonly optional?: string;
+  /** Matters only in an AC sweep. */
+  readonly ac?: boolean;
   /** Smallest value allowed, if there is a limit. */
   readonly above?: "zero" | "or-zero";
 }
@@ -47,31 +49,38 @@ const MODELS: Partial<Record<Kind, readonly string[]>> = { D: ["IS", "N"], Q: ["
 
 export const isSource = (kind: Kind): boolean => kind === "V" || kind === "I";
 
+const START = "Used when a transient starts from zero.";
+
 export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
   const unit = UNITS[kind];
   switch (kind) {
     case "G": return [];
     case "R": return [{ label: "Resistance", unit, above: "zero" }];
-    case "C": return [{ label: "Capacitance", unit, above: "zero" }, { label: "Starting voltage", unit: "V", optional: true }];
-    case "L": return [{ label: "Inductance", unit, above: "zero" }, { label: "Starting current", unit: "A", optional: true }];
+    case "C": return [{ label: "Capacitance", unit, above: "zero" }, { label: "Starting voltage", unit: "V", optional: START }];
+    case "L": return [{ label: "Inductance", unit, above: "zero" }, { label: "Starting current", unit: "A", optional: START }];
     case "D": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Emission coefficient", unit: "", above: "zero" }];
     case "Q": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Forward gain", unit: "", above: "zero" },
       { label: "Reverse gain", unit: "", above: "zero" }];
   }
+  const ac: Field[] = [
+    { label: "AC amplitude", unit, ac: true, optional: "Size of the signal in an AC sweep. With 1 on the input, every result is a gain." },
+    { label: "AC phase", unit: "°", ac: true, optional: "In degrees. Matters when sources differ." }];
   if (shape === "sin")
-    return [{ label: "Middle", unit }, { label: "Amplitude", unit }, { label: "Frequency", unit: "Hz", above: "zero" }];
+    return [{ label: "Middle", unit }, { label: "Amplitude", unit }, { label: "Frequency", unit: "Hz", above: "zero" }, ...ac];
   if (shape === "pulse")
     return [{ label: "Low", unit }, { label: "High", unit }, { label: "Delay", unit: "s", above: "or-zero" },
       { label: "Rise time", unit: "s", above: "zero" }, { label: "Fall time", unit: "s", above: "zero" },
-      { label: "Time at high", unit: "s", above: "or-zero" }, { label: "Repeats every", unit: "s", above: "zero" }];
-  return [{ label: kind === "V" ? "Voltage" : "Current", unit }];
+      { label: "Time at high", unit: "s", above: "or-zero" }, { label: "Repeats every", unit: "s", above: "zero" }, ...ac];
+  return [{ label: kind === "V" ? "Voltage" : "Current", unit }, ...ac];
 }
 
 /** Takes a value text apart. Undefined if it is not in the form joinSpec writes. */
 export function splitSpec(kind: Kind, text: string): Spec | undefined {
   if (isSource(kind)) {
-    const wave = /^(SIN|PULSE)\(([^()]*)\)$/.exec(text);
-    if (wave) return { shape: wave[1] === "SIN" ? "sin" : "pulse", texts: wave[2]!.split(" ") };
+    const [, main = text, amplitude = "", phase = ""] = /^(.+?)(?: AC (\S+)(?: (\S+))?)?$/.exec(text) ?? [];
+    const wave = /^(SIN|PULSE)\(([^()]*)\)$/.exec(main);
+    if (wave) return { shape: wave[1] === "SIN" ? "sin" : "pulse", texts: [...wave[2]!.split(" "), amplitude, phase] };
+    return { shape: "dc", texts: [main, amplitude, phase] };
   } else if (kind === "C" || kind === "L") {
     const [value = "", initial, ...rest] = text.split(" ");
     if (rest.length > 0 || (initial !== undefined && !/^IC=./.test(initial))) return undefined;
@@ -87,8 +96,11 @@ export function splitSpec(kind: Kind, text: string): Spec | undefined {
 }
 
 export function joinSpec(kind: Kind, { shape, texts }: Spec): string {
-  if (shape === "sin") return `SIN(${texts.join(" ")})`;
-  if (shape === "pulse") return `PULSE(${texts.join(" ")})`;
+  if (isSource(kind)) {
+    const main = texts.slice(0, -2).join(" "), [amplitude, phase] = texts.slice(-2);
+    const ac = amplitude || phase ? ` AC ${amplitude || "0"}${phase ? ` ${phase}` : ""}` : "";
+    return (shape === "sin" ? `SIN(${main})` : shape === "pulse" ? `PULSE(${main})` : main) + ac;
+  }
   const names = MODELS[kind];
   if (names) return names.map((name, i) => `${name}=${texts[i]}`).join(" ");
   if (kind === "C" || kind === "L") return texts[1] ? `${texts[0]} IC=${texts[1]}` : texts[0]!;
@@ -125,7 +137,6 @@ export function reshape(kind: Kind, text: string, shape: Shape): string {
   const spec = splitSpec(kind, text);
   if (!spec || spec.shape === shape) return text;
   const size = spec.shape === "dc" ? spec.texts[0]! : spec.texts[1]!;
-  if (shape === "sin") return `SIN(0 ${size} 1k)`;
-  if (shape === "pulse") return `PULSE(0 ${size} 0 1u 1u 500u 1m)`;
-  return size;
+  const main = shape === "sin" ? ["0", size, "1k"] : shape === "pulse" ? ["0", size, "0", "1u", "1u", "500u", "1m"] : [size];
+  return joinSpec(kind, { shape, texts: [...main, ...spec.texts.slice(-2)] });
 }

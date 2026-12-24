@@ -1,6 +1,4 @@
-import type { Job, Request, Response, Result } from "./protocol";
-
-export type Run = { result: Result; milliseconds: number };
+import type { Equations, Job, Request, Response, Result } from "./protocol";
 
 export class Cancelled extends Error {}
 
@@ -8,15 +6,24 @@ export class Cancelled extends Error {}
 export class Solver {
   #worker = this.#start();
   #nextId = 0;
-  #pending: { id: number; resolve: (r: Run) => void; reject: (e: Error) => void } | undefined;
+  #pending: { id: number; resolve: (r: Result | Equations) => void; reject: (e: Error) => void } | undefined;
 
   /** Starting a new run cancels the one in progress. */
-  solve(job: Job): Promise<Run> {
+  solve(job: Job): Promise<Result> {
+    return this.#run({ job }) as Promise<Result>;
+  }
+
+  /** The equations behind the answer, at a time or frequency. */
+  explain(job: Job, at: number): Promise<Equations> {
+    return this.#run({ job, explain: at }) as Promise<Equations>;
+  }
+
+  #run(request: Omit<Request, "id">): Promise<Result | Equations> {
     this.cancel();
     return new Promise((resolve, reject) => {
       const id = this.#nextId++;
       this.#pending = { id, resolve, reject };
-      this.#worker.postMessage({ id, job } satisfies Request);
+      this.#worker.postMessage({ id, ...request } satisfies Request);
     });
   }
 
@@ -31,7 +38,7 @@ export class Solver {
       if (data.id !== this.#pending?.id) return;
       // After a crash the WebAssembly module cannot be used again.
       if ("error" in data) return this.#restart(new Error(data.error));
-      this.#pending.resolve(data);
+      this.#pending.resolve(data.result);
       this.#pending = undefined;
     };
     worker.onerror = (event) => {

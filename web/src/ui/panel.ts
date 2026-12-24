@@ -3,7 +3,7 @@ import type { Part } from "../circuit/drawing";
 import {
   type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem,
 } from "../circuit/value";
-import { engineering } from "../format";
+import { engineering, plain } from "../format";
 import { type PartReading, flowWords, powerWords, transistorState } from "./results";
 
 export function make<K extends keyof HTMLElementTagNameMap>(
@@ -50,14 +50,14 @@ export class Panel {
     if (!this.root.querySelector("button")) this.root.append(this.#button("Delete", () => this.events.remove()));
   }
 
-  /** when: the moment of the readings, for a transient. */
-  showPart(part: Part, reading: PartReading | undefined, when?: string): void {
+  /** when: the time or frequency of the readings. ac: an AC sweep is chosen. */
+  showPart(part: Part, reading: PartReading | undefined, when?: string, ac = false): void {
     const spec = splitSpec(part.kind, part.value);
     // Rebuild only for a different part or form, so typing is not interrupted.
-    const shown = `part:${part.name}:${spec?.shape}`;
+    const shown = `part:${part.name}:${spec?.shape}:${ac}`;
     if (this.#shown !== shown) {
       this.#shown = shown;
-      this.#build(part, spec?.shape ?? "dc");
+      this.#build(part, spec?.shape ?? "dc", ac);
     }
     if (!this.#inputs.some(({ input }) => input === document.activeElement)) {
       this.#inputs.forEach(({ input }, i) => { input.value = spec?.texts[i] ?? ""; });
@@ -65,24 +65,26 @@ export class Panel {
     }
     const rows: [string, string][] = [];
     if (reading) {
-      const words = flowWords(part, reading);
+      const words = flowWords(part, reading), { phase } = reading;
+      const at = (degrees: number | undefined, size: number) => (degrees === undefined || size === 0 ? "" : ` at ${plain(degrees, "°")}`);
       if (when) rows.push(["Readings", when]);
       if (reading.base) {
         const { volts, amperes } = reading.base;
-        rows.push(["State", transistorState(reading, parseValue(spec?.texts[1] ?? "") ?? 0)]);
+        if (!phase) rows.push(["State", transistorState(reading, parseValue(spec?.texts[1] ?? "") ?? 0)]);
         rows.push(["Collector current", engineering(reading.amperes, "A")], ["Base current", engineering(amperes, "A")]);
         rows.push(["Base to emitter", engineering(volts, "V")], ["Collector to emitter", engineering(reading.volts, "V")]);
       } else {
-      rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V")]);
-      rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A")]);
+        rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V") + at(phase?.volts, reading.volts)]);
+        rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
       }
-      rows.push(["Power", powerWords(part, reading)]);
+      // A small signal's power says little about a part, so leave it out.
+      if (!phase) rows.push(["Power", powerWords(part, reading)]);
     }
     this.#readings.replaceChildren(...rows.flatMap(([term, value]) =>
       [make("dt", { textContent: term }), make("dd", { textContent: value })]));
   }
 
-  #build(part: Part, shape: Shape): void {
+  #build(part: Part, shape: Shape, ac: boolean): void {
     this.#inputs = [];
     this.root.replaceChildren(make("h2", { textContent: part.kind === "G" ? "Ground" : part.name }));
     const buttons = make("p", { className: "actions" });
@@ -103,6 +105,9 @@ export class Panel {
       fieldsOf(part.kind, shape).forEach((field, i) => {
         const id = i === 0 ? "value" : `value-${i}`;
         const input = make("input", { id, type: "text", autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: field.optional ? "0" : "" });
+        const label = make("label", { htmlFor: id, textContent: field.label });
+        // Kept in the form even when hidden, so that other edits do not lose it.
+        input.hidden = label.hidden = field.ac === true && !ac;
         input.setAttribute("aria-describedby", "value-note");
         input.addEventListener("focus", () => this.#explain(part.kind, i));
         input.addEventListener("input", () => {
@@ -115,7 +120,7 @@ export class Panel {
           if (e.key === "Enter" || e.key === "Escape") input.blur();
         });
         this.#inputs.push({ field, input });
-        this.root.append(make("label", { htmlFor: id, textContent: field.label }), input);
+        this.root.append(label, input);
       });
       this.root.append(this.#note, this.#readings);
       if (part.kind === "D" || part.kind === "Q")
@@ -147,7 +152,7 @@ export class Panel {
     const problem = problems[edited] ?? problems.find((p) => p) ?? valueProblem(kind, this.#text(kind, shape));
     const value = parseValue(text);
     this.#note.className = problem ? "bad" : "quiet";
-    this.#note.textContent = problem ?? (value === undefined ? "Used when a transient starts from zero."
+    this.#note.textContent = problem ?? (value === undefined || field.unit === "°" ? field.optional ?? ""
       : `Read as ${engineering(value, field.unit).trim()}.` +
         // As in SPICE, M is milli. Say so to anyone who meant mega.
         (/\dM(?!eg)/.test(text) ? " For mega, type meg." : ""));

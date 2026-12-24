@@ -81,9 +81,13 @@
 
       <div id="centre">
       <div id="stage">
+        <div id="modes">
         <div id="analysis" role="group" aria-label="Analysis">
           <button type="button" data-analysis="dc" title="Steady voltages and currents">DC</button>
           <button type="button" data-analysis="transient" title="Voltages and currents over time">Transient</button>
+          <button type="button" data-analysis="ac" title="Response to small sines of every frequency">AC</button>
+        </div>
+        <button type="button" id="show-maths" aria-pressed="false" title="The equations behind the answer">Show the maths</button>
         </div>
         <svg id="canvas" tabindex="0" role="application" aria-label="Circuit drawing" data-tool="select"></svg>
         <div id="scale" hidden><span></span><i></i><span></span></div>
@@ -94,10 +98,13 @@
         </div>
       </div>
 
-      <section id="plot" aria-label="Waveforms" hidden>
+      <div id="lower" hidden>
+      <section id="plot" aria-label="Curves" hidden>
         <div class="controls">
-          <label>Run for <input id="stop" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="stop-note" /></label>
-          <label>Start from
+          <label data-for="ac">From <input id="from" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="1 Hz" aria-describedby="stop-note" /></label>
+          <label data-for="ac">to <input id="to" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="1 MHz" aria-describedby="stop-note" /></label>
+          <label data-for="transient">Run for <input id="stop" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="stop-note" /></label>
+          <label data-for="transient">Start from
             <select id="start">
               <option value="zero">zero or starting values</option>
               <option value="steady">the DC answer</option>
@@ -110,6 +117,8 @@
         <div id="legend" role="group" aria-label="Curves"></div>
         <svg id="waves" tabindex="0" role="slider" aria-label="Time cursor"></svg>
       </section>
+      <section id="maths" aria-label="The maths" tabindex="0" hidden></section>
+      </div>
       </div>
 
       <aside id="panel" aria-label="Selection"></aside>
