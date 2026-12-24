@@ -1,0 +1,6 @@
+* RL current rise: time constant 0.1 ms
+V1 in 0 10
+R1 in out 100
+L1 out 0 10m
+.tran 10u 500u uic
+.end

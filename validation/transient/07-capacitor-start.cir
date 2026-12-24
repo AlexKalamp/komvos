@@ -1,0 +1,5 @@
+* A capacitor charged to 5 V discharges
+C1 out 0 1u IC=5
+R1 out 0 1k
+.tran 100u 5m uic
+.end

@@ -1,0 +1,5 @@
+* An inductor carrying 20 mA dies away through a resistor
+L1 out 0 10m IC=20m
+R1 out 0 50
+.tran 20u 1m uic
+.end

@@ -1,0 +1,7 @@
+* Series RLC step, underdamped: it rings
+V1 in 0 5
+R1 in a 10
+L1 a out 1m
+C1 out 0 1u
+.tran 20u 1m uic
+.end

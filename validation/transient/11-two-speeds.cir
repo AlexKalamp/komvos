@@ -1,0 +1,8 @@
+* Two RC stages, 10000 times apart in speed
+V1 in 0 5
+R1 in a 1k
+C1 a 0 1n
+R2 a b 10k
+C2 b 0 1u
+.tran 1m 50m uic
+.end

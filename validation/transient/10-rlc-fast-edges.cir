@@ -1,0 +1,7 @@
+* RLC driven by a pulse with 1 ns edges
+V1 in 0 PULSE(0 1 1u 1n 1n 5u 20u)
+R1 in a 50
+L1 a out 10u
+C1 out 0 1n
+.tran 800n 40u uic
+.end

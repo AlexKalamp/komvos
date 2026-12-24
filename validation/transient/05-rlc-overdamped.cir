@@ -1,0 +1,7 @@
+* Series RLC step, overdamped
+V1 in 0 5
+R1 in a 1k
+L1 a out 10m
+C1 out 0 1u
+.tran 100u 5m uic
+.end

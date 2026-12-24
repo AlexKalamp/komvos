@@ -1,0 +1,6 @@
+* RC driven by a pulse train
+V1 in 0 PULSE(0 5 100u 10u 10u 400u 1m)
+R1 in out 1k
+C1 out 0 100n
+.tran 100u 5m uic
+.end
