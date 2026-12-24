@@ -2,6 +2,7 @@
 // The circuit equations, shared by every analysis. Private to the solver.
 
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include "komvos/dc.hpp"
@@ -12,21 +13,36 @@ namespace komvos {
 
 // What each part does during one solution, as a straight line. Entries are in
 // netlist order. With v = V(a) - V(b) and i flowing from a to b:
-//   resistor, capacitor, current source:  i = slope * (v - start) + offset
-//   inductor, voltage source:             v = slope * (i - start) + offset
+//   resistor, capacitor, current source, diode:  i = slope * (v - start) + offset
+//   inductor, voltage source:                    v = slope * (i - start) + offset
 // start is where a capacitor or inductor was at the previous time. It is kept
 // apart from offset because a short time step makes slope huge: v and start are
 // then almost equal, and slope * v - slope * start would lose every digit.
+// For a diode it is the voltage at which the tangent touches the curve.
+//
+// The two tangents of a transistor: currents into the collector and base near
+// one pair of junction voltages. Slopes are in siemens.
+struct TransistorLine {
+    double vbe, vbc;         // where the tangent touches
+    double collector, base;  // currents there
+    double collector_vbe, collector_vbc, base_vbe, base_vbc;  // slopes
+};
+
 struct Terms {
     std::vector<double> slope;
     std::vector<double> start;
     std::vector<double> offset;
+    std::vector<TransistorLine> transistors;  // one per transistor, in netlist order
+    // Only used on the way to a solution: a conductance from every node, in
+    // siemens, to ground or to a fixed voltage per unknown node.
+    double shunt = 0.0;
+    std::vector<double> shunt_to;  // volts; empty means ground
 };
 
 struct Solution {
     std::vector<double> volts;    // by node, with ground first
-    std::vector<double> amperes;  // by part
-    // Largest rounding in a resistor or capacitor current from evaluating the
+    std::vector<double> amperes;  // see Mna::first_current
+    // Largest rounding in a resistor, capacitor or junction current from evaluating the
     // line above, in amperes.
     double line_rounding = 0.0;
 };
@@ -50,7 +66,11 @@ public:
     // inductors drop no voltage.
     Terms dc_terms() const;
 
-    Matrix matrix(const std::vector<double>& slope) const;
+    // Where the current of part k is in Solution::amperes. A transistor has
+    // three entries: collector, base, emitter.
+    std::size_t first_current(std::size_t k) const { return first_current_[k]; }
+
+    Matrix matrix(const Terms& terms) const;
 
     struct RightSide {
         std::vector<double> values;  // b - A * guess
@@ -97,7 +117,21 @@ private:
     std::size_t voltages_ = 0;             // node-voltage unknowns
     std::size_t size_ = 0;
     std::vector<std::size_t> branch_row_;  // by part; used by sources and inductors
+    std::vector<std::size_t> first_current_;
 };
+
+inline bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }
+
+struct CurrentName {
+    std::string part;
+    PartKind kind;
+};
+// What each entry of Solution::amperes is called.
+std::vector<CurrentName> current_names(const Circuit& circuit);
+
+// Warnings for diodes and transistors that carry a current no real one could
+// survive, usually because nothing in the circuit limits it.
+std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const Solution& solution);
 
 double largest_magnitude(const std::vector<double>& values);
 

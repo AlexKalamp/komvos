@@ -8,6 +8,7 @@
 #include "komvos/lu.hpp"
 #include "komvos/topology.hpp"
 #include "mna.hpp"
+#include "newton.hpp"
 
 namespace komvos {
 
@@ -20,23 +21,36 @@ const char* to_string(Status status) {
     return "?";
 }
 
+const char* to_string(Help help) {
+    switch (help) {
+        case Help::None: return "none";
+        case Help::GminStepping: return "gmin-stepping";
+        case Help::SourceStepping: return "source-stepping";
+        case Help::Settling: return "settling";
+    }
+    return "?";
+}
+
 const char* to_string(Code code) {
     switch (code) {
         case Code::Syntax: return "syntax";
         case Code::InvalidValue: return "invalid-value";
         case Code::DuplicateName: return "duplicate-name";
         case Code::Unsupported: return "unsupported";
+        case Code::UnknownModel: return "unknown-model";
         case Code::EmptyCircuit: return "empty-circuit";
         case Code::NoGround: return "no-ground";
         case Code::FloatingNode: return "floating-node";
         case Code::VoltageSourceLoop: return "voltage-source-loop";
         case Code::TooLarge: return "too-large";
         case Code::InvalidTime: return "invalid-time";
+        case Code::NoConvergence: return "no-convergence";
         case Code::SingularMatrix: return "singular-matrix";
         case Code::Inaccurate: return "inaccurate";
         case Code::Sensitive: return "sensitive";
         case Code::StepTooSmall: return "step-too-small";
         case Code::TooManySteps: return "too-many-steps";
+        case Code::Unrealistic: return "unrealistic";
     }
     return "?";
 }
@@ -71,22 +85,27 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
                     "the circuit has " + std::to_string(mna.size()) + " unknowns; the limit is " +
                         std::to_string(settings.max_unknowns));
 
-    const Terms terms = mna.dc_terms();
-    const Matrix a = mna.matrix(terms.slope);
     const std::vector<double> zero(mna.size(), 0.0);
-    const Mna::RightSide b = mna.right_side(zero, terms);
-    const auto lu = Lu::factor(a);
-    if (!lu)
+    Newton newton(circuit, mna, settings.newton);
+    const bool solved = newton.solve(mna.dc_terms(), zero, newton.devices().starting_point(), true);
+    result.iterations = newton.iterations;
+    result.help = newton.used;
+    if (!solved && newton.failure == Code::NoConvergence)
+        return fail(std::move(result), Code::NoConvergence,
+                    "no solution found: the diode and transistor currents did not settle, even with extra help. "
+                    "Check the values, or add resistance in series with the junctions");
+    if (!solved && newton.failure == Code::SingularMatrix)
         return fail(std::move(result), Code::SingularMatrix,
                     "the equations are singular to working precision; the part values are too far apart");
-    const std::vector<double> x = lu->solve(b.values);
-    if (!std::all_of(x.begin(), x.end(), [](double v) { return std::isfinite(v); }))
+    if (!solved)
         return fail(std::move(result), Code::Inaccurate, "the solution overflowed; the part values are too extreme");
 
-    const Solution solution = mna.unpack(zero, x, terms);
+    const Solution& solution = newton.solution;
     const double largest_voltage = largest_magnitude(solution.volts);
     const double largest_current = largest_magnitude(solution.amperes);
-    const Mna::Checks checks = mna.check(a, b, x, solution, terms, settings.equation_tolerance, largest_voltage, largest_current);
+    Mna::Checks checks = mna.check(newton.matrix, newton.right_side, newton.change, solution, newton.terms,
+                                   settings.equation_tolerance, largest_voltage, largest_current);
+    newton.add_mismatch(checks);
     result.equation_error = checks.equation_error;
     result.kcl_error = checks.kcl_error;
     if (!checks.passed)
@@ -95,7 +114,10 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
 
     // Small mismatches can still hide a large error when the circuit is
     // sensitive, so estimate that too.
-    result.estimated_error = mna.rounding_error(*lu, checks.equation_bound, largest_voltage, largest_current);
+    const bool junctions = !newton.devices().empty();
+    result.estimated_error = mna.rounding_error(*newton.lu, checks.equation_bound,
+                                               junctions ? std::max(largest_voltage, dust_scale) : largest_voltage,
+                                               junctions ? std::max(largest_current, leakage_scale) : largest_current);
     if (!(result.estimated_error <= settings.fail_error))
         return fail(result, Code::Inaccurate,
                     "estimated rounding error " + number(result.estimated_error) +
@@ -103,8 +125,8 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
 
     for (NodeId node = 1; node < circuit.nodes.size(); ++node)
         result.voltages.push_back({circuit.nodes[node], solution.volts[node]});
-    for (std::size_t k = 0; k < circuit.parts.size(); ++k)
-        result.currents.push_back({circuit.parts[k].name, circuit.parts[k].kind, solution.amperes[k]});
+    const auto names = current_names(circuit);
+    for (std::size_t k = 0; k < names.size(); ++k) result.currents.push_back({names[k].part, names[k].kind, solution.amperes[k]});
     result.status = Status::Solved;
     if (result.estimated_error > settings.warn_error) {
         result.status = Status::Warning;
@@ -112,6 +134,10 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
                                       "numerically sensitive circuit: estimated relative error " +
                                           number(result.estimated_error),
                                       0, {}, {}});
+    }
+    for (Diagnostic& d : unrealistic_junctions(circuit, solution)) {
+        result.status = Status::Warning;
+        result.diagnostics.push_back(std::move(d));
     }
     return result;
 }

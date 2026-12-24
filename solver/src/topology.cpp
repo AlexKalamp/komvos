@@ -44,7 +44,8 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
     };
     Groups groups(circuit.nodes.size());
     for (const Part& p : circuit.parts)
-        if (joins(p)) groups.join(p.a, p.b);
+        if (joins(p))
+            for (NodeId n : terminals(p)) groups.join(p.a, n);
 
     struct Island {
         std::vector<std::string> nodes, parts;
@@ -62,9 +63,11 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
             it->second.has_current_source |= p.kind == PartKind::CurrentSource;
             it->second.has_capacitor |= !joins(p) && p.kind == PartKind::Capacitor;
         };
-        const std::size_t group_a = groups.find(p.a), group_b = groups.find(p.b);
-        add(group_a);
-        if (group_b != group_a) add(group_b);
+        std::vector<std::size_t> touched;
+        for (NodeId n : terminals(p)) touched.push_back(groups.find(n));
+        std::sort(touched.begin(), touched.end());
+        touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
+        for (std::size_t group : touched) add(group);
     }
     for (auto& [group, island] : islands) {
         std::string message = (island.nodes.size() == 1 ? "node " : "nodes ") + list(island.nodes) +
@@ -135,7 +138,10 @@ void find_voltage_loops(const Circuit& circuit, Analysis analysis, std::vector<D
 std::vector<Diagnostic> check_topology(const Circuit& circuit, Analysis analysis) {
     std::vector<Diagnostic> problems;
     const bool grounded = std::any_of(circuit.parts.begin(), circuit.parts.end(),
-                                      [](const Part& p) { return p.a == ground || p.b == ground; });
+                                      [](const Part& p) {
+                                          const auto nodes = terminals(p);
+                                          return std::find(nodes.begin(), nodes.end(), ground) != nodes.end();
+                                      });
     if (grounded)
         find_floating_nodes(circuit, analysis, problems);
     else

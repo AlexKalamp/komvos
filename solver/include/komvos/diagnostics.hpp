@@ -14,6 +14,7 @@ enum class Code {
     InvalidValue,
     DuplicateName,
     Unsupported,
+    UnknownModel,
     EmptyCircuit,
     // Checking the circuit
     NoGround,
@@ -22,11 +23,13 @@ enum class Code {
     TooLarge,
     InvalidTime,
     // Solving
+    NoConvergence,
     SingularMatrix,
     Inaccurate,
     Sensitive,
     StepTooSmall,
     TooManySteps,
+    Unrealistic,
 };
 
 const char* to_string(Code code);

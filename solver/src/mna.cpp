@@ -2,12 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 namespace komvos {
 namespace {
 
 bool has_branch(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor; }
+
+// Parts whose line passes through a known point close to the solution, so that
+// only the change matters and not the size of the voltages.
+bool follows_change(const Part& p) { return p.kind == PartKind::Capacitor || p.kind == PartKind::Diode; }
 
 double row_scale(double slope) { return 1.0 / std::max(1.0, std::abs(slope)); }
 
@@ -19,31 +24,77 @@ double largest_magnitude(const std::vector<double>& values) {
     return largest;
 }
 
+std::vector<CurrentName> current_names(const Circuit& circuit) {
+    std::vector<CurrentName> names;
+    for (const Part& p : circuit.parts) {
+        if (p.kind != PartKind::Npn) names.push_back({p.name, p.kind});
+        else for (const char* terminal : {".c", ".b", ".e"}) names.push_back({p.name + terminal, p.kind});
+    }
+    return names;
+}
+
+std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const Solution& solution) {
+    constexpr double limit = 1e4;  // amperes
+    std::vector<Diagnostic> out;
+    std::size_t k = 0;
+    for (const Part& p : circuit.parts) {
+        const std::size_t count = p.kind == PartKind::Npn ? 3 : 1;
+        double largest = 0.0;
+        for (std::size_t i = 0; i < count; ++i) largest = std::max(largest, std::abs(solution.amperes[k + i]));
+        k += count;
+        if ((p.kind != PartKind::Diode && p.kind != PartKind::Npn) || largest <= limit) continue;
+        char amperes[32];
+        std::snprintf(amperes, sizeof amperes, "%.1e", largest);
+        out.push_back({Severity::Warning, Code::Unrealistic,
+                       p.name + " would carry " + amperes + " A, because nothing limits its current; add a resistor in series",
+                       p.line, {p.name}, {}});
+    }
+    return out;
+}
+
 Mna::Mna(const Circuit& circuit) : circuit_(circuit), voltages_(circuit.nodes.size() - 1), size_(voltages_) {
-    for (const Part& p : circuit.parts) branch_row_.push_back(has_branch(p) ? size_++ : 0);
+    std::size_t currents = 0;
+    for (const Part& p : circuit.parts) {
+        branch_row_.push_back(has_branch(p) ? size_++ : 0);
+        first_current_.push_back(currents);
+        currents += p.kind == PartKind::Npn ? 3 : 1;
+    }
 }
 
 Terms Mna::dc_terms() const {
     Terms terms;
     for (const Part& p : circuit_.parts) {
-        const bool source = p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource;
         terms.slope.push_back(p.kind == PartKind::Resistor ? 1.0 / p.value : 0.0);
         terms.start.push_back(0.0);
-        terms.offset.push_back(source ? value_at(p.waveform, 0.0) : 0.0);
+        terms.offset.push_back(is_source(p) ? value_at(p.waveform, 0.0) : 0.0);
     }
     return terms;
 }
 
-Matrix Mna::matrix(const std::vector<double>& slope) const {
+Matrix Mna::matrix(const Terms& terms) const {
+    const std::vector<double>& slope = terms.slope;
     Matrix a(size_);
     // Ground has no row or column: its voltage is 0 by definition and its
     // current balance follows from all the others.
     const auto add = [&](NodeId row, NodeId col, double value) {
         if (row != ground && col != ground) a(row - 1, col - 1) += value;
     };
+    std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
-        if (has_branch(p)) {
+        if (p.kind == PartKind::Npn) {
+            const TransistorLine& t = terms.transistors[transistor++];
+            // Slopes of the current into one terminal, with p.a = collector,
+            // p.b = base and p.c = emitter.
+            const auto stamp = [&](NodeId row, double vbe, double vbc) {
+                add(row, p.b, vbe + vbc);
+                add(row, p.c, -vbe);
+                add(row, p.a, -vbc);
+            };
+            stamp(p.a, t.collector_vbe, t.collector_vbc);
+            stamp(p.b, t.base_vbe, t.base_vbc);
+            stamp(p.c, -t.collector_vbe - t.base_vbe, -t.collector_vbc - t.base_vbc);
+        } else if (has_branch(p)) {
             // The current leaves a and enters b.
             const std::size_t row = branch_row_[k];
             const double scale = row_scale(slope[k]);
@@ -64,14 +115,33 @@ Matrix Mna::matrix(const std::vector<double>& slope) const {
             add(p.b, p.a, -slope[k]);
         }
     }
+    for (std::size_t i = 0; i < voltages_; ++i) a(i, i) += terms.shunt;
     return a;
 }
 
 Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& terms) const {
     RightSide b{std::vector<double>(size_, 0.0), std::vector<double>(size_, 0.0)};
     const auto volts = [&](NodeId node) { return node == ground ? 0.0 : guess[node - 1]; };
+    const auto leave = [&](NodeId node, double amperes, double size) {
+        if (node == ground) return;
+        b.values[node - 1] -= amperes;
+        b.size[node - 1] += size;
+    };
+    std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
+        if (p.kind == PartKind::Npn) {
+            const TransistorLine& t = terms.transistors[transistor++];
+            const double e = volts(p.b) - volts(p.c) - t.vbe, c = volts(p.b) - volts(p.a) - t.vbc;
+            const double collector = t.collector + t.collector_vbe * e + t.collector_vbc * c;
+            const double base = t.base + t.base_vbe * e + t.base_vbc * c;
+            const double collector_size = std::abs(t.collector_vbe * e) + std::abs(t.collector_vbc * c);
+            const double base_size = std::abs(t.base_vbe * e) + std::abs(t.base_vbc * c);
+            leave(p.a, collector, collector_size);
+            leave(p.b, base, base_size);
+            leave(p.c, -collector - base, collector_size + base_size);
+            continue;
+        }
         const double slope = terms.slope[k], v = volts(p.a) - volts(p.b);
         double leaving = 0.0, size = 0.0;  // current from a to b that the guess gives
         if (has_branch(p)) {
@@ -87,15 +157,11 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
             leaving = line + terms.offset[k];
             size = std::abs(line);
         }
-        if (p.a != ground) {
-            b.values[p.a - 1] -= leaving;
-            b.size[p.a - 1] += size;
-        }
-        if (p.b != ground) {
-            b.values[p.b - 1] += leaving;
-            b.size[p.b - 1] += size;
-        }
+        leave(p.a, leaving, size);
+        leave(p.b, -leaving, size);
     }
+    if (terms.shunt > 0.0)
+        for (std::size_t i = 0; i < voltages_; ++i) b.values[i] -= terms.shunt * (guess[i] - (terms.shunt_to.empty() ? 0.0 : terms.shunt_to[i]));
     return b;
 }
 
@@ -104,21 +170,37 @@ Solution Mna::unpack(const std::vector<double>& guess, const std::vector<double>
     s.volts.assign(circuit_.nodes.size(), 0.0);
     for (std::size_t i = 0; i < voltages_; ++i) s.volts[i + 1] = guess[i] + change[i];
     const auto in = [](const std::vector<double>& x, NodeId node) { return node == ground ? 0.0 : x[node - 1]; };
+    constexpr double epsilon = std::numeric_limits<double>::epsilon();
+    std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
+        if (p.kind == PartKind::Npn) {
+            const TransistorLine& t = terms.transistors[transistor++];
+            const auto distance = [&](NodeId minus, double start) {
+                return in(guess, p.b) - in(guess, minus) - start + (in(change, p.b) - in(change, minus));
+            };
+            const double e = distance(p.c, t.vbe), c = distance(p.a, t.vbc);
+            const double collector = t.collector + t.collector_vbe * e + t.collector_vbc * c;
+            const double base = t.base + t.base_vbe * e + t.base_vbc * c;
+            s.amperes.insert(s.amperes.end(), {collector, base, -collector - base});
+            const double size = std::abs(in(change, p.a)) + std::abs(in(change, p.b)) + std::abs(in(change, p.c));
+            const double slope = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
+            s.line_rounding = std::max(s.line_rounding, slope * size * epsilon);
+            continue;
+        }
         double amperes = terms.offset[k];  // all there is for a current source
         if (has_branch(p)) {
             amperes = guess[branch_row_[k]] + change[branch_row_[k]];
         } else if (p.kind == PartKind::Resistor) {
             amperes = (s.volts[p.a] - s.volts[p.b]) / p.value;
             const double size = std::abs(s.volts[p.a]) + std::abs(s.volts[p.b]);
-            s.line_rounding = std::max(s.line_rounding, size / p.value * std::numeric_limits<double>::epsilon());
-        } else if (p.kind == PartKind::Capacitor) {
+            s.line_rounding = std::max(s.line_rounding, size / p.value * epsilon);
+        } else if (follows_change(p)) {
             // From the change itself, not from the new voltages.
             const double before = in(guess, p.a) - in(guess, p.b) - terms.start[k];
             amperes += terms.slope[k] * (before + (in(change, p.a) - in(change, p.b)));
             const double size = std::abs(before) + std::abs(in(change, p.a)) + std::abs(in(change, p.b));
-            s.line_rounding = std::max(s.line_rounding, terms.slope[k] * size * std::numeric_limits<double>::epsilon());
+            s.line_rounding = std::max(s.line_rounding, terms.slope[k] * size * epsilon);
         }
         s.amperes.push_back(amperes);
     }
@@ -129,7 +211,7 @@ std::vector<double> Mna::next_guess(const Solution& solution) const {
     std::vector<double> x(solution.volts.begin() + 1, solution.volts.end());
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
         if (has_branch(circuit_.parts[k]))
-            x.push_back(circuit_.parts[k].kind == PartKind::Inductor ? solution.amperes[k] : 0.0);
+            x.push_back(circuit_.parts[k].kind == PartKind::Inductor ? solution.amperes[first_current_[k]] : 0.0);
     return x;
 }
 
@@ -148,18 +230,32 @@ Mna::Checks Mna::check(const Matrix& a, const RightSide& b, const std::vector<do
     std::vector<double> net(nodes, 0.0);        // current leaving each node
     std::vector<double> term_size(nodes, 0.0);  // size of the terms behind it
     std::vector<double> noise(nodes, floor * peak_current);      // size of rounding, at most
+    std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
-        double size = std::abs(solution.amperes[k]), part_noise = peak_current;
+        const double amperes = solution.amperes[first_current_[k]];
+        if (p.kind == PartKind::Npn) {
+            const TransistorLine& t = terms.transistors[transistor++];
+            const double slope = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
+            const NodeId nodes_of_part[] = {p.a, p.b, p.c};
+            for (std::size_t i = 0; i < 3; ++i) {
+                net[nodes_of_part[i]] += solution.amperes[first_current_[k] + i];
+                term_size[nodes_of_part[i]] += std::abs(solution.amperes[first_current_[k] + i]);
+                noise[nodes_of_part[i]] += floor * slope * (volts_change + std::max(std::abs(t.vbe), std::abs(t.vbc)));
+            }
+            continue;
+        }
+        double size = std::abs(amperes), part_noise = peak_current;
         if (p.kind == PartKind::Resistor) {
             size = terms.slope[k] * (std::abs(solution.volts[p.a]) + std::abs(solution.volts[p.b]));
             part_noise = terms.slope[k] * peak_voltage;
-        } else if (p.kind == PartKind::Capacitor) {
+        } else if (follows_change(p)) {
             size += std::abs(terms.offset[k]);
-            part_noise = terms.slope[k] * volts_change;
+            // A tangent touches its curve at start, away from the guess.
+            part_noise = terms.slope[k] * (volts_change + (p.kind == PartKind::Diode ? std::abs(terms.start[k]) : 0.0));
         }
-        net[p.a] += solution.amperes[k];
-        net[p.b] -= solution.amperes[k];
+        net[p.a] += amperes;
+        net[p.b] -= amperes;
         term_size[p.a] += size;
         term_size[p.b] += size;
         noise[p.a] += floor * part_noise;
@@ -180,7 +276,8 @@ Mna::Checks Mna::check(const Matrix& a, const RightSide& b, const std::vector<do
     // The mismatch left in each equation, relative to its terms.
     checks.equation_bound.resize(size_);
     for (std::size_t i = 0; i < size_; ++i) {
-        double mismatch = -b.values[i], size = std::abs(b.values[i]), row_noise = i < voltages_ ? floor * peak_current : 0.0;
+        double mismatch = -b.values[i], size = std::abs(b.values[i]);
+        double row_noise = floor * (b.size[i] + (i < voltages_ ? peak_current : 0.0));
         for (std::size_t j = 0; j < size_; ++j) {
             mismatch += a(i, j) * change[j];
             size += std::abs(a(i, j) * change[j]);

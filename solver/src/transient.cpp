@@ -9,6 +9,7 @@
 #include "komvos/lu.hpp"
 #include "komvos/topology.hpp"
 #include "mna.hpp"
+#include "newton.hpp"
 
 namespace komvos {
 namespace {
@@ -28,6 +29,9 @@ struct Memory {
 struct Point {
     double time;
     std::vector<double> states, rates;
+    // Every node voltage, then every current. Only kept for circuits with diodes
+    // or transistors, whose curves can bend without any state changing.
+    std::vector<double> signals;
 };
 
 struct Failure {
@@ -40,8 +44,6 @@ std::string number(double value) {
     std::snprintf(text, sizeof text, "%.1e", value);
     return text;
 }
-
-bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }
 
 double largest_value(const Waveform& waveform) {
     if (const auto* w = std::get_if<Sine>(&waveform)) return std::abs(w->offset) + std::abs(w->amplitude);
@@ -57,7 +59,8 @@ double second_difference(double t0, double y0, double t1, double y1, double t2, 
 class Simulation {
 public:
     Simulation(const Circuit& circuit, const TransientSettings& settings)
-        : circuit_(circuit), settings_(settings), mna_(circuit), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0) {
+        : circuit_(circuit), settings_(settings), mna_(circuit), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
+          newton_(circuit, mna_, settings.checks.newton), nonlinear_(!newton_.devices().empty()) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
             if (p.kind == PartKind::Capacitor || p.kind == PartKind::Inductor)
@@ -70,9 +73,9 @@ public:
             else expected = std::max(expected, std::abs(p.initial.value_or(0.0)));
         }
         result_.nodes.assign(circuit.nodes.begin() + 1, circuit.nodes.end());
-        for (const Part& p : circuit.parts) {
-            result_.parts.push_back(p.name);
-            result_.kinds.push_back(p.kind);
+        for (const CurrentName& c : current_names(circuit)) {
+            result_.parts.push_back(c.part);
+            result_.kinds.push_back(c.kind);
         }
         result_.voltages.resize(result_.nodes.size());
         result_.currents.resize(result_.parts.size());
@@ -128,7 +131,9 @@ private:
     //   backward Euler:  state' = state + h * rate'
     //   trapezoidal:     state' = state + h * (rate + rate') / 2
     // where ' marks the new time. trial: the solution itself will be thrown away.
-    MaybeFailure solve_step(double time, double h, Method method, bool trial = false) {
+    // settle: the last accepted time is no guide, so find the state that the
+    // circuit falls into from there.
+    MaybeFailure solve_step(double time, double h, Method method, bool trial = false, bool settle = false) {
         const bool trapezoidal = method == Method::Trapezoidal;
         for (const Memory& m : memories_) {
             const double slope = (trapezoidal ? 2.0 : 1.0) * m.value / h;
@@ -139,10 +144,25 @@ private:
         for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
             if (is_source(circuit_.parts[k])) terms_.offset[k] = value_at(circuit_.parts[k].waveform, time);
 
+        if (nonlinear_) {
+            // Start from the junction voltages of the last accepted time. At the
+            // very first solution there is none, so allow extra help.
+            const bool first = history_.empty();
+            const std::vector<double> from =
+                first ? newton_.devices().starting_point() : newton_.devices().voltages(node_volts(guess_));
+            const bool solved = settle ? newton_.solve_by_settling(terms_, guess_) : newton_.solve(terms_, guess_, from, first);
+            result_.iterations += static_cast<std::size_t>(newton_.iterations);
+            if (!solved)
+                return Failure{Code::NoConvergence, "no solution found at " + at(time) +
+                                                        ": the diode and transistor currents did not settle"};
+            solution_ = newton_.solution;
+            return finish_step(time, newton_.matrix, *newton_.lu, newton_.right_side, newton_.change, newton_.terms, trial);
+        }
+
         // The matrix depends only on the step size and method, so reuse it.
         const bool refactor = !lu_ || h != factored_step_ || method != factored_method_;
         if (refactor) {
-            matrix_ = mna_.matrix(terms_.slope);
+            matrix_ = mna_.matrix(terms_);
             lu_ = Lu::factor(matrix_);
             factored_step_ = h;
             factored_method_ = method;
@@ -154,17 +174,30 @@ private:
         if (!std::all_of(change.begin(), change.end(), [](double v) { return std::isfinite(v); }))
             return Failure{Code::Inaccurate, "the solution overflowed at " + at(time)};
         solution_ = mna_.unpack(guess_, change, terms_);
+        return finish_step(time, matrix_, *lu_, b, change, terms_, trial);
+    }
+
+    std::vector<double> node_volts(const std::vector<double>& unknowns) const {
+        std::vector<double> volts{0.0};
+        volts.insert(volts.end(), unknowns.begin(), unknowns.begin() + static_cast<std::ptrdiff_t>(circuit_.nodes.size() - 1));
+        return volts;
+    }
+
+    // Checks solution_, then works out the new states and rates.
+    MaybeFailure finish_step(double time, const Matrix& matrix, const Lu& lu, const Mna::RightSide& b,
+                             const std::vector<double>& change, const Terms& terms, bool trial) {
         largest_voltage_ = std::max(largest_voltage_, largest_magnitude(solution_.volts));
         largest_current_ = std::max(largest_current_, largest_magnitude(solution_.amperes));
-        const Mna::Checks checks = mna_.check(matrix_, b, change, solution_, terms_, settings_.checks.equation_tolerance,
+        Mna::Checks checks = mna_.check(matrix, b, change, solution_, terms, settings_.checks.equation_tolerance,
                                               std::max(largest_voltage_, expected_voltage_),
                                               std::max(largest_current_, expected_current_));
         if (!checks.passed)
             return Failure{Code::Inaccurate, "the solution does not satisfy the circuit equations closely enough at " + at(time)};
+        if (nonlinear_) newton_.add_mismatch(checks);
         if (!trial) result_.kcl_error = std::max(result_.kcl_error, checks.kcl_error);
         // One estimate per matrix: it depends mostly on the matrix.
-        if (!trial && !rounding_known_) {
-            const Mna::Rounding rounding = mna_.rounding(*lu_, checks.equation_bound, solution_);
+        if (!trial && (nonlinear_ || !rounding_known_)) {
+            const Mna::Rounding rounding = mna_.rounding(lu, checks.equation_bound, solution_);
             // Written so that a NaN is kept, and fails later.
             if (!(rounding.volts <= result_.voltage_error)) result_.voltage_error = rounding.volts;
             if (!(rounding.amperes <= result_.current_error)) result_.current_error = rounding.amperes;
@@ -172,22 +205,30 @@ private:
         }
 
         next_.time = time;
+        note_signals();
         next_.states.clear();
         next_.rates.clear();
         for (const Memory& m : memories_) {
             const Part& p = circuit_.parts[m.part];
             const double volts = solution_.volts[p.a] - solution_.volts[p.b];
-            const double amperes = solution_.amperes[m.part];
+            const double amperes = solution_.amperes[mna_.first_current(m.part)];
             next_.states.push_back(m.capacitor ? volts : amperes);
             next_.rates.push_back((m.capacitor ? amperes : volts) / m.value);
         }
         return std::nullopt;
     }
 
+    void note_signals() {
+        if (!nonlinear_) return;
+        next_.signals = solution_.volts;
+        next_.signals.insert(next_.signals.end(), solution_.amperes.begin(), solution_.amperes.end());
+    }
+
     // Compares the rounding with the largest voltage and current of the run.
     // That has to wait until the end: early on, both can still be tiny.
     MaybeFailure judge_rounding() {
-        double volts = largest_voltage_, amperes = largest_current_;
+        double volts = nonlinear_ ? std::max(largest_voltage_, dust_scale) : largest_voltage_;
+        double amperes = nonlinear_ ? std::max(largest_current_, leakage_scale) : largest_current_;
         // If every current is smaller than its own rounding error, then none
         // flows, or it is lost in the rounding. Compare with the current that the
         // largest voltage would drive through the largest resistor, which is the
@@ -246,10 +287,11 @@ private:
         result_.kcl_error = dc.kcl_error;
         result_.voltage_error = dc.estimated_error * largest_voltage_;
         result_.current_error = dc.estimated_error * largest_current_;
-        next_ = {0.0, {}, {}};
+        next_ = {0.0, {}, {}, {}};
+        note_signals();
         for (const Memory& m : memories_) {
             const Part& p = circuit_.parts[m.part];
-            next_.states.push_back(m.capacitor ? solution_.volts[p.a] - solution_.volts[p.b] : solution_.amperes[m.part]);
+            next_.states.push_back(m.capacitor ? solution_.volts[p.a] - solution_.volts[p.b] : solution_.amperes[mna_.first_current(m.part)]);
             next_.rates.push_back(0.0);
         }
         accept(0.0);
@@ -341,6 +383,59 @@ private:
         return worst;
     }
 
+    // How far the drawn line, straight between points, may be from the true curve,
+    // as a fraction of what is allowed. A parabola through the last three points
+    // strays from its chord by h^2 / 4 times the second difference.
+    double curve_error(double h) const {
+        if (!nonlinear_ || history_.size() < 2) return 0.0;
+        const Point &p0 = history_[history_.size() - 2], &p1 = history_.back();
+        double worst = 0.0;
+        for (std::size_t i = 0; i < next_.signals.size(); ++i) {
+            const double bend = std::abs(second_difference(p0.time, p0.signals[i], p1.time, p1.signals[i], next_.time, next_.signals[i]));
+            const double floor = 1e-3 * (i < circuit_.nodes.size() ? largest_voltage_ : largest_current_);
+            const double size = std::max({signal_peaks_[i], std::abs(next_.signals[i]), floor});
+            worst = std::max(worst, h * h / 4.0 * bend / (settings_.curve_tolerance * size));
+        }
+        return worst;
+    }
+
+    void note_peaks() {
+        for (std::size_t i = 0; i < memories_.size(); ++i) peaks_[i] = std::max(peaks_[i], std::abs(memories_[i].state));
+        const std::vector<double>& signals = history_.back().signals;
+        for (std::size_t i = 0; i < signals.size(); ++i) signal_peaks_[i] = std::max(signal_peaks_[i], std::abs(signals[i]));
+    }
+
+    // Circuits with feedback, such as a multivibrator, reach a point where the
+    // state they were in no longer exists. Without charge in the transistors they
+    // then change over instantly. Capacitor voltages and inductor currents
+    // cannot jump, so solve again an instant later with those as they are,
+    // letting everything else settle to a new value.
+    MaybeFailure jump(double& time) {
+        constexpr std::size_t most = 20'000;
+        for (int attempt = 0;; ++attempt) {
+            const double h = instant(time);
+            if (auto failure = solve_step(time + h, h, Method::BackwardEuler, false, true)) return failure;
+            for (std::size_t i = 0; i < memories_.size(); ++i) {
+                const double floor = 1e-3 * (memories_[i].capacitor ? largest_voltage_ : largest_current_);
+                if (!(std::abs(next_.states[i] - memories_[i].state) <= 1e-3 * peaks_[i] + floor))
+                    return Failure{Code::StepTooSmall, "the time step became too small at " + at(time) +
+                                                           "; the circuit changes too fast to follow"};
+            }
+            time += h;
+            if (auto failure = accept(time)) return failure;
+            note_peaks();
+            auto failure = find_rates_after_corner(time);
+            if (!failure) break;
+            // A hair before the tipping point the old state may still have been
+            // there, and be gone now.
+            if (failure->code != Code::NoConvergence || attempt == 5) return failure;
+        }
+        if (++result_.jumps > most)
+            return Failure{Code::TooManySteps, "the circuit switches state more than " + std::to_string(most) +
+                                                   " times, reached at " + at(time) + "; choose a shorter stop time"};
+        return std::nullopt;
+    }
+
     MaybeFailure run_adaptive() {
         const double stop = settings_.stop;
         double max_step = settings_.max_step > 0.0 ? settings_.max_step : stop / 100.0;
@@ -353,13 +448,18 @@ private:
                                                    " time steps; choose a shorter stop time"};
 
         const double shortest = 1e-14 * stop;
+        // Below this, a bend is a jump as far as any plot can show.
+        const double shortest_for_curves = 1e-5 * max_step;
         peaks_.assign(memories_.size(), 0.0);
-        for (std::size_t i = 0; i < memories_.size(); ++i) peaks_[i] = std::abs(memories_[i].state);
+        signal_peaks_.assign(history_.back().signals.size(), 0.0);
+        note_peaks();
 
         double time = 0.0;
         double target = corner_after(0.0);
         double h = std::min(max_step / 1000.0, target / 10.0);
         bool after_corner = true;
+        bool ringing = false;
+        int jumps_in_a_row = 0;
         if (auto failure = find_rates_after_corner(0.0)) return failure;
         while (time < stop) {
             const double left = target - time;
@@ -373,22 +473,50 @@ private:
             // After a corner, backward Euler damps the false ringing that the
             // trapezoidal method would start. Elsewhere trapezoidal is more
             // accurate.
-            const Method method = after_corner ? Method::BackwardEuler : Method::Trapezoidal;
-            if (auto failure = solve_step(next_time, h, method)) return failure;
+            const Method method = after_corner || ringing ? Method::BackwardEuler : Method::Trapezoidal;
+            if (auto failure = solve_step(next_time, h, method)) {
+                // Nearer to the last solution, the tangents fit better.
+                if (failure->code != Code::NoConvergence) return failure;
+                ++result_.rejected_steps;
+                h /= 8.0;
+                if (h < instant(time)) {
+                    if (++jumps_in_a_row > 5) return failure;
+                    if (auto stuck = jump(time)) return stuck;
+                    after_corner = true;
+                    h = max_step / 1000.0;
+                }
+                continue;
+            }
             const double error = step_error(h, method);
             const double order = method == Method::BackwardEuler ? 2.0 : 3.0;
-            const double factor = error > 0.0 ? 0.9 * std::pow(error, -1.0 / order) : 3.0;
+            double factor = error > 0.0 ? 0.9 * std::pow(error, -1.0 / order) : 3.0;
+            const double bend = curve_error(h);
+            if (error <= 1.0 && bend > 1.0 && h > shortest_for_curves) {
+                ++result_.rejected_steps;
+                h = std::max(shortest_for_curves, h * std::clamp(0.9 / std::sqrt(bend), 0.1, 0.5));
+                continue;
+            }
+            if (bend > 0.0) factor = std::min(factor, std::max(0.9 / std::sqrt(bend), shortest_for_curves / h));
             if (!(error <= 1.0)) {
                 ++result_.rejected_steps;
                 h *= std::isfinite(error) ? std::clamp(factor, 0.1, 0.5) : 0.1;
-                if (h < shortest)
+                if (nonlinear_ && h < instant(time) && jumps_in_a_row < 5) {
+                    ++jumps_in_a_row;
+                    if (auto stuck = jump(time)) return stuck;
+                    after_corner = true;
+                    h = max_step / 1000.0;
+                } else if (h < shortest)
                     return Failure{Code::StepTooSmall, "the time step became too small at " + at(time) +
                                                            "; the circuit changes too fast to follow"};
                 continue;
             }
             time = next_time;
+            jumps_in_a_row = 0;
             if (auto failure = accept(time)) return failure;
-            for (std::size_t i = 0; i < memories_.size(); ++i) peaks_[i] = std::max(peaks_[i], std::abs(memories_[i].state));
+            note_peaks();
+            // Still bending at the shortest step: either a jump, or the
+            // trapezoidal method ringing, which backward Euler damps.
+            ringing = bend > 1.0;
             h *= std::clamp(factor, 0.3, 3.0);
             after_corner = false;
             if (lands && time < stop) {
@@ -407,11 +535,13 @@ private:
     Terms terms_;
     std::vector<double> guess_;  // starting point for the next solution
     std::vector<Memory> memories_;
-    std::vector<double> peaks_;
+    std::vector<double> peaks_, signal_peaks_;  // largest magnitudes so far
     std::vector<Point> history_;  // up to 3 accepted points since the last corner
     Point next_;                  // the step being tried
     Solution solution_;
-    Matrix matrix_{0};
+    Newton newton_;
+    const bool nonlinear_;
+    Matrix matrix_{0};  // this and lu_: linear circuits only
     std::optional<Lu> lu_;
     bool rounding_known_ = false;  // for the matrix in lu_
     double factored_step_ = 0.0;
@@ -431,14 +561,17 @@ double settling_time(const Circuit& circuit) {
     if (!check_topology(circuit, Analysis::Dc).empty()) return 0.0;
     const Mna mna(circuit);
     if (mna.size() == 0 || mna.size() > DcSettings{}.max_unknowns) return 0.0;
-    const Terms dc = mna.dc_terms();
-    const Matrix a = mna.matrix(dc.slope);
+    // Diodes and transistors count as conducting 1 mA, a typical working point.
+    Terms dc = mna.dc_terms();
+    const Devices devices(circuit);
+    devices.linearise(devices.conducting(1e-3), dc);
+    const Matrix a = mna.matrix(dc);
     const auto lu = Lu::factor(a);
     if (!lu) return 0.0;
-    std::vector<double> storage = dc.slope;
+    Terms storage = dc;
     for (std::size_t k = 0; k < circuit.parts.size(); ++k)
         if (circuit.parts[k].kind == PartKind::Capacitor || circuit.parts[k].kind == PartKind::Inductor)
-            storage[k] = circuit.parts[k].value;
+            storage.slope[k] = circuit.parts[k].value;
     const Matrix with_storage = mna.matrix(storage);
     const std::size_t n = mna.size();
     const auto multiply = [&](const std::vector<double>& y) {

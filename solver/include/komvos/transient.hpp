@@ -35,6 +35,11 @@ struct TransientSettings {
     // instead, and errors under 1 nV or 1 pA are always accepted. Without such
     // a floor, a value growing from zero would need endlessly small steps.
     double step_tolerance = 1e-5;
+    // Only for circuits with diodes or transistors: how far a straight line
+    // between two points may be from the curve, relative to the largest value
+    // that the voltage or current has reached. It is estimated from three
+    // points, so at a sharp knee the line can stray up to four times as far.
+    double curve_tolerance = 5e-4;
     std::size_t max_points = 200'000;
     std::size_t max_values = 20'000'000;  // 160 MB of results
     std::optional<FixedStep> fixed;
@@ -48,9 +53,9 @@ struct TransientResult {
     std::vector<double> times;                   // seconds, starting at 0
     std::vector<std::string> nodes;              // every node except ground
     std::vector<std::vector<double>> voltages;   // [node][time]
-    std::vector<std::string> parts;              // every part, in netlist order
+    std::vector<std::string> parts;              // one per current, as in PartCurrent
     std::vector<PartKind> kinds;
-    std::vector<std::vector<double>> currents;   // [part][time], sign as in DC
+    std::vector<std::vector<double>> currents;   // [current][time], sign as in DC
     std::size_t rejected_steps = 0;
     double kcl_error = 0.0;        // worst over all steps, as in DcResult
     // Estimated rounding error, worst over all steps. The first two are absolute;
@@ -58,6 +63,10 @@ struct TransientResult {
     double voltage_error = 0.0;  // volts
     double current_error = 0.0;  // amperes
     double estimated_error = 0.0;
+    // Times at which a transistor circuit flipped to another state in no time at
+    // all, as a multivibrator does when no charge is stored in its transistors.
+    std::size_t jumps = 0;
+    std::size_t iterations = 0;  // Newton iterations; 0 for a linear circuit
 };
 
 TransientResult solve_transient(const Circuit& circuit, const TransientSettings& settings);

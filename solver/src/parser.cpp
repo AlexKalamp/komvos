@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <utility>
 
 #include "komvos/netlist.hpp"
@@ -54,7 +55,7 @@ public:
                 break;
             }
             if (tokens[0].front() == '.')
-                ended = read_command(tokens);
+                ended = read_command(tokens, line);
             else
                 read_part(tokens, line);
         }
@@ -62,6 +63,9 @@ public:
             line_ = 0;
             error(Code::EmptyCircuit, "the circuit has no parts");
         }
+        attach_models();
+        std::stable_sort(result_.errors.begin(), result_.errors.end(),
+                         [](const Diagnostic& p, const Diagnostic& q) { return p.line < q.line; });
         return std::move(result_);
     }
 
@@ -71,7 +75,7 @@ private:
     }
 
     // Returns true for ".end".
-    bool read_command(const std::vector<std::string_view>& tokens) {
+    bool read_command(const std::vector<std::string_view>& tokens, std::string_view line) {
         const std::string command = lower(tokens[0]);
         if (tokens.size() == 1 && command == ".end") return true;
         if (tokens.size() == 1 && command == ".op") return false;
@@ -79,7 +83,11 @@ private:
             read_tran(tokens);
             return false;
         }
-        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .tran, .op and .end are");
+        if (command == ".model") {
+            read_model(line);
+            return false;
+        }
+        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .op and .end are");
         return false;
     }
 
@@ -92,6 +100,73 @@ private:
         result_.tran = TranCommand{*step, *stop, uic};
     }
 
+    // .model name type(key=value key=value), where the brackets are optional.
+    void read_model(std::string_view line) {
+        const std::string form = "expected '.model name D(IS=value N=value)' or '.model name NPN(IS=value BF=value BR=value)'";
+        const auto words = split(line);
+        if (words.size() < 2 || !is_name(words[1])) return error(Code::Syntax, ".model: " + form);
+        const std::string name(words[1]);
+        const auto [it, added] = models_.emplace(lower(name), NamedModel{});
+        if (!added) return error(Code::DuplicateName, "model " + name + " is already defined on line " + std::to_string(it->second.line));
+        NamedModel& model = it->second;
+        model.line = line_;
+
+        const std::size_t open = line.find('('), close = line.find(')');
+        const bool brackets = open != line.npos || close != line.npos;
+        if (brackets && (open == line.npos || close == line.npos || close < open || !split(line.substr(close + 1)).empty() ||
+                         line.find('(', open + 1) != line.npos))
+            return error(Code::Syntax, "model " + name + ": " + form);
+        std::string text;
+        for (char c : line) {
+            if (c == '(' || c == ')' || c == ',') text += ' ';
+            else if (c == '=') text += " = ";
+            else text += c;
+        }
+        const auto tokens = split(text);
+        if (tokens.size() < 3) return error(Code::Syntax, "model " + name + ": " + form);
+        const std::string type = lower(tokens[2]);
+        if (type != "d" && type != "npn")
+            return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D and NPN are");
+        model.kind = type == "d" ? PartKind::Diode : PartKind::Npn;
+        const bool diode = model.kind == PartKind::Diode;
+        if (!diode) model.values.saturation = 1e-16;
+        if (tokens.size() % 3 != 0) return error(Code::Syntax, "model " + name + ": " + form);
+        for (std::size_t i = 3; i < tokens.size(); i += 3) {
+            if (tokens[i + 1] != "=") return error(Code::Syntax, "model " + name + ": " + form);
+            const std::string key = lower(tokens[i]);
+            double* target = key == "is"             ? &model.values.saturation
+                             : diode && key == "n"   ? &model.values.emission
+                             : !diode && key == "bf" ? &model.values.forward_gain
+                             : !diode && key == "br" ? &model.values.reverse_gain
+                                                     : nullptr;
+            if (!target)
+                return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[i]) + " is not supported: only " +
+                                                    (diode ? "IS and N are" : "IS, BF and BR are"));
+            const auto value = parse_value(tokens[i + 2]);
+            if (!value) return error(Code::InvalidValue, "model " + name + ": " + quoted(tokens[i + 2]) + " is not a valid value: use forms like 100, 10f or 1.5");
+            if (*value <= 0.0 || !std::isfinite(1.0 / *value))
+                return error(Code::InvalidValue, "model " + name + ": " + std::string(tokens[i]) + " must be greater than zero");
+            *target = *value;
+        }
+    }
+
+    // After the last line, because a model may come after the parts that use it.
+    void attach_models() {
+        for (const auto& [index, model] : wanted_models_) {
+            Part& part = result_.circuit.parts[index];
+            const bool diode = part.kind == PartKind::Diode;
+            const auto it = models_.find(lower(model));
+            line_ = part.line;
+            if (it == models_.end())
+                error(Code::UnknownModel, part.name + ": there is no .model line for " + quoted(model), {part.name});
+            else if (it->second.kind && *it->second.kind != part.kind)
+                error(Code::UnknownModel, part.name + ": " + quoted(model) + " is not a " + (diode ? "diode (D)" : "transistor (NPN)") + " model",
+                      {part.name});
+            else
+                part.model = it->second.values;
+        }
+    }
+
     void read_part(const std::vector<std::string_view>& tokens, std::string_view line) {
         const std::string name(tokens[0]);
         Part part;
@@ -101,10 +176,10 @@ private:
             case 'l': part.kind = PartKind::Inductor; break;
             case 'v': part.kind = PartKind::VoltageSource; break;
             case 'i': part.kind = PartKind::CurrentSource; break;
-            case 'd': case 'q':
-                return error(Code::Unsupported, name + ": diodes and transistors are not supported yet", {name});
+            case 'd': part.kind = PartKind::Diode; break;
+            case 'q': part.kind = PartKind::Npn; break;
             default:
-                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V or I");
+                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D or Q");
         }
         if (name.size() < 2 || !is_name(name))
             return error(Code::Syntax, quoted(name) + " is not a valid part name: use a letter for the type, then "
@@ -114,14 +189,21 @@ private:
 
         const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
         const bool stores = part.kind == PartKind::Capacitor || part.kind == PartKind::Inductor;
-        const std::string form = name + " node node " + (source ? "[DC] value" : stores ? "value [IC=value]" : "value");
-        if (tokens.size() < 4) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
-        for (std::size_t i : {std::size_t{1}, std::size_t{2}})
+        const bool diode = part.kind == PartKind::Diode, transistor = part.kind == PartKind::Npn;
+        const std::string form = diode        ? name + " anode cathode model"
+                                 : transistor ? name + " collector base emitter model"
+                                              : name + " node node " + (source ? "[DC] value" : stores ? "value [IC=value]" : "value");
+        const std::size_t nodes = transistor ? 3 : 2;
+        if (tokens.size() < nodes + 2) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
+        for (std::size_t i = 1; i <= nodes; ++i)
             if (!is_name(tokens[i]))
                 return error(Code::Syntax, name + ": " + quoted(tokens[i]) +
                                            " is not a valid node name: use letters, digits or '_'", {name});
 
-        if (source) {
+        if (diode || transistor) {
+            if (tokens.size() != nodes + 2) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
+            wanted_models_.push_back({result_.circuit.parts.size(), std::string(tokens[nodes + 1])});
+        } else if (source) {
             const std::size_t rest = static_cast<std::size_t>(tokens[3].data() - line.data());
             if (!read_waveform(name, line.substr(rest), form, part.waveform)) return;
         } else {
@@ -147,6 +229,7 @@ private:
         part.name = name;
         part.a = node(tokens[1]);
         part.b = node(tokens[2]);
+        if (transistor) part.c = node(tokens[3]);
         part.line = line_;
         result_.circuit.parts.push_back(std::move(part));
     }
@@ -233,6 +316,17 @@ private:
     ParseResult result_;
     std::map<std::string, NodeId> node_ids_{{"0", ground}, {"gnd", ground}};
     std::map<std::string, int> part_lines_;
+    struct NamedModel {
+        std::optional<PartKind> kind;  // empty if its line has an error of its own
+        Model values;
+        int line = 0;
+    };
+    std::map<std::string, NamedModel> models_;
+    struct WantedModel {
+        std::size_t part;  // index in Circuit::parts
+        std::string model;
+    };
+    std::vector<WantedModel> wanted_models_;
     int line_ = 0;
 };
 

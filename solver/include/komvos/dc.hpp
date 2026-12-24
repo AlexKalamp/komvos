@@ -17,6 +17,30 @@ enum class Status {
 
 const char* to_string(Status status);
 
+// What it took to solve a circuit with diodes or transistors.
+enum class Help {
+    None,
+    GminStepping,    // first solved with a resistor from every node to ground
+    SourceStepping,  // first solved with the sources turned down
+    Settling,        // given a little charge at every node, and left to settle
+};
+
+const char* to_string(Help help);
+
+struct NewtonSettings {
+    int max_iterations = 100;  // for each attempt
+    // Converged when, in one iteration, no node voltage changed by more than this
+    // share of the largest voltage (or 1 nV), and ...
+    double change_tolerance = 1e-6;
+    // ... the straight line used for each junction gives the current of the
+    // real curve to within this share.
+    double device_tolerance = 1e-9;
+    // For experiments:
+    bool limit_junctions = true;
+    bool help = true;           // try gmin stepping, source stepping, then settling
+    Help only = Help::None;     // skip straight to one of them
+};
+
 struct DcSettings {
     // Largest mismatch allowed in any equation, relative to the size of the
     // terms in that equation.
@@ -26,6 +50,7 @@ struct DcSettings {
     double fail_error = 1e-3;  // 0.1%, the project's DC accuracy target
     // Unknowns allowed. The dense matrix needs 8 n^2 bytes: 32 MB at 2000.
     std::size_t max_unknowns = 2000;
+    NewtonSettings newton;
 };
 
 struct NodeVoltage {
@@ -34,9 +59,9 @@ struct NodeVoltage {
 };
 
 struct PartCurrent {
-    std::string part;
+    std::string part;  // for a transistor "Q1.c", "Q1.b" and "Q1.e"
     PartKind kind = PartKind::Resistor;
-    double amperes = 0.0;  // positive from the part's first node to its second
+    double amperes = 0.0;  // positive from first node to second; see Part
 };
 
 struct DcResult {
@@ -50,8 +75,11 @@ struct DcResult {
     // Largest net current into any node, in amperes, summed part by part
     // rather than taken from the matrix (Kirchhoff's current law).
     double kcl_error = 0.0;
-    // Estimated relative rounding error in the solution.
+    // Estimated relative error in the solution, from rounding and from
+    // stopping the iterations.
     double estimated_error = 0.0;
+    int iterations = 0;  // Newton iterations; 0 for a linear circuit
+    Help help = Help::None;
 };
 
 DcResult solve_dc(const Circuit& circuit, const DcSettings& settings = {});

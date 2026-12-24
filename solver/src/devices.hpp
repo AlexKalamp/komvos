@@ -1,0 +1,77 @@
+#pragma once
+// Diodes and transistors: their curves, and the straight lines that stand in
+// for them during one Newton iteration. Private to the solver.
+
+#include <vector>
+
+#include "komvos/netlist.hpp"
+#include "mna.hpp"
+
+namespace komvos {
+
+// Temperature is fixed at 27 degrees C, the SPICE default. Vt = k T / q.
+inline constexpr double thermal_voltage = 1.380649e-23 * 300.15 / 1.602176634e-19;  // 0.02586 V
+
+// A tiny conductance across every junction, as in SPICE. Without it, a node
+// between two blocking diodes would have no defined voltage.
+inline constexpr double junction_gmin = 1e-12;  // siemens
+
+// Rounding in the currents of a circuit with junctions is compared with at
+// least this much. A blocking junction leaks picoamperes, set by the arbitrary
+// gmin above, so errors far below that say nothing about the circuit.
+inline constexpr double leakage_scale = 1e-9;  // amperes
+// Likewise for voltages: with every source at zero, all that is left is dust.
+inline constexpr double dust_scale = 1e-6;  // volts
+
+// Every nonlinear current is a sum of junction currents,
+//   I(v) = IS (exp(v / (N Vt)) - 1).
+//   Diode:  i = I(v) + gmin v
+//   Transistor (Ebers-Moll, transport form), with F = I(vbe) and R = I(vbc):
+//     ic = F - R - R / BR - gmin vbc
+//     ib = F / BF + R / BR + gmin vbe + gmin vbc
+//     ie = -(ic + ib)
+// No charge is stored, so nothing here depends on time.
+class Devices {
+public:
+    explicit Devices(const Circuit& circuit);
+    bool empty() const { return junctions_.empty(); }
+
+    // Junction voltages, in a fixed order: one per diode (anode to cathode), two
+    // per transistor (base to emitter, base to collector).
+    std::vector<double> voltages(const std::vector<double>& node_volts) const;
+    // Where to begin when nothing is known: diodes and base-emitter junctions
+    // at the knee of their curve.
+    std::vector<double> starting_point() const;
+    // Junctions as in a working circuit, carrying the given current.
+    std::vector<double> conducting(double amperes) const;
+
+    // Replaces each curve by its tangent at these junction voltages.
+    void linearise(const std::vector<double>& at, Terms& terms) const;
+
+    // Moves from `at` towards `wanted`, but not so far that the exponential
+    // explodes. Returns true if any junction was held back.
+    bool limit(const std::vector<double>& at, std::vector<double>& wanted) const;
+
+    struct Mismatch {
+        bool within = false;            // every current within the tolerance
+        std::vector<double> by_node;    // amperes, sum of absolute differences
+        double largest = 0.0;
+    };
+    // Compares the currents of a solution, which lie on the tangents, with the
+    // real curves.
+    Mismatch mismatch(const Mna& mna, const Solution& solution, const std::vector<double>& at, const Terms& terms,
+                      double tolerance) const;
+
+private:
+    struct Junction {
+        NodeId plus, minus;
+        double saturation;  // amperes
+        double scale;       // N Vt, in volts
+        double knee;        // volts; where the curve bends most
+        bool starts_on;
+    };
+    const Circuit& circuit_;
+    std::vector<Junction> junctions_;
+};
+
+}  // namespace komvos
