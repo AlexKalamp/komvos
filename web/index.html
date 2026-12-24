@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="A DC circuit solver written in C++, running in your browser." />
+    <link rel="icon" href="../assets/icon.svg" />
+    <title>Komvos</title>
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Komvos</h1>
+      <p>Type a circuit of resistors and DC sources. A C++ solver works it out on your device.</p>
+    </header>
+    <main>
+      <section aria-label="Circuit">
+        <label for="examples">Example</label>
+        <select id="examples"></select>
+        <label for="netlist">Netlist</label>
+        <textarea id="netlist" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <p>
+          <button id="run">Run</button>
+          <button id="cancel" disabled>Cancel</button>
+          <span class="hint">or Ctrl/⌘ + Enter</span>
+        </p>
+      </section>
+      <section id="output" aria-label="Results" aria-live="polite"></section>
+    </main>
+  </body>
+</html>
