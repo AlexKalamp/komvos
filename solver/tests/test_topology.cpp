@@ -57,12 +57,12 @@ TEST_CASE("voltage source loops name exactly the sources in the loop") {
         const auto e = check("V1 a 0 5\nV2 a 0 5\nR1 a 0 1k\n");
         REQUIRE(e.size() == 1);
         CHECK(e[0].code == Code::VoltageSourceLoop);
-        CHECK(sorted(e[0].parts) == Names{"V1", "V2"});
+        CHECK(e[0].parts == Names{"V1", "V2"});  // in netlist order
     }
     SECTION("three in a loop, with a fourth source hanging off it") {
         const auto e = check("V1 a 0 5\nV4 c a 1\nV2 b a 3\nV3 b 0 9\nR1 c 0 1k\n");
         REQUIRE(e.size() == 1);
-        CHECK(sorted(e[0].parts) == Names{"V1", "V2", "V3"});
+        CHECK(e[0].parts == Names{"V1", "V2", "V3"});
     }
     SECTION("both ends on one node") {
         const auto e = check("V1 a a 5\nR1 a 0 1k\n");

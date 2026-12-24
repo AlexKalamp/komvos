@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "komvos/dc.hpp"
+#include "komvos/value.hpp"
 
 using emscripten::val;
 
@@ -75,6 +76,10 @@ JsDcResult solve_dc(const std::string& netlist) {
 }  // namespace
 
 EMSCRIPTEN_BINDINGS(komvos) {
+    emscripten::register_optional<double>();
+    // Lets the tests check that the page reads values exactly as the solver does.
+    emscripten::function("parseValue", +[](const std::string& text) { return komvos::parse_value(text); });
+
     // Volts are relative to ground. Amperes are positive from a part's first
     // node to its second. nodes[i] goes with voltages[i], parts[i] with currents[i].
     emscripten::register_type<JsDcResult>("DcResult", R"({

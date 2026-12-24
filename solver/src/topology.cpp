@@ -98,6 +98,11 @@ void find_voltage_source_loops(const Circuit& circuit, std::vector<Diagnostic>& 
             parts.push_back(reached.at(n).second->name);
             nodes.push_back(circuit.nodes[reached.at(n).first]);
         }
+        // List the sources in netlist order, which is how people think of them.
+        std::vector<std::string> ordered;
+        for (const Part& p : circuit.parts)
+            if (std::find(parts.begin(), parts.end(), p.name) != parts.end()) ordered.push_back(p.name);
+        parts = std::move(ordered);
         std::string message =
             parts.size() == 1
                 ? source.name + " has both ends on node " + nodes[0]
