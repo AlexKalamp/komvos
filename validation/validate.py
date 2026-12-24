@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Compares Komvos with exact formulas and with saved ngspice results.
+
+Usage: python3 validation/validate.py [--komvos PATH] [--write]
+--write saves the table to validation/results.md. Exits with 1 on any miss.
+"""
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from exact import EXACT
+
+HERE = Path(__file__).resolve().parent
+
+# Against ngspice (SPEC.md section 7): within 0.1%, or within a floor for
+# values near zero. Against exact formulas: a much stricter limit.
+NGSPICE_RELATIVE, NGSPICE_FLOOR = 1e-3, {"V": 1e-6, "A": 1e-9}
+EXACT_RELATIVE, EXACT_FLOOR = 1e-9, {"V": 1e-12, "A": 1e-15}
+
+# What each circuit in errors/ must report.
+EXPECTED_ERRORS = {
+    "no-ground": {"no-ground"},
+    "floating-island": {"floating-node"},
+    "floating-current-source": {"floating-node"},
+    "parallel-sources": {"voltage-source-loop"},
+    "source-loop": {"voltage-source-loop"},
+    "bad-values": {"invalid-value", "duplicate-name", "unsupported"},
+}
+
+
+def solve(komvos, path):
+    done = subprocess.run([komvos, "--json", path], capture_output=True, text=True, timeout=30)
+    if done.returncode not in (0, 1):
+        raise RuntimeError(f"komvos crashed on {path.name}:\n{done.stderr}")
+    return json.loads(done.stdout)
+
+
+class Comparison:
+    """Worst error over all values, and whether every value is within limits."""
+
+    def __init__(self, ours, reference, relative, floor):
+        self.count, self.passed = 0, True
+        self.worst = {"V": 0.0, "A": 0.0}
+        self.worst_relative = 0.0
+        for unit, mine, theirs in zip("VA", ours, reference):
+            theirs = {name.lower(): value for name, value in theirs.items()}
+            if mine.keys() != theirs.keys():
+                raise ValueError(f"names differ: {sorted(mine.keys() ^ theirs.keys())}")
+            for name, value in theirs.items():
+                error = float(abs(type(value)(mine[name]) - value))
+                self.count += 1
+                self.worst[unit] = max(self.worst[unit], error)
+                # Values under the floor have no meaningful relative error.
+                if abs(value) > floor[unit]:
+                    self.worst_relative = max(self.worst_relative, error / float(abs(value)))
+                if not error <= max(relative * float(abs(value)), floor[unit]):
+                    self.passed = False
+
+    def cells(self):
+        return (f"{self.worst['V']:.1e} V | {self.worst['A']:.1e} A | {self.worst_relative:.1e} | "
+                f"{'pass' if self.passed else '**FAIL**'}")
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    options.add_argument("--komvos", default=HERE.parent / "build" / "komvos")
+    options.add_argument("--write", action="store_true", help="save the table to validation/results.md")
+    options = options.parse_args()
+
+    ok = True
+    exact_rows, ngspice_rows, versions = [], [], set()
+    circuits = sorted((HERE / "circuits").glob("*.cir"))
+    for path in circuits:
+        result = solve(options.komvos, path)
+        status = result["status"]  # "warning" is usable: it must meet the same limits
+        if status == "failed":
+            ok = False
+            for rows in (exact_rows, ngspice_rows):
+                rows.append(f"| {path.stem} | failed | | | | | **FAIL** |")
+            continue
+        ours = ({k.lower(): v for k, v in result["voltages"].items()},
+                {k.lower(): v for k, v in result["currents"].items() if k[0] in "vV"})
+
+        if path.stem in EXACT:
+            c = Comparison(ours, EXACT[path.stem](), EXACT_RELATIVE, EXACT_FLOOR)
+            exact_rows.append(f"| {path.stem} | {status} | {c.count} | {c.cells()} |")
+            ok &= c.passed
+        else:
+            exact_rows.append(f"| {path.stem} | {status} | | | | | no formula |")
+
+        reference = json.loads((HERE / "reference" / f"{path.stem}.json").read_text())
+        if reference["circuit_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+            sys.exit(f"{path.name} changed since ngspice ran: run validation/make_reference.py")
+        versions.add(reference["ngspice_version"])
+        c = Comparison(ours, (reference["voltages"], reference["currents"]), NGSPICE_RELATIVE, NGSPICE_FLOOR)
+        ngspice_rows.append(f"| {path.stem} | {status} | {c.count} | {c.cells()} |")
+        ok &= c.passed
+
+    error_rows = []
+    for path in sorted((HERE / "errors").glob("*.cir")):
+        result = solve(options.komvos, path)
+        codes = {d["code"] for d in result["diagnostics"]}
+        good = result["status"] == "failed" and codes == EXPECTED_ERRORS[path.stem] and not result["voltages"]
+        error_rows.append(f"| {path.stem} | {', '.join(sorted(codes))} | {'pass' if good else '**FAIL**'} |")
+        ok &= good
+
+    header = "| Circuit | Status | Values | Worst voltage error | Worst current error | Worst relative error | Result |\n|---|---|---|---|---|---|---|\n"
+    report = f"""# Validation results: linear DC
+
+Generated by `validation/validate.py --write`. Do not edit by hand.
+Every circuit in `validation/circuits` is listed, whether it passes or not.
+
+## Against exact formulas
+
+Limit: relative error {EXACT_RELATIVE:g}, or {EXACT_FLOOR['V']:g} V / {EXACT_FLOOR['A']:g} A for values near zero.
+
+{header}{chr(10).join(exact_rows)}
+
+## Against ngspice {', '.join(sorted(versions))}
+
+Limit: relative error {NGSPICE_RELATIVE:g}, or {NGSPICE_FLOOR['V']:g} V / {NGSPICE_FLOOR['A']:g} A for values near zero.
+
+{header}{chr(10).join(ngspice_rows)}
+
+## Circuits that must be refused
+
+| Circuit | Reported | Result |
+|---|---|---|
+{chr(10).join(error_rows)}
+"""
+    print(report)
+    if options.write:
+        (HERE / "results.md").write_text(report)
+    print("ALL PASS" if ok else "FAILURES FOUND")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+{
+ "ngspice_version": "47",
+ "circuit_sha256": "6eafdd6fcc309b04cf6ff952af6244783ce6c1b6eb3d4ec927f5e08eaacfbd96",
+ "voltages": {
+  "a": 4.999999999999999,
+  "b": -8.881784197001252e-16
+ },
+ "currents": {
+  "v1": -4.440892098500626e-19
+ }
+}
