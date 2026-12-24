@@ -3,6 +3,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
+import { normalise } from "../src/circuit/drawing";
+import { EXAMPLES } from "../src/circuit/examples";
+import { toNetlist } from "../src/circuit/netlist";
+import { parseValue } from "../src/circuit/value";
 import createKomvos, { type MainModule } from "../src/wasm/komvos.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -75,4 +79,26 @@ test("a circuit big enough to make WebAssembly memory grow", () => {
 test("text that is not a netlist", () => {
   expect(expectSame("καλημέρα\n\"quoted\" \\ text\n")).toBe("failed");
   expect(expectSame("")).toBe("failed");
+});
+
+test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
+  const drawn = komvos.solveDc(toNetlist(normalise(drawing)));
+  const validated = komvos.solveDc(readFileSync(new URL(`validation/${source}.cir`, root), "utf8"));
+  expect(drawn.status).toBe(validated.status);
+  expect(drawn.diagnostics.map((d) => d.code)).toEqual(validated.diagnostics.map((d) => d.code));
+  // Node names differ, so compare currents, which carry the part names.
+  const largest = Math.max(...validated.currents.map(Math.abs), 0);
+  expect([...drawn.parts].sort()).toEqual([...validated.parts].sort());
+  drawn.parts.forEach((name, i) => {
+    const want = validated.currents[validated.parts.indexOf(name)]!;
+    expect(Math.abs(drawn.currents[i]! - want), name).toBeLessThanOrEqual(1e-12 * largest);
+  });
+});
+
+test("the page and the solver read values alike", () => {
+  const numbers = ["1", "-2.5", "+3", ".5", "5.", "1e3", "1.5E-3", "", "-", ".", "1e", "1e+", "4k7", "1..2", "0x10", "nan", "inf", "1e999", "1,5", "1e308"];
+  const scales = ["", "t", "G", "meg", "MEG", "k", "m", "M", "u", "n", "p", "f", "x", "mil"];
+  const units = ["", "ohm", "Ohms", "V", "volts", "a", "A", " ", "s"];
+  for (const n of numbers) for (const s of scales) for (const u of units)
+    expect(parseValue(n + s + u), `"${n + s + u}"`).toBe(komvos.parseValue(n + s + u));
 });
