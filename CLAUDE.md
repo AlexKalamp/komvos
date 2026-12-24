@@ -35,4 +35,6 @@ A circuit simulator in the browser, with its own C++ solver compiled to WebAssem
 ## Commands (update as the project grows)
 - Configure and build: `cmake -S solver -B build && cmake --build build`
 - Solver tests: `ctest --test-dir build --output-on-failure`
+- Solve a circuit: `./build/komvos validation/circuits/01-divider.cir`
+- Accuracy table: `python3 validation/validate.py` (`--write` saves it; `validation/make_reference.py` reruns ngspice)
 - Site: `cd web && npm run dev`
