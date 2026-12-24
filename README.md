@@ -6,9 +6,9 @@ A circuit simulator with its own C++ solver, running in the browser.
 
 **[Try it live](https://alexkalamp.github.io/komvos/)**
 
-**Current state: Milestone 3 of 8.** You can draw a circuit of resistors, voltage
-sources and current sources, see its DC voltages and currents, and share it as a
-link. Capacitors, inductors and waveforms come next.
+**Current state: Milestone 4 of 8.** You can draw a circuit of resistors, capacitors,
+inductors and sources, see its DC voltages and currents, plot how they change over
+time, and share it as a link. Diodes come next.
 
 ## Build and run
 
@@ -16,7 +16,8 @@ Needs a C++20 compiler and CMake 3.24 or newer. The first build downloads Catch2
 
 ```sh
 cmake -S solver -B build && cmake --build build -j
-./build/komvos validation/circuits/01-divider.cir
+./build/komvos validation/circuits/01-divider.cir                 # DC
+./build/komvos validation/transient/03-rlc-underdamped.cir         # over time; --csv for every value
 ctest --test-dir build --output-on-failure
 ```
 
@@ -36,12 +37,16 @@ npm run build && npm run test:browser   # needs Google Chrome
 
 | Action | How |
 |---|---|
-| Place a part | `R` resistor, `V` voltage source, `I` current source, `G` ground, then click |
+| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `G` ground, then click |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Rotate, delete | Space, Delete |
 | Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
 | Run | Ctrl/Cmd + Enter. Results then follow every edit |
 | Look around | Drag the background. Pinch a trackpad, or hold Ctrl/Cmd and scroll, to zoom |
+
+In **Transient**, the plot appears below the drawing. Move along it to read every
+curve, and the drawing shows the same moment. Click to leave the cursor there, or
+drag to measure an interval. By keyboard: arrows, and Shift + arrows to measure.
 
 Arrow keys move the pointer while placing or wiring, and Enter clicks. Phones can
 open and run circuits but not draw them.
@@ -54,6 +59,11 @@ V1 in  0   10      ; name, + node, - node, volts
 R1 in  out 1k      ; name, node, node, ohms
 R2 out 0   3k
 I1 0   out 1m      ; pushes 1 mA into "out"
+C1 out 0   1u IC=2 ; farads, starting at 2 V (0 if left out)
+L1 out x   10m     ; henries; IC= is the starting current
+V2 x   0   SIN(0 1 1k)                  ; middle, amplitude, hertz
+V3 y   0   PULSE(0 5 0 1u 1u 500u 1m)   ; low, high, delay, rise, fall, time at high, period
+.tran 10u 5m uic   ; largest step, stop time; uic uses the IC values
 .end
 ```
 
@@ -61,16 +71,23 @@ I1 0   out 1m      ; pushes 1 mA into "out"
 - Suffixes: `t g meg k m u n p f`. Both `m` and `M` mean milli.
 - Current is positive when it enters a part at its first node, as in SPICE. A
   battery that powers a circuit therefore shows a negative current.
+- Without a `.tran` line you get DC, where capacitors are open and inductors are
+  wires. Without `uic`, a transient starts from that DC answer.
 - Unlike SPICE, the first line is not a title.
 
 ## Accuracy
 
 [validation/results.md](validation/results.md) compares every validation circuit
-with exact formulas and ngspice, including misses. To rebuild it:
+with exact formulas and ngspice, including misses.
+[validation/results-transient.md](validation/results-transient.md) does the same for
+waveforms. To rebuild them:
 
 ```sh
 python3 validation/make_reference.py        # needs ngspice
 python3 validation/validate.py --write
+python3 validation/make_transient_reference.py   # needs ngspice
+python3 validation/validate_transient.py --write
+python3 validation/random_circuits.py       # needs ngspice: 200 random circuits
 ```
 
 See [docs/how-it-works.md](docs/how-it-works.md) for an explanation of the solver.
