@@ -25,6 +25,7 @@ bool Newton::solve_by_settling(const Terms& base, const std::vector<double>& gue
 bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::vector<double> at) {
     terms = base;
     std::vector<double> before;  // node voltages of the previous iteration
+    double last_change = INFINITY;
     for (int i = 0; i < settings_.max_iterations; ++i) {
         failure = Code::SingularMatrix;
         devices_.linearise(at, terms);
@@ -40,10 +41,13 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         ++iterations;
         failure = Code::NoConvergence;
 
-        bool settled = !before.empty();
-        const double allowed = settings_.change_tolerance * largest_magnitude(solution.volts) + 1e-9;
-        for (std::size_t n = 0; settled && n < before.size(); ++n)
-            settled = std::abs(solution.volts[n] - before[n]) <= allowed;
+        double change_now = before.empty() ? INFINITY : 0.0;
+        for (std::size_t n = 0; n < before.size(); ++n)
+            change_now = std::max(change_now, std::abs(solution.volts[n] - before[n]));
+        const bool stalled = change_now >= 0.5 * last_change;
+        const double largest = largest_magnitude(solution.volts);
+        const bool settled = change_now <= (stalled ? settings_.stalled_tolerance : settings_.change_tolerance) * largest + 1e-9;
+        last_change = change_now;
         before = solution.volts;
 
         std::vector<double> wanted = devices_.voltages(solution.volts);
@@ -147,10 +151,19 @@ Diagnostic Newton::explain(const std::string& when) const {
     return {Severity::Error, Code::NoConvergence, std::move(message), 0, std::move(parts), {}};
 }
 
-void Newton::add_mismatch(Mna::Checks& checks) const {
-    if (devices_.empty()) return;
-    for (NodeId n = 1; n < circuit_.nodes.size(); ++n) checks.equation_bound[n - 1] += mismatch.by_node[n];
-    checks.kcl_error += *std::max_element(mismatch.by_node.begin(), mismatch.by_node.end());
+Mna::Rounding Newton::left_over() const {
+    if (devices_.empty()) return {};
+    const std::size_t voltages = circuit_.nodes.size() - 1;
+    std::vector<double> missing(mna_.size(), 0.0);
+    for (std::size_t i = 0; i < voltages; ++i) missing[i] = mismatch.by_node[i + 1];
+    const std::vector<double> error = lu->solve(std::move(missing));
+    Mna::Rounding out{0.0, mismatch.largest};
+    for (std::size_t i = 0; i < error.size(); ++i) {
+        double& worst = i < voltages ? out.volts : out.amperes;
+        // Written so that a NaN is kept.
+        if (!(std::abs(error[i]) <= worst)) worst = std::abs(error[i]);
+    }
+    return out;
 }
 
 }  // namespace komvos

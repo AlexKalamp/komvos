@@ -108,14 +108,18 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted) 
 
 Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, const std::vector<double>& at,
                                     const Terms& terms, double tolerance) const {
-    Mismatch out{true, std::vector<double>(circuit_.nodes.size(), 0.0), 0.0};
+    Mismatch out{true, std::vector<double>(circuit_.nodes.size(), 0.0), std::vector<double>(circuit_.nodes.size(), 0.0), 0.0};
     constexpr double epsilon = std::numeric_limits<double>::epsilon();
     const auto& volts = solution.volts;
-    const auto compare = [&](double real, double line, double rounding, std::initializer_list<NodeId> nodes) {
-        const double difference = std::abs(real - line);
+    const auto compare = [&](double real, double line, double rounding, NodeId from, NodeId to) {
+        const double missing = real - line, difference = std::abs(missing);
         // Written so that a NaN fails.
-        if (!(difference <= tolerance * std::abs(real) + 16.0 * epsilon * rounding)) out.within = false;
-        for (NodeId n : nodes) out.by_node[n] += difference;
+        if (!(difference <= tolerance * std::abs(real) + 16.0 * epsilon * rounding + negligible_current)) out.within = false;
+        // What leaves one node enters the other.
+        out.by_node[from] += missing;
+        out.by_node[to] -= missing;
+        out.total[from] += difference;
+        out.total[to] += difference;
         out.largest = std::max(out.largest, difference);
     };
     std::size_t j = 0, q = 0;
@@ -127,7 +131,7 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
         if (p.kind == PartKind::Diode) {
             const double v = volts[p.a] - volts[p.b];
             const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j++]);
-            compare(diode(p.model, v), solution.amperes[first], terms.slope[k] * size + p.model.saturation, {p.a, p.b});
+            compare(diode(p.model, v), solution.amperes[first], terms.slope[k] * size + p.model.saturation, p.a, p.b);
         } else if (p.kind == PartKind::Npn) {
             const TransistorLine& t = terms.transistors[q++];
             const auto [collector, base] = transistor(p.model, volts[p.b] - volts[p.c], volts[p.b] - volts[p.a]);
@@ -135,8 +139,8 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             const double c = std::abs(volts[p.b]) + std::abs(volts[p.a]) + std::abs(at[j + 1]);
             j += 2;
             const double saturation = p.model.saturation * (1.0 + 1.0 / p.model.reverse_gain);
-            compare(collector, solution.amperes[first], std::abs(t.collector_vbe) * e + std::abs(t.collector_vbc) * c + saturation, {p.a, p.c});
-            compare(base, solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation, {p.b, p.c});
+            compare(collector, solution.amperes[first], std::abs(t.collector_vbe) * e + std::abs(t.collector_vbc) * c + saturation, p.a, p.c);
+            compare(base, solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation, p.b, p.c);
         }
     }
     return out;

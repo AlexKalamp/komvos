@@ -24,6 +24,10 @@ inline constexpr double leakage_scale = 1e-9;  // amperes
 // Likewise for voltages: with every source at zero, all that is left is dust.
 inline constexpr double dust_scale = 1e-6;  // volts
 
+// A share of a current that should be zero is unreachable. This much shifts even
+// a node held by gmin alone by less than 1 uV.
+inline constexpr double negligible_current = 1e-18;  // amperes
+
 // Every nonlinear current is a sum of junction currents,
 //   I(v) = IS (exp(v / (N Vt)) - 1).
 //   Diode:  i = I(v) + gmin v
@@ -55,7 +59,8 @@ public:
 
     struct Mismatch {
         bool within = false;            // every current within the tolerance
-        std::vector<double> by_node;    // amperes, sum of absolute differences
+        std::vector<double> by_node;    // net current missing at each node, in amperes, positive leaving it
+        std::vector<double> total;      // the same, but adding magnitudes
         double largest = 0.0;
     };
     // Compares the currents of a solution, which lie on the tangents, with the

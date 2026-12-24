@@ -8,8 +8,6 @@
 namespace komvos {
 namespace {
 
-bool has_branch(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor; }
-
 // Parts whose line passes through a known point close to the solution, so that
 // only the change matters and not the size of the voltages.
 bool follows_change(const Part& p) { return p.kind == PartKind::Capacitor || p.kind == PartKind::Diode; }
@@ -75,7 +73,8 @@ std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const std:
     return out;
 }
 
-Mna::Mna(const Circuit& circuit) : circuit_(circuit), voltages_(circuit.nodes.size() - 1), size_(voltages_) {
+Mna::Mna(const Circuit& circuit, bool capacitor_branches)
+    : circuit_(circuit), capacitor_branches_(capacitor_branches), voltages_(circuit.nodes.size() - 1), size_(voltages_) {
     std::size_t currents = 0;
     for (const Part& p : circuit.parts) {
         branch_row_.push_back(has_branch(p) ? size_++ : 0);
@@ -272,7 +271,7 @@ Mna::Checks Mna::check(const Matrix& a, const RightSide& b, const std::vector<do
         if (p.kind == PartKind::Resistor) {
             size = terms.slope[k] * (std::abs(solution.volts[p.a]) + std::abs(solution.volts[p.b]));
             part_noise = terms.slope[k] * peak_voltage;
-        } else if (follows_change(p)) {
+        } else if (follows_change(p) && !has_branch(p)) {
             size += std::abs(terms.offset[k]);
             // A tangent touches its curve at start, away from the guess.
             part_noise = terms.slope[k] * (volts_change + (p.kind == PartKind::Diode ? std::abs(terms.start[k]) : 0.0));

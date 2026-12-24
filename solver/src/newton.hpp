@@ -46,8 +46,11 @@ public:
     // Explains a NoConvergence failure, naming the parts to look at.
     Diagnostic explain(const std::string& when = "") const;
 
-    // Adds the mismatch to the checks, so that error estimates include it.
-    void add_mismatch(Mna::Checks& checks) const;
+    // The error the mismatch leaves in the solution: how far one more iteration
+    // would move it. This keeps the signs, unlike an estimate of rounding. What
+    // a diode's current misses at one end it misses at the other too, so it
+    // cannot shift a section that is joined to ground only by a blocking diode.
+    Mna::Rounding left_over() const;
 
 private:
     bool iterate(const Terms& base, const std::vector<double>& guess, std::vector<double> at);

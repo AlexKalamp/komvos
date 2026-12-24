@@ -13,8 +13,9 @@ namespace komvos {
 
 // What each part does during one solution, as a straight line. Entries are in
 // netlist order. With v = V(a) - V(b) and i flowing from a to b:
-//   resistor, capacitor, current source, diode:  i = slope * (v - start) + offset
+//   resistor, capacitor (*), current source, diode:  i = slope * (v - start) + offset
 //   inductor, voltage source:                    v = slope * (i - start) + offset
+// (*) or the second form: see Mna.
 // start is where a capacitor or inductor was at the previous time. It is kept
 // apart from offset because a short time step makes slope huge: v and start are
 // then almost equal, and slope * v - slope * start would lose every digit.
@@ -59,7 +60,12 @@ struct Solution {
 // and so is the rounding in it.
 class Mna {
 public:
-    explicit Mna(const Circuit& circuit);
+    // capacitor_branches: give every capacitor a current unknown, with
+    //   v = slope * (i - start) + offset
+    // as for an inductor. A short time step makes a capacitor's conductance huge,
+    // and in a node row that would drown the picosiemens of blocking junctions,
+    // which can be all that sets the voltage of a floating section.
+    explicit Mna(const Circuit& circuit, bool capacitor_branches = false);
     std::size_t size() const { return size_; }
 
     // Terms for DC, with sources at time zero: capacitors carry no current and
@@ -113,7 +119,12 @@ public:
     Rounding rounding(const Lu& lu, const std::vector<double>& equation_bound, const Solution& solution) const;
 
 private:
+    bool has_branch(const Part& p) const {
+        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || (capacitor_branches_ && p.kind == PartKind::Capacitor);
+    }
+
     const Circuit& circuit_;
+    const bool capacitor_branches_;
     std::size_t voltages_ = 0;             // node-voltage unknowns
     std::size_t size_ = 0;
     std::vector<std::size_t> branch_row_;  // by part; used by sources and inductors

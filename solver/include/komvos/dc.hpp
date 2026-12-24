@@ -32,6 +32,9 @@ struct NewtonSettings {
     // Converged when, in one iteration, no node voltage changed by more than this
     // share of the largest voltage (or 1 nV), and ...
     double change_tolerance = 1e-6;
+    // If the changes stop shrinking, they are rounding, which is estimated and
+    // judged separately (see estimated_error). Then this much is accepted.
+    double stalled_tolerance = 1e-4;
     // ... the straight line used for each junction gives the current of the
     // real curve to within this share.
     double device_tolerance = 1e-9;

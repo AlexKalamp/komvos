@@ -30,7 +30,7 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 16-npn-switch | solved | 952 | | | | no formula |
 | 17-common-emitter | solved | 466 | | | | no formula |
 | 18-relay-driver | solved | 770 | | | | no formula |
-| 19-voltage-doubler | solved | 2294 | | | | no formula |
+| 19-voltage-doubler | solved | 2296 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -57,4 +57,4 @@ own points, as on the plot.
 | 16-npn-switch | solved | 952 | 3174 | 0.04% | V(c) at 0.000102 s | pass |
 | 17-common-emitter | solved | 466 | 3381 | 0.13% | V(e) at 0.00404 s | pass |
 | 18-relay-driver | solved | 770 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
-| 19-voltage-doubler | solved | 2294 | 1932 | 0.079% | I(v1) at 0.00873 s | pass |
+| 19-voltage-doubler | solved | 2296 | 1932 | 0.08% | I(v1) at 0.00873 s | pass |

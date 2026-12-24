@@ -59,10 +59,15 @@ double second_difference(double t0, double y0, double t1, double y1, double t2, 
     return ((y2 - y1) / (t2 - t1) - (y1 - y0) / (t1 - t0)) / (t2 - t0);
 }
 
+bool has_junctions(const Circuit& circuit) {
+    return std::any_of(circuit.parts.begin(), circuit.parts.end(),
+                       [](const Part& p) { return p.kind == PartKind::Diode || p.kind == PartKind::Npn; });
+}
+
 class Simulation {
 public:
     Simulation(const Circuit& circuit, const TransientSettings& settings)
-        : circuit_(circuit), settings_(settings), mna_(circuit), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
+        : circuit_(circuit), settings_(settings), mna_(circuit, has_junctions(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
           newton_(circuit, mna_, settings.checks.newton), nonlinear_(!newton_.devices().empty()) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
@@ -144,6 +149,13 @@ private:
         const bool trapezoidal = method == Method::Trapezoidal;
         for (const Memory& m : memories_) {
             const double slope = (trapezoidal ? 2.0 : 1.0) * m.value / h;
+            if (nonlinear_ && m.capacitor) {
+                // The same line, solved for the voltage: see Mna.
+                terms_.slope[m.part] = 1.0 / slope;
+                terms_.start[m.part] = trapezoidal ? -m.value * m.rate : 0.0;
+                terms_.offset[m.part] = m.state;
+                continue;
+            }
             terms_.slope[m.part] = slope;
             terms_.start[m.part] = m.state;
             terms_.offset[m.part] = trapezoidal ? -m.value * m.rate : 0.0;
@@ -202,11 +214,16 @@ private:
                                               std::max(largest_current_, expected_current_));
         if (!checks.passed)
             return Failure{Code::Inaccurate, "the solution does not satisfy the circuit equations closely enough at " + at(time)};
-        if (nonlinear_) newton_.add_mismatch(checks);
+        if (nonlinear_) checks.kcl_error += largest_magnitude(newton_.mismatch.total);
         if (!trial) result_.kcl_error = std::max(result_.kcl_error, checks.kcl_error);
         // One estimate per matrix: it depends mostly on the matrix.
         if (!trial && (nonlinear_ || !rounding_known_)) {
-            const Mna::Rounding rounding = mna_.rounding(lu, checks.equation_bound, solution_);
+            Mna::Rounding rounding = mna_.rounding(lu, checks.equation_bound, solution_);
+            if (nonlinear_) {
+                const Mna::Rounding more = newton_.left_over();
+                rounding.volts += more.volts;
+                rounding.amperes += more.amperes;
+            }
             // Written so that a NaN is kept, and fails later.
             if (!(rounding.volts <= result_.voltage_error)) result_.voltage_error = rounding.volts;
             if (!(rounding.amperes <= result_.current_error)) result_.current_error = rounding.amperes;

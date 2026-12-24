@@ -105,7 +105,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
     const double largest_current = largest_magnitude(solution.amperes);
     Mna::Checks checks = mna.check(newton.matrix, newton.right_side, newton.change, solution, newton.terms,
                                    settings.equation_tolerance, largest_voltage, largest_current);
-    newton.add_mismatch(checks);
+    if (!newton.devices().empty()) checks.kcl_error += largest_magnitude(newton.mismatch.total);
     result.equation_error = checks.equation_error;
     result.kcl_error = checks.kcl_error;
     if (!checks.passed)
@@ -115,9 +115,13 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) {
     // Small mismatches can still hide a large error when the circuit is
     // sensitive, so estimate that too.
     const bool junctions = !newton.devices().empty();
-    result.estimated_error = mna.rounding_error(*newton.lu, checks.equation_bound,
-                                               junctions ? std::max(largest_voltage, dust_scale) : largest_voltage,
-                                               junctions ? std::max(largest_current, leakage_scale) : largest_current);
+    const double volts = junctions ? std::max(largest_voltage, dust_scale) : largest_voltage;
+    const double amperes = junctions ? std::max(largest_current, leakage_scale) : largest_current;
+    result.estimated_error = mna.rounding_error(*newton.lu, checks.equation_bound, volts, amperes);
+    if (junctions) {
+        const Mna::Rounding more = newton.left_over();
+        result.estimated_error += std::max(more.volts / volts, more.amperes / amperes);
+    }
     if (!(result.estimated_error <= settings.fail_error))
         return fail(result, Code::Inaccurate,
                     "estimated rounding error " + number(result.estimated_error) +

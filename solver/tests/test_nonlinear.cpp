@@ -319,3 +319,19 @@ TEST_CASE("no convergence names the part that nothing protects") {
     REQUIRE(has(r.diagnostics, Code::NoConvergence));
     CHECK(r.diagnostics[0].parts == std::vector<std::string>{"Q1"});
 }
+
+TEST_CASE("a load held only by one blocking diode still has a solution") {
+    // A bridge rectifier whose load is not wired to ground. All that fixes its
+    // voltage is a picosiemens or so, next to a large capacitor.
+    const auto circuit = parse_netlist("V1 a b SIN(0 10 50)\nD1 a p DX\nD2 b p DX\nD3 m a DX\nD4 0 b DX\nR1 p m 1k\nC1 p m 47u\n" + models).circuit;
+    TransientSettings settings;
+    settings.stop = 0.1;
+    const auto r = solve_transient(circuit, settings);
+    REQUIRE(r.status != Status::Failed);
+    // No current can return through ground, so the load sees only the half
+    // waves that D2 and D3 pass: a peak of 10 V less two junctions.
+    const auto &p = wave(r, "p"), &m = wave(r, "m");
+    double most = 0.0;
+    for (std::size_t t = 0; t < p.size(); ++t) most = std::max(most, p[t] - m[t]);
+    CHECK_THAT(most, WithinAbs(8.5, 0.2));
+}
