@@ -1,0 +1,214 @@
+// Draws a circuit as SVG. Knows nothing about the mouse or keyboard.
+import { type Drawing, type Part, type Point, ends, key, meetings, pins } from "../circuit/drawing";
+import type { Nets } from "../circuit/netlist";
+import { UNITS, parseValue } from "../circuit/value";
+import { engineering } from "../format";
+import type { Readings } from "./results";
+
+/** Drawing units per grid step. */
+export const STEP = 20;
+
+type Attributes = Record<string, string | number>;
+
+/** Text is always added as text, never as markup: circuits may come from others. */
+export function svg(tag: string, attributes: Attributes = {}, ...children: (Node | string)[]): SVGElement {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
+}
+
+export interface Scene {
+  readonly drawing: Drawing;
+  readonly nets: Nets;
+  readonly readings: Readings | undefined;
+  readonly selectedPart: string | undefined;
+  readonly selectedWires: ReadonlySet<number>;
+  readonly badParts: ReadonlySet<string>;
+  readonly badNets: ReadonlySet<string>;
+}
+
+const NAMES = { R: "Resistor", V: "Voltage source", I: "Current source", G: "Ground" } as const;
+
+export function shownValue(part: Part): string {
+  const value = parseValue(part.value);
+  return value === undefined ? part.value : engineering(value, UNITS[part.kind]);
+}
+
+const ZIGZAG = "M-40 0H-30" + [0, 1, 2, 3, 4, 5].map((i) => `L${-25 + 10 * i} ${i % 2 ? 8 : -8}`).join("") + "L30 0H40";
+
+/** The symbol alone. Colours are for the first and second pin. */
+export function symbol(part: Part, first: string, second: string, body: string, id: string): SVGElement {
+  const group = svg("g", { transform: `translate(${part.x * STEP} ${part.y * STEP})` });
+  if (part.kind === "G") {
+    group.append(svg("path", { class: "w", d: "M0 0V10M-14 10H14M-9 16H9M-4 22H4", style: `stroke:${body}` }));
+    return group;
+  }
+  const turned = svg("g", { transform: `rotate(${90 * part.rot})` });
+  if (part.kind === "R") {
+    // The colour fades from one end's voltage to the other's.
+    turned.append(
+      svg("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: -30, y1: 0, x2: 30, y2: 0 },
+        svg("stop", { style: `stop-color:${first}` }), svg("stop", { offset: 1, style: `stop-color:${second}` })),
+      svg("path", { class: "w", d: ZIGZAG, stroke: `url(#${id})` }));
+  } else {
+    turned.append(
+      svg("path", { class: "w", d: "M-40 0H-18", style: `stroke:${first}` }),
+      svg("path", { class: "w", d: "M18 0H40", style: `stroke:${second}` }),
+      svg("circle", { class: "w", r: 18, style: `stroke:${body}` }));
+    if (part.kind === "I") turned.append(svg("path", { class: "w thin", d: "M-10 0H9M3 -6L10 0L3 6", style: `stroke:${body}` }));
+  }
+  group.append(turned);
+  if (part.kind === "V") {
+    const [a, b] = pins(part) as [Point, Point];
+    const dx = Math.sign(b[0] - a[0]) * 8, dy = Math.sign(b[1] - a[1]) * 8;
+    group.append(svg("path", {
+      class: "w thin", style: `stroke:${body}`,
+      d: `M${-dx - 5} ${-dy}h10M${-dx} ${-dy - 5}v10M${dx - 5} ${dy}h10`,
+    }));
+  }
+  return group;
+}
+
+interface Box { x: number; y: number; w: number; h: number }
+const overlap = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+function bodyBox(part: Part): Box {
+  const x = part.x * STEP, y = part.y * STEP;
+  if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
+  const across = part.kind === "R" ? 11 : 20;
+  return part.rot % 2 ? { x: x - across, y: y - 40, w: 2 * across, h: 80 } : { x: x - 40, y: y - across, w: 80, h: 2 * across };
+}
+
+/** Rough text width: good enough to keep labels apart. */
+const textWidth = (text: string) => text.length * 7.6 + 4;
+const LINE = 18;
+
+interface Label { lines: SVGElement[]; width: number; spots: Point[] }
+
+function flowArrow([dx, dy]: readonly [number, number]): SVGElement {
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return svg("path", { class: "flow", d: "M-5 -4.500L6 0L-5 4.500z", transform: `translate(6 -5) rotate(${angle})` });
+}
+
+function partLabels(part: Part, scene: Scene): Label[] {
+  const value = shownValue(part);
+  const lines = [svg("text", {}, svg("tspan", { class: "name" }, part.name), svg("tspan", { dx: 7 }, value))];
+  const widths = [textWidth(part.name + value) + 7];
+  const reading = scene.readings?.part(part);
+  if (reading) {
+    const text = engineering(Math.abs(reading.amperes), "A", 3);
+    const moving = reading.amperes !== 0;
+    const line = svg("g", {}, svg("text", { class: "quiet", x: moving ? 16 : 0 }, text));
+    if (moving) line.prepend(flowArrow(reading.flow));
+    lines.push(line);
+    widths.push(textWidth(text) + 16);
+  }
+  const x = part.x * STEP, y = part.y * STEP;
+  const side = part.kind === "R" ? 18 : 25;
+  if (part.rot % 2 === 0)
+    // Lying flat: the name goes above and the current below.
+    return lines.map((line, i) => {
+      const width = widths[i]!, above = y - side - LINE, below = y + side;
+      const heights = i === 0 ? [above, below] : [below, above, above - LINE];
+      return { lines: [line], width, spots: [0, 30, -30].flatMap((shift) => heights.map((h): Point => [x - width / 2 + shift, h])) };
+    });
+  const width = Math.max(...widths), height = lines.length * LINE;
+  const beside: Point[] = [[x + side, y - height / 2], [x - side - width, y - height / 2]];
+  const further: Point[] = [[x + side, y + 14], [x - side - width, y + 14], [x + side, y - 14 - height], [x - side - width, y - 14 - height]];
+  return [{ lines, width, spots: [...beside, ...further] }];
+}
+
+function netLabel(name: string, points: readonly Point[], scene: Scene): Label | undefined {
+  const volts = scene.readings?.netVolts(name);
+  if (volts === undefined || name === "0") return undefined;
+  const text = engineering(volts, "V", 3);
+  const line = svg("text", { class: "volts", style: `fill:${scene.readings!.colour(volts)}` },
+    svg("tspan", { class: "name" }, name), svg("tspan", { dx: 7 }, text));
+  const width = textWidth(name + text) + 9;
+  const anchors: Point[] = [...points];
+  for (const w of scene.drawing.wires)
+    if (scene.nets.at.get(key([w[0], w[1]])) === name) anchors.push([(w[0] + w[2]) / 2, (w[1] + w[3]) / 2]);
+  const spots = anchors.flatMap(([gx, gy]): Point[] => {
+    const x = gx * STEP, y = gy * STEP;
+    return [[x - width / 2, y - LINE - 6], [x + 9, y - LINE - 4], [x - width - 9, y - LINE - 4], [x + 9, y + 4],
+      [x - width - 9, y + 4], [x + 10, y - LINE / 2], [x - width - 10, y - LINE / 2]];
+  });
+  return { lines: [line], width, spots };
+}
+
+/** Puts each label where it covers least, in order of importance. */
+function placeLabels(scene: Scene): SVGElement[] {
+  const taken: Box[] = scene.drawing.parts.map(bodyBox);
+  const wires: Box[] = scene.drawing.wires.map(([x1, y1, x2, y2]) => ({
+    x: Math.min(x1, x2) * STEP - 3, y: Math.min(y1, y2) * STEP - 3,
+    w: Math.abs(x2 - x1) * STEP + 6, h: Math.abs(y2 - y1) * STEP + 6,
+  }));
+  const labels = [
+    ...scene.drawing.parts.filter((p) => p.kind !== "G").flatMap((p) => partLabels(p, scene)),
+    ...[...scene.nets.points].map(([name, points]) => netLabel(name, points, scene)).filter((l) => l !== undefined),
+  ];
+  return labels.map(({ lines, width, spots }) => {
+    const height = lines.length * LINE;
+    let best = spots[0]!, bestCost = Infinity;
+    spots.forEach((spot, i) => {
+      const box = { x: spot[0], y: spot[1], w: width, h: height };
+      const cost = i + [...taken, ...wires].reduce((sum, other) => sum + overlap(box, other), 0);
+      if (cost < bestCost) [best, bestCost] = [spot, cost];
+    });
+    taken.push({ x: best[0], y: best[1], w: width, h: height });
+    const group = svg("g", { class: "label", transform: `translate(${best[0].toFixed(1)} ${best[1].toFixed(1)})` });
+    lines.forEach((line, i) => group.append(svg("g", { transform: `translate(0 ${LINE * i + 13})` }, line)));
+    return group;
+  });
+}
+
+export function drawScene(scene: Scene): SVGElement {
+  const { drawing, nets, readings } = scene;
+  const colourAt = (p: Point) => {
+    const net = nets.at.get(key(p));
+    if (net !== undefined && scene.badNets.has(net)) return "var(--bad)";
+    return readings ? readings.colour(readings.netVolts(net)) : "var(--ink)";
+  };
+  const root = svg("g");
+
+  drawing.wires.forEach((w, i) => {
+    const [a] = ends(w);
+    const d = `M${w[0] * STEP} ${w[1] * STEP}L${w[2] * STEP} ${w[3] * STEP}`;
+    if (scene.selectedWires.has(i)) root.append(svg("path", { class: "halo", d }));
+    root.append(svg("path", { class: "w", d, style: `stroke:${colourAt(a)}` }), svg("path", { class: "hit", d, "data-wire": i }));
+  });
+
+  drawing.parts.forEach((part, i) => {
+    const [a, b = a] = pins(part) as [Point, Point?];
+    const bad = scene.badParts.has(part.name);
+    const box = bodyBox(part);
+    const reading = readings?.part(part);
+    const label = `${NAMES[part.kind]} ${part.name}` + (part.kind === "G" ? "" : `, ${shownValue(part)}`) +
+      (reading ? `, ${engineering(Math.abs(reading.amperes), "A", 3)}` : "");
+    const group = svg("g", {
+      class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,
+      "aria-pressed": String(scene.selectedPart === part.name),
+    });
+    const area = part.kind === "G" ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
+      w: box.w + (part.rot % 2 ? 10 : -10), h: box.h + (part.rot % 2 ? -10 : 10) };
+    group.append(
+      svg("rect", { class: scene.selectedPart === part.name ? "area selected" : "area", x: area.x, y: area.y, width: area.w, height: area.h, rx: 5 }),
+      symbol(part, bad ? "var(--bad)" : colourAt(a), bad ? "var(--bad)" : colourAt(b),
+        bad ? "var(--bad)" : part.kind === "G" ? colourAt(a) : "var(--ink)", `fade-${i}`));
+    root.append(group);
+  });
+
+  // A dot marks three or more things meeting; a ring, a pin with nothing on it.
+  const loose = new Set(drawing.parts.flatMap(pins).map(key));
+  for (const [k, met] of meetings(drawing)) {
+    const p = k.split(",").map(Number) as [number, number];
+    const at = { cx: p[0] * STEP, cy: p[1] * STEP };
+    if (met.wires + met.pins >= 3) root.append(svg("circle", { class: "dot", ...at, r: 4.6, style: `fill:${colourAt(p)}` }));
+    else if (met.wires + met.pins === 1 && loose.has(k)) root.append(svg("circle", { class: "loose", ...at, r: 3.6 }));
+  }
+  root.append(...placeLabels(scene));
+  return root;
+}

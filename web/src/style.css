@@ -1,35 +1,110 @@
 :root {
   color-scheme: light dark;
-  --ink: light-dark(#1c2126, #e4e7ea);
-  --quiet: light-dark(#5a646e, #9aa5b0);
-  --paper: light-dark(#ffffff, #15191d);
-  --field: light-dark(#f5f6f8, #1e2429);
-  --line: light-dark(#d3d8de, #39424b);
-  --good: light-dark(#17693a, #6fcf97);
+  --film: light-dark(#eef4f1, #1c2a2c);
+  --grid: light-dark(#bccfc6, #3a5051);
+  --bar: light-dark(#ffffff, #243538);
+  --ink: light-dark(#17303a, #e3eeea);
+  --quiet: light-dark(#526a72, #a0b5b5);
+  --line: light-dark(#cbd8d3, #3c5254);
+  --bad: light-dark(#c01f3a, #ff8b98);
   --warn: light-dark(#8a5200, #f2b45a);
-  --bad: light-dark(#b3261e, #ff8a80);
+  /* The voltage scale, from lowest to highest. */
+  --low: light-dark(#1f5fae, #6fb1ff);
+  --mid: light-dark(#8b3f9f, #d08be6);
+  --high: light-dark(#d2470c, #ff9a5c);
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 64rem; padding: 1.5rem 1rem; background: var(--paper); color: var(--ink);
-  font: 1rem/1.5 system-ui, sans-serif; }
-h1 { margin: 0; font-size: 1.5rem; }
-header p { margin: 0 0 1.5rem; color: var(--quiet); }
-main { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
-label { display: block; font-weight: 600; }
-select, textarea, button { font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line);
-  border-radius: 4px; padding: 0.4rem 0.6rem; }
-select { width: 100%; margin-bottom: 1rem; }
-textarea { width: 100%; min-height: 20rem; resize: vertical; font: 0.9rem/1.5 ui-monospace, monospace; }
-button { padding-inline: 1.2rem; cursor: pointer; }
-button:disabled { opacity: 0.5; cursor: default; }
-#run { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-.status { margin: 0 0 0.75rem; font-size: 1.1rem; font-weight: 600; }
-.solved { color: var(--good); }
-.warning { color: var(--warn); }
-.failed { color: var(--bad); }
-.diagnostics { padding-left: 1.2rem; overflow-wrap: anywhere; }
-table { width: 100%; margin-bottom: 1.25rem; border-collapse: collapse; }
-caption { text-align: left; font-weight: 600; }
-th, td { padding: 0.25rem 0; border-bottom: 1px solid var(--line); font-weight: 400; text-align: left; }
-td { text-align: right; font-variant-numeric: tabular-nums; }
-.note, .hint { color: var(--quiet); font-size: 0.875rem; }
+html, body { height: 100%; }
+body { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bar); color: var(--ink);
+  font: 400 1rem/1.4 Barlow, sans-serif; font-variant-numeric: tabular-nums; }
+
+button, input { font: inherit; color: inherit; }
+button { padding: 0.35rem 0.65rem; background: none; border: 0; border-radius: 4px; cursor: pointer; }
+button:hover { background: var(--film); }
+button:disabled { opacity: 0.45; cursor: default; background: none; }
+input { padding: 0.35rem 0.5rem; background: var(--film); border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
+input[aria-invalid="true"] { border-color: var(--bad); }
+:focus-visible { outline: 2px solid var(--low); outline-offset: 1px; }
+.quiet { color: var(--quiet); }
+.bad { color: var(--bad); }
+.warn { color: var(--warn); }
+
+header { display: flex; align-items: center; gap: 0.25rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+#title { flex: 1; margin: 0 0.5rem; background: none; border-color: transparent; color: var(--quiet); text-overflow: ellipsis; }
+#title:hover { border-color: var(--line); }
+#run { min-width: 5rem; margin-left: 0.25rem; background: var(--ink); color: var(--bar); font-weight: 600; }
+
+.menu { position: fixed; inset: 3.4rem 0.75rem auto auto; margin: 0; width: min(21rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 5rem);
+  overflow: auto; padding: 0.5rem; background: var(--bar); color: inherit; border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 20 30 / 0.18); }
+.menu > button { display: block; width: 100%; text-align: left; }
+.menu label, .menu p { margin: 0.25rem 0.65rem; font-size: 0.9rem; }
+.menu .row { display: flex; gap: 0.25rem; margin: 0 0.65rem; }
+.menu .row input { flex: 1; }
+
+main { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 14.5rem; min-height: 0; }
+#tools { display: flex; flex-direction: column; gap: 2px; padding: 0.4rem; border-right: 1px solid var(--line); overflow: auto; }
+#tools button { display: grid; justify-items: center; gap: 2px; padding: 0.35rem 0.1rem; font-size: 0.8125rem; line-height: 1.2; }
+#tools button[aria-pressed="true"] { background: var(--film); box-shadow: inset 0 0 0 1.5px var(--ink); }
+#tools svg { width: 44px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+kbd { font: inherit; color: var(--quiet); }
+
+#stage { position: relative; min-height: 0; background: var(--film); }
+#canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* Clicking also moves focus, but only keyboard users need to see where it is. */
+#canvas:focus { outline: none; }
+[data-keyboard] #canvas:focus { outline: 2px solid var(--low); outline-offset: -2px; }
+#canvas:not([data-tool="select"]) { cursor: crosshair; }
+.grid { fill: var(--grid); }
+.w { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.w.thin { stroke-width: 1.8; }
+.hit { fill: none; stroke: transparent; stroke-width: 14; stroke-linecap: round; }
+.halo { fill: none; stroke: var(--ink); stroke-opacity: 0.22; stroke-width: 11; stroke-linecap: round; }
+.area { fill: transparent; }
+.area.selected { fill: var(--bar); stroke: var(--ink); stroke-width: 1.3; }
+.part { outline: none; }
+[data-keyboard] .part:focus .area { stroke: var(--low); stroke-width: 2.4; }
+[data-tool="select"] .part, [data-tool="select"] .hit { cursor: pointer; }
+.loose { fill: var(--film); stroke: var(--ink); stroke-width: 1.6; }
+.label { pointer-events: none; }
+.label text { font-size: 15px; font-weight: 500; fill: var(--ink); paint-order: stroke; stroke: var(--film); stroke-width: 5px; stroke-linejoin: round; }
+.label .name { font-weight: 600; }
+.label .quiet { font-weight: 400; fill: var(--quiet); }
+.flow { fill: var(--quiet); }
+.ghost { opacity: 0.6; }
+.ring { fill: none; stroke: var(--low); stroke-width: 2.4; }
+.start { fill: var(--low); }
+.drawn { fill: none; stroke: var(--low); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.drawn.next { stroke-width: 3; stroke-dasharray: 1 6; }
+
+#scale { position: absolute; left: 1rem; bottom: 0.9rem; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; font-weight: 500;
+  padding: 0.15rem 0.5rem; background: color-mix(in srgb, var(--film) 85%, transparent); border-radius: 4px; }
+#scale[hidden] { display: none; }
+#scale i { width: clamp(5rem, 14vw, 11rem); height: 7px; border-radius: 4px;
+  background: linear-gradient(to right in oklab, var(--low), var(--mid), var(--high)); }
+#view { position: absolute; right: 0.6rem; bottom: 0.6rem; display: flex; background: var(--bar); border: 1px solid var(--line); border-radius: 4px; }
+
+#panel { padding: 0.9rem; border-left: 1px solid var(--line); overflow: auto; }
+h2 { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 600; }
+#panel p { margin: 0 0 0.6rem; }
+#panel label, dt { color: var(--quiet); }
+#panel label { display: block; }
+#panel input { width: 100%; margin-bottom: 0.25rem; }
+dl { margin: 1rem 0; }
+dd { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 500; }
+#panel .actions { display: flex; gap: 0.25rem; margin-left: -0.65rem; }
+
+footer { padding: 0.6rem 0.9rem; border-top: 1px solid var(--line); max-height: 30vh; overflow: auto; }
+footer p { margin: 0; }
+footer.bad { font-weight: 500; }
+
+/* Phones can open and run circuits, but not draw them. */
+@media (max-width: 640px) {
+  .edits { display: none; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(14rem, 1fr) auto; }
+  #tools { display: none; }
+  #panel { border-left: 0; border-top: 1px solid var(--line); max-height: 38vh; }
+  header { padding-inline: 0.5rem; }
+  header button { padding-inline: 0.5rem; }
+}

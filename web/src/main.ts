@@ -1,108 +1,365 @@
-import { engineering } from "./format";
+import "@fontsource/barlow/latin-400.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "./style.css";
+import { type Drawing, EMPTY, normalise } from "./circuit/drawing";
+import { setValue } from "./circuit/edit";
+import { EXAMPLES } from "./circuit/examples";
+import { BadFile, fromLink, parseFile, serialise, toLink } from "./circuit/file";
+import { History } from "./circuit/history";
+import { findNets, toNetlist } from "./circuit/netlist";
 import type { DcResult } from "./protocol";
 import { Cancelled, Solver } from "./solver";
-import "./style.css";
+import { Editor, type Selection, type Tool } from "./ui/editor";
+import { Panel, make } from "./ui/panel";
+import { Readings } from "./ui/results";
 
-const circuits = import.meta.glob<string>("../../validation/{circuits,errors}/*.cir", {
-  query: "?raw", import: "default", eager: true,
-});
-
-function element<T extends HTMLElement>(id: string): T {
+function element<T extends Element>(id: string): T {
   const found = document.getElementById(id);
   if (!found) throw new Error(`missing element #${id}`);
-  return found as T;
+  return found as unknown as T;
 }
-const examples = element<HTMLSelectElement>("examples");
-const netlist = element<HTMLTextAreaElement>("netlist");
-const run = element<HTMLButtonElement>("run");
-const cancel = element<HTMLButtonElement>("cancel");
-const output = element<HTMLElement>("output");
+
+const STORAGE_KEY = "komvos.circuit";
+/** Longer links break in some mail and chat programs. */
+const MAX_LINK = 8000;
+
+const titleBox = element<HTMLInputElement>("title");
+const runButton = element<HTMLButtonElement>("run");
+const undoButton = element<HTMLButtonElement>("undo");
+const redoButton = element<HTMLButtonElement>("redo");
+const status = element<HTMLElement>("status");
+const scale = element<HTMLElement>("scale");
+const small = matchMedia("(max-width: 640px)");
+
+// ---- State
+
+const history = new History(EMPTY);
+let preview: Drawing | undefined;
+let selection: Selection;
+/** True after Run: results then follow every edit. */
+let live = false;
+/** The latest answer and the exact netlist it belongs to. */
+let answer: { netlist: string; result: DcResult } | { netlist: string; problem: string } | undefined;
+let solving: string | undefined;
+let slow = false;
+let hint = "";
 
 const solver = new Solver();
 
-// Everything is added as text, never as HTML: netlists may come from others.
-function make(tag: string, text = "", className = ""): HTMLElement {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
-function table(caption: string, rows: [string, string][]): HTMLElement {
-  const node = make("table");
-  node.append(make("caption", caption));
-  const body = make("tbody");
-  for (const [name, value] of rows) {
-    const row = make("tr");
-    const heading = make("th", name);
-    heading.setAttribute("scope", "row");
-    row.append(heading, make("td", value));
-    body.append(row);
-  }
-  node.append(body);
-  return node;
-}
-
-function showStatus(status: string, text: string = status): void {
-  output.replaceChildren(make("p", text, `status ${status}`));
-}
-
-function show(r: DcResult, milliseconds: number): void {
-  showStatus(r.status, { solved: "Solved", warning: "Solved, with a warning", failed: "Failed: no result" }[r.status]);
-  if (r.diagnostics.length > 0) {
-    const list = make("ul", "", "diagnostics");
-    for (const d of r.diagnostics) list.append(make("li", (d.line > 0 ? `Line ${d.line}: ` : "") + d.message));
-    output.append(list);
-  }
-  if (r.status === "failed") return;
-  output.append(
-    table("Node voltages", r.nodes.map((name, i) => [name, engineering(r.voltages[i]!, "V")])),
-    table("Part currents", r.parts.map((name, i) => [name, engineering(r.currents[i]!, "A")])),
-    make("p", "Current is positive when it enters a part at its first node, so a source that delivers power " +
-      "shows a negative current.", "note"),
-    make("p", `${r.unknowns} unknowns, solved in ${milliseconds.toFixed(1)} ms. Worst current imbalance at a node ` +
-      `${r.kclError.toExponential(1)} A, estimated relative error ${r.estimatedError.toExponential(1)}.`, "note"),
-  );
-}
-
-function setRunning(running: boolean): void {
-  cancel.disabled = !running;
-  output.setAttribute("aria-busy", String(running));
-}
-
-let latest = 0;
-async function solve(): Promise<void> {
-  const mine = ++latest;
-  setRunning(true);
-  showStatus("running", "Running");
-  try {
-    const { result, milliseconds } = await solver.solve(netlist.value);
-    show(result, milliseconds);
-  } catch (error) {
-    if (mine !== latest) return; // replaced by a newer run
-    if (error instanceof Cancelled) showStatus("cancelled", "Cancelled");
-    else showStatus("failed", `The solver stopped: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  setRunning(false);
-}
-
-const groups = { circuits: "Circuits", errors: "Circuits with mistakes" };
-for (const [folder, label] of Object.entries(groups)) {
-  const group = document.createElement("optgroup");
-  group.label = label;
-  for (const path of Object.keys(circuits).filter((p) => p.includes(`/${folder}/`)).sort())
-    group.append(new Option(path.split("/").pop()!.replace(".cir", ""), path));
-  examples.append(group);
-}
-function loadExample(): void {
-  netlist.value = circuits[examples.value] ?? "";
-  void solve();
-}
-
-examples.addEventListener("change", loadExample);
-run.addEventListener("click", () => void solve());
-cancel.addEventListener("click", () => solver.cancel());
-netlist.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void solve();
+const editor = new Editor(element<SVGSVGElement>("canvas"), () => !small.matches, {
+  edit,
+  select(next) {
+    selection = next;
+    hint = "";
+    render();
+  },
+  toolChanged(tool) {
+    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool-button]"))
+      button.setAttribute("aria-pressed", String(button.dataset.toolButton === tool));
+    hint = "";
+    render();
+  },
+  hint(text) {
+    hint = text;
+    render();
+  },
+  preview(next) {
+    preview = next;
+    render();
+  },
+  editValue: () => panel.focusValue(),
 });
-loadExample();
+
+const panel = new Panel(element("panel"), {
+  value: (name, value) => edit(setValue(history.present, name, value), `value:${name}`),
+  valueDone() {
+    history.endGroup();
+    render();
+  },
+  rotate: () => editor.rotate(),
+  remove: () => editor.remove(),
+});
+
+function edit(next: Drawing, group?: string): void {
+  history.push(next, group);
+  changed();
+}
+
+/** Call after any change to history.present. */
+function changed(): void {
+  hint = "";
+  if (selection && "wires" in selection) selection = undefined; // wires are renumbered by edits
+  save();
+  render();
+}
+
+function save(): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, serialise(history.present));
+  } catch {
+    // Storage may be full or switched off. The circuit can still be downloaded.
+  }
+  // The address described the circuit as it was opened.
+  if (location.hash) window.history.replaceState(null, "", location.pathname + location.search);
+}
+
+/** Replaces the whole circuit. Undo brings the previous one back. */
+function open(d: Drawing, run: boolean): void {
+  history.push(normalise(d));
+  selection = undefined;
+  live = run;
+  editor.setTool("select");
+  render();
+  editor.fit();
+}
+
+// ---- Solving
+
+function solve(netlist: string): void {
+  solving = netlist;
+  // Only mention it if it takes long enough to notice.
+  const timer = setTimeout(() => {
+    slow = true;
+    render();
+  }, 300);
+  solver.solve(netlist).then(
+    ({ result }) => { answer = { netlist, result }; },
+    (error: unknown) => {
+      if (error instanceof Cancelled) live = false;
+      else answer = { netlist, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` };
+    },
+  ).finally(() => {
+    clearTimeout(timer);
+    slow = false;
+    solving = undefined;
+    render(); // solves again if the circuit changed meanwhile
+  });
+}
+
+const FRIENDLY: Record<string, string> = {
+  "no-ground": "The circuit has no ground. Add one and wire it to the point you want to call 0 V.",
+};
+
+// ---- Showing
+
+function render(): void {
+  const drawing = preview ?? history.present;
+  const nets = findNets(drawing);
+  const netlist = toNetlist(drawing, nets);
+  const hasParts = drawing.parts.some((p) => p.kind !== "G");
+  if (live && hasParts && !solving && answer?.netlist !== netlist) solve(netlist);
+
+  // An answer is shown only for the exact circuit it was worked out for.
+  const current = live && hasParts && answer?.netlist === netlist ? answer : undefined;
+  const result = current && "result" in current ? current.result : undefined;
+  const failed = result?.status === "failed" ? result : undefined;
+  const readings = result && !failed ? new Readings(result, nets) : undefined;
+
+  const selectedPart = selection && "part" in selection ? selection.part : undefined;
+  const part = drawing.parts.find((p) => p.name === selectedPart);
+  if (!preview) editor.setBase(drawing);
+  editor.show({
+    drawing, nets, readings,
+    selectedPart: part?.name,
+    selectedWires: new Set(selection && "wires" in selection && !preview ? selection.wires : []),
+    badParts: new Set(failed?.diagnostics.flatMap((d) => d.parts)),
+    // For a source loop the sources say it all: colouring its nodes would
+    // paint most of the drawing.
+    badNets: new Set(failed?.diagnostics.filter((d) => d.code === "floating-node").flatMap((d) => d.nodes)),
+  });
+
+  if (part) panel.showPart(part, readings?.part(part));
+  else if (selection && "wires" in selection) panel.showWire();
+  else if (editor.tool === "wire")
+    panel.showText("New wire", "Click a pin to start and another to finish.", "Click empty grid to add a corner. Esc cancels.");
+  else if (editor.tool !== "select")
+    panel.showText("New part", "Click the grid to place it.", "Space rotates it. Esc stops placing.");
+  else if (small.matches) panel.showText("Circuit", "Tap a part to see its readings. To draw, open this page on a larger screen.");
+  else panel.showText("Circuit", "Click a part to see and change its value.", "Drag a part to move it. Drag the background to look around.");
+
+  const lines: string[] = [];
+  status.className = "";
+  if (hint) lines.push(hint);
+  else if (!hasParts) lines.push("Choose a part, then click the grid to place it. Or open an example.");
+  else if (slow) lines.push("Running");
+  else if (current && "problem" in current) {
+    status.className = "bad";
+    lines.push(current.problem);
+  } else if (failed) {
+    status.className = "bad";
+    for (const d of failed.diagnostics) lines.push(FRIENDLY[d.code] ?? d.message[0]!.toUpperCase() + d.message.slice(1) + ".");
+  } else if (result?.status === "warning") {
+    status.className = "warn";
+    lines.push(`Solved, but take care: ${result.diagnostics.map((d) => d.message).join("; ")}.`);
+  } else if (result) lines.push("Solved. Currents balance at every node.");
+  else if (!live) lines.push("Press Run to see voltages and currents.");
+  // While a quick solve is under way, leave the last message alone.
+  if (lines.length > 0 && lines.join("\n") !== [...status.children].map((c) => c.textContent).join("\n"))
+    status.replaceChildren(...lines.map((textContent) => make("p", { textContent })));
+
+  runButton.textContent = slow ? "Cancel" : "Run";
+  runButton.disabled = !hasParts;
+  undoButton.disabled = !history.canUndo;
+  redoButton.disabled = !history.canRedo;
+  if (document.activeElement !== titleBox) titleBox.value = drawing.title;
+  document.title = drawing.title ? `${drawing.title} | Komvos` : "Komvos";
+  showScale(readings);
+}
+
+function showScale(readings: Readings | undefined): void {
+  scale.hidden = !readings || readings.high === readings.low;
+  if (!readings || scale.hidden) return;
+  const ends = [...scale.querySelectorAll("span")];
+  ends[0]!.textContent = `${Number(readings.low.toPrecision(3))} V`;
+  ends[1]!.textContent = `${Number(readings.high.toPrecision(3))} V`;
+}
+
+// ---- Buttons and keys
+
+const run = (): void => {
+  if (slow) return solver.cancel();
+  live = true;
+  if (answer && "problem" in answer) answer = undefined; // try again
+  render();
+};
+const undo = (): void => { history.undo(); changed(); };
+const redo = (): void => { history.redo(); changed(); };
+runButton.addEventListener("click", run);
+undoButton.addEventListener("click", undo);
+redoButton.addEventListener("click", redo);
+element("fit").addEventListener("click", () => editor.fit());
+element("zoom-in").addEventListener("click", () => editor.zoom(1.25));
+element("zoom-out").addEventListener("click", () => editor.zoom(0.8));
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool-button]"))
+  button.addEventListener("click", () => editor.setTool(button.dataset.toolButton as Tool));
+titleBox.addEventListener("input", () => edit({ ...history.present, title: titleBox.value }, "title"));
+titleBox.addEventListener("blur", () => history.endGroup());
+titleBox.addEventListener("keydown", (e) => e.key === "Enter" && titleBox.blur());
+small.addEventListener("change", () => editor.setTool("select"));
+
+document.addEventListener("pointerdown", () => delete document.body.dataset.keyboard, true);
+document.addEventListener("keydown", (e) => {
+  document.body.dataset.keyboard = "";
+  const command = e.ctrlKey || e.metaKey;
+  if (command && e.key === "Enter") {
+    e.preventDefault();
+    return run();
+  }
+  if (e.target instanceof HTMLInputElement || document.querySelector("[popover]:popover-open")) return;
+  if (command && !e.altKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    return e.shiftKey ? redo() : undo();
+  }
+  if (command && !e.altKey && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    return redo();
+  }
+  if (!command && !e.altKey && editor.key(e)) e.preventDefault();
+});
+
+// ---- Examples, files and links
+
+const examples = element<HTMLElement>("examples");
+for (const { drawing } of EXAMPLES) {
+  const button = make("button", { type: "button", textContent: drawing.title });
+  button.addEventListener("click", () => {
+    examples.hidePopover();
+    open(drawing, true);
+    save();
+  });
+  examples.append(button);
+}
+element("blank").addEventListener("click", () => {
+  examples.hidePopover();
+  open(EMPTY, false);
+  save();
+});
+
+const share = element<HTMLElement>("share");
+const linkBox = element<HTMLInputElement>("link");
+const copyButton = element<HTMLButtonElement>("copy");
+const shareNote = element<HTMLElement>("share-note");
+share.addEventListener("beforetoggle", (e) => {
+  if ((e as ToggleEvent).newState !== "open") return;
+  copyButton.textContent = "Copy link";
+  linkBox.value = "";
+  void toLink(history.present).then((code) => {
+    const link = `${location.origin}${location.pathname}#c=${code}`;
+    const fits = link.length <= MAX_LINK;
+    linkBox.value = fits ? link : "";
+    linkBox.disabled = copyButton.disabled = !fits;
+    shareNote.textContent = fits
+      ? "The whole circuit is in the link. Nothing is uploaded."
+      : "This circuit is too large for a link. Download it instead.";
+  });
+});
+copyButton.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(linkBox.value);
+    copyButton.textContent = "Copied";
+  } catch {
+    linkBox.select();
+    shareNote.textContent = "Copying is blocked here. The link is selected, so copy it with the keyboard.";
+  }
+});
+
+function download(text: string, extension: string, type: string): void {
+  const name = history.present.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "circuit";
+  const link = make("a", { href: URL.createObjectURL(new Blob([text], { type })), download: `${name}.${extension}` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+element("download").addEventListener("click", () => download(serialise(history.present), "komvos.json", "application/json"));
+element("download-netlist").addEventListener("click", () => {
+  const title = history.present.title.replace(/[^\p{L}\p{N} .,()-]/gu, "");
+  download(`* ${title}\n${toNetlist(history.present)}`, "cir", "text/plain");
+});
+const filePicker = element<HTMLInputElement>("file");
+element("open-file").addEventListener("click", () => filePicker.click());
+filePicker.addEventListener("change", async () => {
+  const file = filePicker.files?.[0];
+  filePicker.value = "";
+  if (!file) return;
+  share.hidePopover();
+  try {
+    open(parseFile(await file.text()), true);
+    save();
+  } catch (error) {
+    explain(error);
+  }
+});
+
+function explain(error: unknown): void {
+  hint = error instanceof BadFile ? error.message : "This circuit could not be opened.";
+  render();
+}
+
+async function openLink(): Promise<void> {
+  const code = /^#c=([\w-]+)$/.exec(location.hash)?.[1];
+  if (!code) return;
+  try {
+    // Not saved until it is edited, so looking at a link does not replace your
+    // own circuit. Undo goes back to that one.
+    open(await fromLink(code), true);
+  } catch (error) {
+    explain(error);
+  }
+}
+window.addEventListener("hashchange", () => void openLink());
+
+function restore(): Drawing | undefined {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved === null ? undefined : parseFile(saved);
+  } catch {
+    return undefined;
+  }
+}
+const saved = restore();
+// Starting points are not edits, so there is nothing to undo.
+history.present = normalise(saved ?? EXAMPLES[1]!.drawing);
+live = history.present.parts.length > 0;
+render();
+editor.fit();
+void openLink();

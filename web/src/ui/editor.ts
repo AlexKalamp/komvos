@@ -1,0 +1,354 @@
+// The drawing area: turns pointer and keyboard actions into edits.
+import { type Drawing, type Kind, type Part, type Point, type Wire, connects, pins, same } from "../circuit/drawing";
+import { DEFAULTS, addPart, addWires, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../circuit/edit";
+import { route } from "../circuit/route";
+import { type Scene, STEP, drawScene, svg, symbol } from "./draw";
+
+export type Tool = "select" | "wire" | Kind;
+export type Selection = { part: string } | { wires: readonly number[] } | undefined;
+
+export interface EditorEvents {
+  edit(next: Drawing): void;
+  select(selection: Selection): void;
+  toolChanged(tool: Tool): void;
+  hint(text: string): void;
+  /** The drawing as it would be if the current drag ended now. */
+  preview(next: Drawing | undefined): void;
+  editValue(): void;
+}
+
+export class Editor {
+  #tool: Tool = "select";
+  #rotation: Record<Kind, number> = { R: DEFAULTS.R.rot, V: DEFAULTS.V.rot, I: DEFAULTS.I.rot, G: 0 };
+  /** The grid point under the pointer, or moved with the arrow keys. */
+  #cursor: Point | undefined;
+  #wire: { fixed: Wire[]; from: Point } | undefined;
+  #drag:
+    | { kind: "pan"; x: number; y: number; cx: number; cy: number; moved: boolean }
+    | { kind: "part"; part: Part; grab: Point; next?: Drawing }
+    | undefined;
+  #view = { cx: 0, cy: 0, scale: 1 };
+  #scene: Scene | undefined;
+  readonly #content = svg("g");
+  readonly #overlay = svg("g", { "pointer-events": "none" });
+  readonly #dots = svg("rect", { fill: "url(#grid)" });
+
+  constructor(readonly root: SVGSVGElement, readonly canDraw: () => boolean, readonly events: EditorEvents) {
+    root.append(
+      svg("defs", {}, svg("pattern", { id: "grid", width: STEP, height: STEP, patternUnits: "userSpaceOnUse", x: -STEP / 2, y: -STEP / 2 },
+        svg("circle", { cx: STEP / 2, cy: STEP / 2, r: 1, class: "grid" }))),
+      this.#dots, this.#content, this.#overlay);
+    root.addEventListener("pointerdown", (e) => this.#down(e));
+    root.addEventListener("pointermove", (e) => this.#move(e));
+    root.addEventListener("pointerup", (e) => this.#up(e));
+    root.addEventListener("pointercancel", () => this.#cancelDrag());
+    root.addEventListener("pointerleave", () => this.#drag || this.#setCursor(undefined));
+    root.addEventListener("dblclick", (e) => this.#tool === "select" && this.#partAt(e) && this.events.editValue());
+    root.addEventListener("focusin", (e) => {
+      const name = (e.target as Element).closest<SVGElement>("[data-part]")?.dataset.part;
+      if (name && this.#tool === "select" && !this.#drag && name !== this.#scene?.selectedPart) this.events.select({ part: name });
+    });
+    root.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      // Pinching a trackpad arrives as a wheel event with ctrlKey set.
+      if (e.ctrlKey || e.metaKey) this.zoom(Math.exp(-e.deltaY / 200), e);
+      else this.#lookAt(this.#view.cx + e.deltaX / this.#view.scale, this.#view.cy + e.deltaY / this.#view.scale);
+    }, { passive: false });
+    new ResizeObserver(() => this.#applyView()).observe(root);
+  }
+
+  get tool(): Tool { return this.#tool; }
+
+  setTool(tool: Tool): void {
+    this.#tool = tool;
+    this.#wire = undefined;
+    if (tool !== "select") this.events.select(undefined);
+    this.root.dataset.tool = tool;
+    this.events.toolChanged(tool);
+    this.#drawOverlay();
+  }
+
+  show(scene: Scene): void {
+    this.#scene = scene;
+    // Redrawing replaces the focused element, so give focus back.
+    const focused = this.root.contains(document.activeElement)
+      ? (document.activeElement as SVGElement).dataset.part : undefined;
+    this.#content.replaceChildren(drawScene(scene));
+    if (focused !== undefined)
+      (this.#content.querySelector<SVGElement>(`[data-part="${focused}"]`) ?? this.root).focus({ preventScroll: true });
+    this.#drawOverlay();
+  }
+
+  // ---- View
+
+  fit(): void {
+    const d = this.#scene?.drawing;
+    const points = d ? [...d.parts.flatMap((p): Point[] => [...pins(p), [p.x, p.y]]), ...d.wires.flatMap(([a, b, c, e]): Point[] => [[a, b], [c, e]])] : [];
+    if (points.length === 0) {
+      this.#view = { cx: 0, cy: 0, scale: 1 };
+      return this.#applyView();
+    }
+    const xs = points.map((p) => p[0] * STEP), ys = points.map((p) => p[1] * STEP);
+    const [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const { width, height } = this.root.getBoundingClientRect();
+    // Room for labels at the sides and the voltage scale below.
+    const scale = Math.min(1.5, width / (x2 - x1 + 200), height / (y2 - y1 + 150));
+    this.#view = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2 + 20, scale: Math.max(0.2, scale) };
+    this.#applyView();
+  }
+
+  zoom(factor: number, at?: { clientX: number; clientY: number }): void {
+    const scale = Math.min(4, Math.max(0.2, this.#view.scale * factor));
+    if (at) {
+      // Keep the point under the pointer still.
+      const box = this.root.getBoundingClientRect();
+      const dx = at.clientX - box.x - box.width / 2, dy = at.clientY - box.y - box.height / 2;
+      this.#view.cx += dx / this.#view.scale - dx / scale;
+      this.#view.cy += dy / this.#view.scale - dy / scale;
+    }
+    this.#view.scale = scale;
+    this.#applyView();
+  }
+
+  #lookAt(cx: number, cy: number): void {
+    this.#view.cx = cx;
+    this.#view.cy = cy;
+    this.#applyView();
+  }
+
+  #applyView(): void {
+    const { width, height } = this.root.getBoundingClientRect();
+    if (width === 0 || height === 0) return;
+    const w = width / this.#view.scale, h = height / this.#view.scale;
+    const x = this.#view.cx - w / 2, y = this.#view.cy - h / 2;
+    this.root.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+    for (const [name, value] of Object.entries({ x, y, width: w, height: h })) this.#dots.setAttribute(name, String(value));
+  }
+
+  #gridPoint(e: { clientX: number; clientY: number }): Point {
+    const box = this.root.getBoundingClientRect();
+    return [
+      Math.round(((e.clientX - box.x - box.width / 2) / this.#view.scale + this.#view.cx) / STEP),
+      Math.round(((e.clientY - box.y - box.height / 2) / this.#view.scale + this.#view.cy) / STEP),
+    ];
+  }
+
+  // ---- Pointer
+
+  #partAt(e: Event): Part | undefined {
+    const name = (e.target as Element).closest<SVGElement>("[data-part]")?.dataset.part;
+    return this.#scene?.drawing.parts.find((p) => p.name === name);
+  }
+
+  #down(e: PointerEvent): void {
+    const scene = this.#scene;
+    if (!scene || e.button > 1 || this.#drag) return;
+    const point = this.#gridPoint(e);
+    if (this.#tool !== "select" && e.button === 0) {
+      e.preventDefault();
+      this.root.focus({ preventScroll: true });
+      this.#setCursor(point);
+      return this.#act(point);
+    }
+    this.root.setPointerCapture(e.pointerId);
+    const part = this.#partAt(e);
+    const wire = (e.target as Element).closest<SVGElement>("[data-wire]")?.dataset.wire;
+    if (part && e.button === 0) {
+      this.#drag = { kind: "part", part, grab: point };
+      this.events.select({ part: part.name });
+    } else if (wire !== undefined && e.button === 0) {
+      this.events.select({ wires: wireRun(scene.drawing, Number(wire)) });
+    } else {
+      this.#drag = { kind: "pan", x: e.clientX, y: e.clientY, cx: this.#view.cx, cy: this.#view.cy, moved: false };
+    }
+  }
+
+  #move(e: PointerEvent): void {
+    const drag = this.#drag;
+    if (drag?.kind === "pan") {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.hypot(dx, dy) > 3) drag.moved = true;
+      if (drag.moved) this.#lookAt(drag.cx - dx / this.#view.scale, drag.cy - dy / this.#view.scale);
+      return;
+    }
+    const point = this.#gridPoint(e);
+    if (drag?.kind === "part") {
+      if (this.canDraw()) this.#dragTo(drag, point);
+      return;
+    }
+    if (this.#tool !== "select") this.#setCursor(point);
+  }
+
+  #dragTo(drag: { part: Part; grab: Point; next?: Drawing }, [x, y]: Point): void {
+    const moved = { ...drag.part, x: drag.part.x + x - drag.grab[0], y: drag.part.y + y - drag.grab[1] };
+    if (this.#cursor && same(this.#cursor, [moved.x, moved.y])) return;
+    this.#cursor = [moved.x, moved.y];
+    const base = this.#dragBase;
+    if (!base || !isFree(base, moved)) return;
+    const still = moved.x === drag.part.x && moved.y === drag.part.y;
+    if (still) delete drag.next;
+    else drag.next = replacePart(base, moved);
+    this.events.preview(drag.next);
+  }
+
+  /** The drawing without any preview, set by the page on every change. */
+  #dragBase: Drawing | undefined;
+  setBase(d: Drawing): void { this.#dragBase = d; }
+
+  #up(e: PointerEvent): void {
+    const drag = this.#drag;
+    this.#drag = undefined;
+    this.#cursor = this.#tool === "select" ? undefined : this.#gridPoint(e);
+    if (drag?.kind === "pan" && !drag.moved) this.events.select(undefined);
+    if (drag?.kind === "part" && drag.next) {
+      this.events.preview(undefined);
+      this.events.edit(drag.next);
+    }
+  }
+
+  #cancelDrag(): void {
+    if (this.#drag?.kind === "part") this.events.preview(undefined);
+    this.#drag = undefined;
+    this.#cursor = undefined;
+  }
+
+  #setCursor(point: Point | undefined): void {
+    if (point === this.#cursor || (point && this.#cursor && same(point, this.#cursor))) return;
+    this.#cursor = point;
+    this.#drawOverlay();
+  }
+
+  // ---- Placing and wiring
+
+  #ghost(at: Point): Part | undefined {
+    const d = this.#scene?.drawing;
+    if (!d || this.#tool === "select" || this.#tool === "wire") return undefined;
+    const kind = this.#tool;
+    return { kind, name: nextName(d, kind), x: at[0], y: at[1], rot: this.#rotation[kind], value: DEFAULTS[kind].value };
+  }
+
+  #act(at: Point): void {
+    const d = this.#scene?.drawing;
+    if (!d) return;
+    const part = this.#ghost(at);
+    if (part) {
+      if (!isFree(d, part)) return this.events.hint("There is already a part here.");
+      return this.events.edit(addPart(d, part));
+    }
+    if (this.#tool !== "wire") return;
+    if (!this.#wire) {
+      this.#wire = { fixed: [], from: at };
+      return this.#drawOverlay();
+    }
+    if (same(this.#wire.from, at)) return this.#finishWire(this.#wire.fixed); // clicked twice: leave it open
+    const fixed = [...this.#wire.fixed, ...this.#nextWires(at)];
+    if (connects(d, at)) return this.#finishWire(fixed);
+    this.#wire = { fixed, from: at };
+    this.#drawOverlay();
+  }
+
+  #nextWires(to: Point): Wire[] {
+    const d = this.#scene!.drawing, from = this.#wire!.from;
+    const last = this.#wire!.fixed.at(-1);
+    // Continue at right angles to the last stretch; otherwise the long way first.
+    const horizontal = last ? last[0] === last[2] : Math.abs(to[0] - from[0]) >= Math.abs(to[1] - from[1]);
+    return route({ ...d, wires: [...d.wires, ...this.#wire!.fixed] }, from, to, horizontal);
+  }
+
+  #finishWire(wires: Wire[]): void {
+    this.#wire = undefined;
+    if (wires.length > 0) this.events.edit(addWires(this.#scene!.drawing, wires));
+    else this.#drawOverlay();
+  }
+
+  #drawOverlay(): void {
+    const at = this.#cursor;
+    this.#overlay.replaceChildren();
+    const scene = this.#scene;
+    if (!scene) return;
+    const ring = (p: Point) => this.#overlay.append(svg("circle", { class: "ring", cx: p[0] * STEP, cy: p[1] * STEP, r: 10 }));
+    if (this.#wire) {
+      const path = (w: Wire) => `M${w[0] * STEP} ${w[1] * STEP}L${w[2] * STEP} ${w[3] * STEP}`;
+      this.#overlay.append(svg("path", { class: "drawn", d: this.#wire.fixed.map(path).join("") }));
+      if (at) this.#overlay.append(svg("path", { class: "drawn next", d: this.#nextWires(at).map(path).join("") }));
+      this.#overlay.append(svg("circle", { class: "start", cx: this.#wire.from[0] * STEP, cy: this.#wire.from[1] * STEP, r: 4.6 }));
+    }
+    if (!at || this.#drag) return;
+    const ghost = this.#ghost(at);
+    if (ghost) {
+      this.#overlay.append(svg("g", { class: "ghost" }, symbol(ghost, "var(--low)", "var(--low)", "var(--low)", "fade-ghost")));
+      for (const p of pins(ghost)) if (connects(scene.drawing, p)) ring(p);
+    } else if (this.#tool === "wire") {
+      if (connects(scene.drawing, at)) ring(at);
+      else this.#overlay.append(svg("circle", { class: "start", cx: at[0] * STEP, cy: at[1] * STEP, r: 3 }));
+    }
+  }
+
+  // ---- Keyboard
+
+  /** Handles a key pressed anywhere but in a text box. Returns true if used. */
+  key(e: KeyboardEvent): boolean {
+    const scene = this.#scene;
+    if (!scene) return false;
+    const inside = this.root.contains(document.activeElement);
+    const selected = scene.drawing.parts.find((p) => p.name === scene.selectedPart);
+    if (e.key === "Escape") {
+      if (this.#drag) this.#cancelDrag();
+      else if (this.#wire) {
+        this.#wire = undefined;
+        this.#drawOverlay();
+      } else if (this.#tool !== "select") this.setTool("select");
+      else this.events.select(undefined);
+      return true;
+    }
+    if (!this.canDraw() || this.#drag) return false;
+
+    const tools: Record<string, Tool> = { w: "wire", r: "R", v: "V", i: "I", g: "G" };
+    const tool = tools[e.key.toLowerCase()];
+    if (tool) {
+      this.setTool(tool);
+      return true;
+    }
+    const onButton = document.activeElement instanceof HTMLButtonElement;
+    if (e.key === " " && !onButton) {
+      if (this.#tool !== "select" && this.#tool !== "wire") {
+        this.#rotation[this.#tool] = (this.#rotation[this.#tool] + 1) % 4;
+        this.#drawOverlay();
+        return true;
+      }
+      if (selected) return this.rotate(), true;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") return this.remove(), true;
+
+    const arrows: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const arrow = arrows[e.key];
+    if (arrow && this.#tool !== "select" && (inside || !onButton)) {
+      const from: Point = this.#cursor ?? [Math.round(this.#view.cx / STEP), Math.round(this.#view.cy / STEP)];
+      this.#setCursor([from[0] + arrow[0], from[1] + arrow[1]]);
+      return true;
+    }
+    if (arrow && selected && inside) {
+      const moved = { ...selected, x: selected.x + arrow[0], y: selected.y + arrow[1] };
+      if (isFree(scene.drawing, moved)) this.events.edit(replacePart(scene.drawing, moved));
+      return true;
+    }
+    if (e.key === "Enter" && !onButton) {
+      if (this.#tool !== "select" && this.#cursor) return this.#act(this.#cursor), true;
+      if (selected && inside) return this.events.editValue(), true;
+    }
+    return false;
+  }
+
+  rotate(): void {
+    const d = this.#scene?.drawing;
+    const part = d?.parts.find((p) => p.name === this.#scene?.selectedPart);
+    if (d && part && part.kind !== "G") this.events.edit(replacePart(d, { ...part, rot: (part.rot + 1) % 4 }));
+  }
+
+  remove(): void {
+    const scene = this.#scene;
+    if (!scene) return;
+    if (scene.selectedPart !== undefined) this.events.edit(removePart(scene.drawing, scene.selectedPart));
+    else if (scene.selectedWires.size > 0) this.events.edit(removeWires(scene.drawing, [...scene.selectedWires]));
+  }
+}
