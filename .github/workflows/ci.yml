@@ -28,6 +28,7 @@ jobs:
           ctest --test-dir build -j 4 --output-on-failure
           python3 validation/validate.py
           python3 validation/validate_transient.py
+          python3 validation/validate_ac.py
 
       - name: Build the site and test it
         working-directory: web

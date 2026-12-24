@@ -406,3 +406,89 @@ the waves at the same moments instead. The largest difference is 3 millionths of
 | Three fallbacks | Solves circuits the plain method cannot | Slower when needed, and more code |
 | Following every bend | Clean corners | More steps: 1,650 for the bridge rectifier |
 | Warning about impossible currents, not refusing | You see what the ideal circuit does | The numbers are not realistic, so read the warning |
+
+## Milestone 6: AC analysis and "Show the maths"
+
+AC analysis answers "what does this circuit do to a sine of each frequency?". Show the
+maths opens the box: it lists the equations behind whatever answer is on the screen.
+
+### One complex system per frequency (`ac.cpp`)
+
+Feed a sine into a circuit made of straight-line parts, wait, and every voltage becomes a
+sine of the same frequency. Only its size and its timing (phase) differ. A complex number
+holds both, so each signal is one complex number per frequency. The parts become simple:
+
+| Part | Current for a voltage V | In words |
+|---|---|---|
+| Resistor | V / R | in step |
+| Capacitor | jωC · V | grows with frequency, a quarter turn ahead |
+| Inductor | V / (jωL) | shrinks with frequency, a quarter turn behind |
+
+ω is 2π times the frequency, and multiplying by j is a quarter turn. The equations are
+the ones from Milestone 1 with complex numbers in them. The matrix and the LU code are now
+templates, so the same lines of code solve real and complex systems.
+
+**Diodes and transistors** are curves, not straight lines. The solver first finds the DC
+answer, then replaces each curve by its tangent there. This is the last tangent Newton
+drew. A diode carrying 1 mA becomes a 26 Ω resistor. So AC is right for *small* signals
+only. Nothing clips: the example amplifier turns 1 V into 230 V on a 12 V supply. Read that
+as "gain 230", as the page also says.
+
+### Which frequencies to solve
+
+20 per decade, evenly spaced on a logarithmic axis, would step over a sharp resonance. So
+the solver looks at each solved frequency and its neighbours. Where a straight line between
+the neighbours misses it by more than 0.2%, it adds frequencies on both sides, until the
+drawn curve is right. A low-pass filter needs no extra ones (241). The twin-T notch, which
+cancels exactly at one frequency, gets 757.
+
+### Keeping accuracy at the extremes
+
+- **Large capacitors at high frequency.** Their two ends differ by almost nothing, and
+  subtracting nearly equal numbers loses digits. If the error estimate is too large, the
+  solver tries again with the capacitor's current as an unknown of its own.
+- **Huge currents next to small ones.** Elimination mixes the equations, and small ones
+  pick up rounding from large ones. The solver works out what each equation still misses,
+  solves for that, and adds it. This is called iterative refinement, and it costs little
+  because the LU factors are reused.
+
+### Show the maths (`explain.cpp`, `web/src/ui/maths.ts`)
+
+- **Each row is an equation, each column an unknown.** The rows have names: "Current
+  balance at n2", "Voltage across V1".
+- **Each number knows where it came from.** The code that fills the matrix for solving also
+  lists what every part adds, so the table cannot drift away from what was solved. Click
+  1.333 mS and it says 1 mS from R1 and 333 µS from R2.
+- **It follows the cursor.** In a transient it shows the time step that ends there. A
+  capacitor appears as the resistor-like 2C/h and a known current: what it remembers. In AC
+  it shows the complex system at that frequency.
+- **Newton's rounds** are listed with every voltage, the largest change, and the remaining
+  current error, so you can watch the solver settle.
+- Up to 12 unknowns get a table. Larger circuits get a summary.
+
+For a transient, the solver does not store every matrix. It runs again and stops at the
+chosen step. This uses a second worker, so looking at the maths never interrupts the main run.
+
+### Can the answer be trusted?
+
+- **Exact formulas:** 12 of the 16 circuits have one, and all agree. The usual difference
+  is below 1 part in 10^10. The circuit with extreme values passes on tiny currents (below
+  a femtoampere of error) that differ by up to 4 parts in 10^8.
+- **ngspice:** all 16 agree within 5 parts in 10 million. The limit is 0.1%.
+- **Random circuits:** 400 against ngspice. None over 0.1%; worst 1.2 parts in a million.
+  26 were not compared, because their coils in parallel have no single DC answer.
+- **900 deliberately harsh circuits:** none inaccurate. 49 were refused, all for real wiring
+  loops.
+- **The equations on the page:** a test multiplies every example's table by its answers and
+  checks that it gives the known side.
+- **Not covered:** junctions store no charge in our model. A real transistor loses gain at
+  high frequency and this one never does.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| One LU solve per frequency | Simple, and each frequency is checked on its own | More work than reusing a pattern; Milestone 7 looks at that |
+| Adding frequencies where curves bend | Sharp peaks are never missed between two solved neighbours that show them | A peak much narrower than the first spacing that leaves no trace in its neighbours can still be missed |
+| Running again to explain a transient | No matrices to store | A long run takes as long again |
+| Decibels, not plain sizes | 1 µV and 1 V fit on one plot | You must know that 20 dB is ten times |

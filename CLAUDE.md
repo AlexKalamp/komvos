@@ -38,5 +38,6 @@ A circuit simulator in the browser, with its own C++ solver compiled to WebAssem
 - Solve a circuit: `./build/komvos validation/circuits/01-divider.cir`
 - Accuracy table: `python3 validation/validate.py` (`--write` saves it; `validation/make_reference.py` reruns ngspice)
 - Transient table: `python3 validation/validate_transient.py` (`--write` saves it; `validation/make_transient_reference.py` reruns ngspice; `validation/random_circuits.py` compares random circuits, `--junctions` adds diodes and transistors)
+- AC table: `python3 validation/validate_ac.py` (`--write` saves it; `validation/make_ac_reference.py` reruns ngspice; `validation/random_ac.py` compares random circuits)
 - Site: `cd web && npm run dev` (compiles the WebAssembly first)
 - Site tests: `cd web && npm test`, then `npm run build && npm run test:browser`

@@ -173,6 +173,27 @@ TEST_CASE("an exact null does not need endless frequencies") {
     CHECK(least < 1e-4);
 }
 
+TEST_CASE("a large capacitor at high frequency keeps its small voltage") {
+    // Its two ends differ by 1e-10 of their voltage, so V(a) - V(b) has lost ten
+    // digits. The current must not be worked out from that difference.
+    const auto r = run("V1 in 0 AC 1\nR1 in a 1\nC1 a b 1\nR2 b 0 1\n.ac lin 1 1g 1g\n");
+    REQUIRE(r.status == Status::Solved);
+    const Complex current = 1.0 / Complex(2.0, -1.0 / (2.0 * std::numbers::pi * 1e9));
+    check_same(amperes(r, "C1")[0], current);
+    check_same(amperes(r, "R1")[0], current, 1e-11);
+    CHECK(r.estimated_error < 1e-9);
+}
+
+TEST_CASE("a huge current does not spoil a small one beside it") {
+    // L1 is nearly a short circuit and carries 160 gigaamperes.
+    const auto r = run("V1 in 0 AC 1\nL1 in 0 1p\nR1 in a 1meg\nL2 a 0 1u\n.ac lin 1 1 1\n");
+    REQUIRE(r.status != Status::Failed);
+    const double w = 2.0 * std::numbers::pi;
+    check_same(amperes(r, "L1")[0], Complex(0.0, -1.0 / (w * 1e-12)));
+    check_same(amperes(r, "L2")[0], 1.0 / Complex(1e6, w * 1e-6));
+    check_same(volts(r, "a")[0], Complex(0.0, w * 1e-6) / Complex(1e6, w * 1e-6));
+}
+
 TEST_CASE("AC problems are explained") {
     const auto solve = [](const std::string& netlist) {
         const auto parsed = parse_netlist(netlist);
