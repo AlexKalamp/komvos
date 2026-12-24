@@ -141,3 +141,68 @@ same arithmetic.
 | Cancel by restarting | Simple, and always works | The solver has to load again |
 | No fused multiply-add | Same digits natively and in the browser | Slightly slower native code |
 | WebAssembly memory capped at 512 MB | A huge circuit cannot use up the device | Very large circuits are refused |
+
+## Milestone 3: the drawing screen
+
+You draw a circuit, press Run, and see voltages and currents on the drawing.
+Results then follow every edit.
+
+### From a drawing to equations (`web/src/circuit/netlist.ts`)
+
+The solver knows nothing about pictures. It needs to know which pins share a node.
+
+A drawing is a list of parts and straight wires on a grid. Two things connect when a
+wire end or a pin sits on the same point. We join connected points into groups, and
+each group is one **node**. The group holding a ground symbol becomes node 0. Then
+each part becomes one netlist line, exactly the text the solver already reads.
+
+Wires that merely cross do not connect. To keep that rule simple, every wire is cut
+wherever something touches it, so "connected" always means "shares an end point".
+
+### Moving a part without breaking the circuit (`route.ts`)
+
+Drag a resistor and its wires must follow. The danger is a wire that brushes past
+another pin on its new path and quietly changes the circuit. So the path is found
+with **Dijkstra's algorithm**, which finds the cheapest route across the grid.
+Corners cost extra, and points belonging to another node are forbidden.
+
+A test makes every small move of every part in every example, and checks that the
+netlist stays the same. It found several real bugs while this was being written.
+
+### Colour means voltage
+
+Each wire takes the colour of its node, and a resistor fades between the colours of
+its two ends, so you can see where voltage is dropped. Every value is also written
+out, so nothing depends on telling colours apart. Arrows show which way current
+really flows. The solver still uses the SPICE sign underneath.
+
+### Never showing an old answer
+
+Each answer is stored with the exact netlist it belongs to, and shown only while the
+drawing still produces that netlist. An edit that changes the circuit removes the
+numbers until the new answer arrives, normally a few milliseconds later. Moving a
+part does not change the netlist, so its numbers stay.
+
+### Saving and sharing without a server
+
+The circuit is stored in the browser as you edit. A share link holds the whole
+circuit, compressed, after the `#`. Browsers do not send that part to the server.
+
+Links and files can come from anyone, so they are checked before use: known parts
+only, sensible positions, valid names and values, and a size limit while unpacking.
+
+### Are the examples right?
+
+Every example drawing is a copy of a circuit in `validation/`. A test solves both and
+compares the current in every part, so the drawings rest on the same ngspice
+comparison.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| SVG | Sharp at any zoom, and each part is an element that can be clicked and read aloud | Slow with thousands of parts. The limit is 1000 |
+| No screen framework | Small download, nothing hidden | We write the redrawing ourselves |
+| Redraw everything on each change | Simple, and never out of step | Wasted work, not noticeable at this size |
+| Circuit inside the link | No server, no accounts | Very large circuits need a file instead |
+| Automatic node names (`n1`, `n2`) | Nothing to fill in | Less meaningful than names you choose |

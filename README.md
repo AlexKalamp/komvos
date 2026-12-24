@@ -4,10 +4,9 @@
 
 A circuit simulator with its own C++ solver, being built to run in the browser.
 
-**Current state: Milestone 2 of 8.** The solver handles DC circuits made of
-resistors, voltage sources and current sources. It runs as a command-line program
-and on a plain web page where you type the circuit. The drawing editor comes next,
-and the site is not online yet.
+**Current state: Milestone 3 of 8.** You can draw a circuit of resistors, voltage
+sources and current sources, see its DC voltages and currents, and share it as a
+link. The site is not online yet. Capacitors, inductors and waveforms come next.
 
 ## Build and run
 
@@ -19,7 +18,7 @@ cmake -S solver -B build && cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-## Run the page
+## Run the site
 
 Also needs Emscripten (7.0.5 tested) and Node.js 22.12 or newer.
 
@@ -30,6 +29,20 @@ npm run dev            # compiles the solver to WebAssembly, then prints a link
 npm test               # native against WebAssembly; needs the native build above
 npm run build && npm run test:browser   # needs Google Chrome
 ```
+
+## Drawing
+
+| Action | How |
+|---|---|
+| Place a part | `R` resistor, `V` voltage source, `I` current source, `G` ground, then click |
+| Wire | `W`, click a pin, click empty grid for corners, click the end |
+| Rotate, delete | Space, Delete |
+| Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
+| Run | Ctrl/Cmd + Enter. Results then follow every edit |
+| Look around | Drag the background. Pinch a trackpad, or hold Ctrl/Cmd and scroll, to zoom |
+
+Arrow keys move the pointer while placing or wiring, and Enter clicks. Phones can
+open and run circuits but not draw them.
 
 ## Netlist format
 
