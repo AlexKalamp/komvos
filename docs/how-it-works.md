@@ -304,3 +304,105 @@ scale covers the whole run, so a colour always means the same voltage.
 | Solving for the change | Clean currents even at tiny steps | The equations are less direct to read |
 | Keeping every step in memory | Any moment can be read or exported | At most 200,000 steps. High-frequency ringing over a long time is refused |
 | Dense matrix, as before | Simple | 50 unknowns take 0.1 s in the browser, 200 take 1.4 s |
+
+## Milestone 5: diodes and transistors
+
+Everything so far was *linear*: double the voltage and the current doubles. A diode is
+different. Its current grows ten times for every extra 60 mV, so there is no fixed
+resistance to put in the matrix.
+
+### Newton-Raphson: replace the curve by its tangent (`newton.cpp`, `devices.cpp`)
+
+1. Guess the voltage across every junction.
+2. Replace each curve by the straight line that touches it there. A straight line is
+   just a resistor and a current source, so the circuit is linear again.
+3. Solve it with the same matrix code as before. This gives better voltages.
+4. Repeat until the voltages stop moving **and** the lines agree with the real curves.
+
+The transistor (Ebers-Moll model) works the same way. It is two junctions sharing a base,
+and most of the current through one comes out at the other. That is where gain comes from.
+
+### Limiting: why the plain method is not enough
+
+A tangent can miss badly. Starting from 0 V, the line is almost flat, and following it
+can suggest 5 V across a diode. The real current there would be about 10^70 A.
+So the solver *limits* each step across a junction: when it wants a large jump, it takes
+a logarithmic one instead.
+
+On the 13 validation circuits with diodes or transistors at DC, all solve in 4 to 28
+iterations with limiting. Without it, 5 of the 13 fail.
+
+If that still does not work, the solver tries easier versions of the circuit, each
+starting from the answer of the one before:
+
+- **gmin stepping:** add a small leak from every node to ground, then remove it in stages.
+- **source stepping:** raise all sources from zero.
+- **settling:** let the circuit move there in imaginary time steps. This is an extra to
+  the two in the specification. It is what finds the new state when a circuit such as a
+  multivibrator suddenly flips.
+
+If all fail, you get no numbers, only the name of the part that is in the way.
+
+### Over time
+
+Newton runs at every time step, starting from the previous answer, so it usually needs
+only a few iterations. Two things were new:
+
+- **The steps follow curves too.** A diode turning on makes a corner that no source
+  announces. The solver shortens its steps when a signal bends sharply.
+- **Some things happen in no time at all.** A capacitor connected straight across a diode
+  charges instantly in an ideal circuit, and cutting the current of a coil makes a huge
+  voltage. The solver steps over the instant, continues, and warns you, because in a real
+  circuit something would limit it, or break.
+
+### What the model leaves out
+
+- The temperature is always 27 °C, the SPICE default.
+- **Junctions store no charge.** A real diode or transistor needs time to switch off, and
+  loses gain at high frequency. Here both are instant, so do not trust it for fast
+  switching or radio frequencies.
+- No breakdown: a real diode conducts backwards at some voltage and this one never does.
+  Above 1 kV or 10 kA the site says that a real part would not survive.
+- Every junction has a tiny leak of 10^-12 S, as in SPICE. It keeps a blocked diode from
+  cutting the circuit in two.
+
+### Can the answer be trusted?
+
+- **Exact answers:** 7 diode circuits at DC, worked out separately to 40 digits in Python.
+  Voltages agree to 0.05 nV or better.
+- **ngspice at DC:** all 13 circuits agree within 1 part in a million, and usually 3 in 10
+  million. Komvos agrees with the exact answers far more closely than that, so the
+  difference is probably ngspice's slightly older value of the Boltzmann constant.
+- **ngspice over time:** 8 circuits, worst 0.13%. The limit is 1%.
+- **Random circuits:** 200 with diodes and transistors. None over 1%; worst 0.38%. 25 were
+  not compared: nothing limited a junction's current, and Komvos had warned about it.
+- **Not every circuit can be solved.** In 3000 deliberately harsh random DC circuits, 224 were
+  refused, mostly with 40 V straight across a junction. None of these gave a wrong
+  answer; they gave an error.
+
+One bug is worth remembering. A bridge rectifier with its load left ungrounded was refused
+because of a large estimated error, although the answer was fine. What remained after
+Newton was a current missing at both ends of the same diode. The estimate treated the ends
+as two separate errors that could add up. In truth they cancel, because what enters a diode
+leaves it. The estimate now keeps the signs.
+
+That circuit also needed one softer rule. Its voltages never settle to 1 part in a million,
+because rounding keeps moving them. If the movement stops shrinking, Newton now accepts up
+to 1 part in 10,000. The remaining movement is part of the reported error, so this circuit
+is solved with a "numerically sensitive" warning. In our tests no other circuit needed it.
+
+### Native and browser are no longer identical digit by digit
+
+The two use different `exp` functions, which may differ in the last digit, and a diode
+enlarges that until the step times shift slightly. For these circuits the test compares
+the waves at the same moments instead. The largest difference is 3 millionths of the peak.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Ebers-Moll, no charge storage | Few parameters, and each can be explained | Wrong at high frequency |
+| Both tests before accepting: voltages settled, and tangents on the curves | No false "solved" | A few more iterations |
+| Three fallbacks | Solves circuits the plain method cannot | Slower when needed, and more code |
+| Following every bend | Clean corners | More steps: 1,650 for the bridge rectifier |
+| Warning about impossible currents, not refusing | You see what the ideal circuit does | The numbers are not realistic, so read the warning |

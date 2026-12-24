@@ -6,9 +6,9 @@ A circuit simulator with its own C++ solver, running in the browser.
 
 **[Try it live](https://alexkalamp.github.io/komvos/)**
 
-**Current state: Milestone 4 of 8.** You can draw a circuit of resistors, capacitors,
-inductors and sources, see its DC voltages and currents, plot how they change over
-time, and share it as a link. Diodes come next.
+**Current state: Milestone 5 of 8.** You can draw a circuit of resistors, capacitors,
+inductors, diodes, NPN transistors and sources, see its DC voltages and currents, plot
+how they change over time, and share it as a link. AC analysis comes next.
 
 ## Build and run
 
@@ -37,7 +37,7 @@ npm run build && npm run test:browser   # needs Google Chrome
 
 | Action | How |
 |---|---|
-| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `G` ground, then click |
+| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `D` diode, `Q` NPN transistor, `G` ground, then click |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Rotate, delete | Space, Delete |
 | Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
@@ -63,6 +63,10 @@ C1 out 0   1u IC=2 ; farads, starting at 2 V (0 if left out)
 L1 out x   10m     ; henries; IC= is the starting current
 V2 x   0   SIN(0 1 1k)                  ; middle, amplitude, hertz
 V3 y   0   PULSE(0 5 0 1u 1u 500u 1m)   ; low, high, delay, rise, fall, time at high, period
+D1 out y   DX                           ; anode, cathode, model
+Q1 c b e   QX                           ; collector, base, emitter, model
+.model DX D(IS=10f N=1)                 ; saturation current, emission coefficient
+.model QX NPN(IS=10f BF=100 BR=1)       ; saturation current, forward and reverse gain
 .tran 10u 5m uic   ; largest step, stop time; uic uses the IC values
 .end
 ```
@@ -74,6 +78,8 @@ V3 y   0   PULSE(0 5 0 1u 1u 500u 1m)   ; low, high, delay, rise, fall, time at 
 - Without a `.tran` line you get DC, where capacitors are open and inductors are
   wires. Without `uic`, a transient starts from that DC answer.
 - Unlike SPICE, the first line is not a title.
+- Diodes and transistors are ideal models at 27 °C. They store no charge and never break
+  down, so do not rely on them for fast switching or high frequencies.
 
 ## Accuracy
 
@@ -88,6 +94,7 @@ python3 validation/validate.py --write
 python3 validation/make_transient_reference.py   # needs ngspice
 python3 validation/validate_transient.py --write
 python3 validation/random_circuits.py       # needs ngspice: 200 random circuits
+python3 validation/random_circuits.py --junctions   # the same with diodes and transistors
 ```
 
 See [docs/how-it-works.md](docs/how-it-works.md) for an explanation of the solver.
