@@ -47,6 +47,14 @@ Limit: 1e-09 relative, or 1e-12 V / 1e-15 A for values near zero. Every voltage 
 | 33-miller-effect | solved | 61 | 671 | 2.9e-14 | I(M1.d) at 6.31e+08 Hz | pass |
 | 34-emitter-follower-peak | solved | 101 | | | | no formula |
 | 35-saturated-transistor | solved | 61 | | | | no formula |
+| 36-transformer | solved | 81 | 648 | 1.1e-13 | V(p) at 1.58 Hz | pass |
+| 37-coupled-resonators | solved | 201 | 2010 | 3.1e-14 | I(L1) at 1e+06 Hz | pass |
+| 38-pnp-amplifier | solved | 81 | | | | no formula |
+| 39-zener-ripple | solved | 71 | 426 | 6.8e-15 | I(C1) at 2e+03 Hz | pass |
+| 40-push-pull | solved | 81 | | | | no formula |
+| 41-diode-as-capacitor | solved | 71 | 355 | 1.2e-11 | I(R1) at 1.26e+03 Hz | pass |
+| 42-switched-filter | solved | 61 | 671 | 1.4e-13 | I(R1) at 1 Hz | pass |
+| 43-winding-resistance | solved | 71 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -89,3 +97,11 @@ Limit: 0.1% relative, or 1e-06 V / 1e-09 A for values near zero.
 | 33-miller-effect | solved | 61 | 366 | 1.1e-14 | I(v2) at 2e+03 Hz | pass |
 | 34-emitter-follower-peak | solved | 101 | 606 | 1.8e-07 | V(b) at 1e+09 Hz | pass |
 | 35-saturated-transistor | solved | 61 | 366 | 4.1e-07 | I(v1) at 1e+03 Hz | pass |
+| 36-transformer | solved | 81 | 486 | 5.5e-13 | I(l2) at 1.26 Hz | pass |
+| 37-coupled-resonators | solved | 201 | 1206 | 3.2e-14 | V(s) at 9.97e+05 Hz | pass |
+| 38-pnp-amplifier | solved | 81 | 648 | 6.0e-07 | V(b) at 3.16e+06 Hz | pass |
+| 39-zener-ripple | solved | 71 | 213 | 3.4e-07 | V(z) at 2 Hz | pass |
+| 40-push-pull | solved | 81 | 729 | 4.4e-08 | I(v3) at 5.01e+07 Hz | pass |
+| 41-diode-as-capacitor | solved | 71 | 213 | 1.4e-11 | I(v1) at 1e+03 Hz | pass |
+| 42-switched-filter | solved | 61 | 305 | 7.0e-09 | I(v1) at 1.26 Hz | pass |
+| 43-winding-resistance | solved | 71 | 497 | 6.8e-14 | V(b) at 6.31e+06 Hz | pass |

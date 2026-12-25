@@ -1,6 +1,6 @@
 // Saved circuits: the text in files and browser storage, and the short form in
 // links. Files and links may come from anyone, so everything is checked.
-import { type Analysis, DC, type Drawing, type Kind, type Part, type Wire, letterOf, normalise } from "./drawing";
+import { type Analysis, DC, type Drawing, type Kind, KINDS, type Part, type Wire, letterOf, normalise } from "./drawing";
 import { parseValue, valueProblem } from "./value";
 
 const LIMITS = { bytes: 1_000_000, parts: 1000, wires: 5000, coordinate: 1000, title: 80 };
@@ -74,8 +74,8 @@ export function parseFile(text: string): Drawing {
   const readParts = parts.map((row: unknown): Part => {
     need(Array.isArray(row) && row.length === 6, "This circuit is damaged.");
     const [kind, name, x, y, rot, value] = row as unknown[];
-    need(typeof kind === "string" && "RCLVIDQMPXG".includes(kind) && kind.length === 1, "This circuit has an unknown part.");
-    need(typeof name === "string" && /^[A-Z][A-Za-z0-9_]{1,11}$/.test(name) && name[0] === letterOf(kind as Kind), "A part has a bad name.");
+    need(KINDS.includes(kind as Kind), "This circuit has an unknown part.");
+    need(typeof name === "string" && /^[A-Z][A-Za-z0-9_]{1,11}$/.test(name) && name.startsWith(letterOf(kind as Kind)), "A part has a bad name.");
     need(!names.has(name.toUpperCase()), `Two parts are called ${name}.`);
     names.add(name.toUpperCase());
     need(isCoordinate(x) && isCoordinate(y) && [0, 1, 2, 3].includes(rot as number), `${name} has a bad position.`);

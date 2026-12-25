@@ -3,10 +3,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
-import { normalise } from "../src/circuit/drawing";
+import { EMPTY, type Part, normalise } from "../src/circuit/drawing";
 import { EXAMPLES } from "../src/circuit/examples";
 import { sweepEnds } from "../src/circuit/file";
-import { toNetlist } from "../src/circuit/netlist";
+import { NAMED_PARTS } from "../src/circuit/named";
+import { findNets, toNetlist } from "../src/circuit/netlist";
 import { parseValue, valueProblem } from "../src/circuit/value";
 import { makeRounds, makeTable } from "../src/equations";
 import { firstVoltages, Recording, Sweep } from "../src/ui/results";
@@ -93,15 +94,27 @@ function gap(timesA: Values, a: Values, timesB: Values, b: Values): number {
  * steps themselves are chosen for an error of about 5e-4.
  */
 const WAVES = 1e-4;
+/**
+ * Two mains supplies ring each time their diodes switch, which takes some 60,000 steps. The
+ * native program differs from itself as much, by 3.4e-4 in 64, when one resistance changes
+ * in its 14th digit. So the steps cause it, not the build. Their limit is the error of 5e-4
+ * that the steps are chosen for.
+ */
+const RINGING: Record<string, number> = { "54-mains-supply.cir": 5e-4, "64-mains-regulated-supply.cir": 5e-4 };
+/** Needs 665,000 steps. The site stops at 200,000, to spare the visitor's memory. */
+const TOO_LONG = "60-flyback-converter.cir";
+/** Komvos warns that its last digits are sensitive to rounding. */
+const SENSITIVE = "62-led-pulses.cir";
 
 describe("validation/transient", () => {
   const url = new URL("validation/transient/", root);
   test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
     const netlist = readFileSync(new URL(name, url), "utf8");
-    const expected = runNative(netlist) as unknown as NativeTransient;
     const actual = komvos.solveTransient(netlist, 0, false);
+    if (name === TOO_LONG) return void expect([actual.status, actual.diagnostics[0]!.code]).toEqual(["failed", "too-many-steps"]);
+    const expected = runNative(netlist) as unknown as NativeTransient;
     expect(actual.status).toBe(expected.status);
-    expect(actual.status).toBe("solved");
+    expect(actual.status).toBe(name === SENSITIVE ? "warning" : "solved");
     expect([...actual.nodes].sort()).toEqual(Object.keys(expected.voltages).sort());
     const n = actual.times.length;
     const signals: [string, Float64Array, number[]][] = [
@@ -114,13 +127,15 @@ describe("validation/transient", () => {
       // Measured: identical in most circuits, at worst 2e-10 of the peak (10).
       expect(n).toBe(expected.times.length);
       expect(farthest(actual.times, expected.times), "times").toBeLessThanOrEqual(1e-9 * peak(expected.times));
-      for (const [name, mine, theirs] of signals) expect(farthest(mine, theirs), name).toBeLessThanOrEqual(1e-9 * peak(theirs));
+      // Where the times differ in their last digits, a steep sine does too. Then compare at the same times.
+      for (const [name, mine, theirs] of signals)
+        expect(Math.min(farthest(mine, theirs), gap(actual.times, mine, expected.times, theirs)), name).toBeLessThanOrEqual(1e-9 * peak(theirs));
       return;
     }
     // A curved part or an op-amp's gain enlarges those last digits until the two choose
     // different steps, so compare the waves at the same times instead.
-    for (const [name, mine, theirs] of signals)
-      expect(gap(actual.times, mine, expected.times, theirs), name).toBeLessThanOrEqual(WAVES * peak(theirs));
+    for (const [signal, mine, theirs] of signals)
+      expect(gap(actual.times, mine, expected.times, theirs), signal).toBeLessThanOrEqual((RINGING[name] ?? WAVES) * peak(theirs));
   }, 60_000); // the native program checks its memory use, so the longest runs take seconds
 });
 
@@ -175,6 +190,46 @@ test("a phase that passes 180 degrees does not jump, and silence is a gap", () =
   expect(silent.charts[0]!.curves.get("V(b)")!.every(Number.isNaN)).toBe(true);
   expect(silent.reading("V(b)", 0.5)).toBe("0 V");
   expect(silent.chosen).toEqual(["V(a)"]);
+});
+
+test("a potentiometer divides like two resistors", () => {
+  const at = (x: number, y: number, kind: Part["kind"], name: string, rot: number, value: string): Part => ({ kind, name, x, y, rot, value });
+  const d = normalise({ ...EMPTY, parts: [at(0, 0, "V", "V1", 1, "10"), at(6, 0, "K", "RP1", 1, "R=4k POS=75"), at(0, 2, "G", "G1", 0, "")], wires: [[0, -2, 6, -2], [0, 2, 6, 2]] });
+  const result = komvos.solveDc(toNetlist(d));
+  expect(result.status).toBe("solved");
+  expect(result.voltages[result.nodes.indexOf(findNets(d).at.get("8,0")!)]).toBeCloseTo(7.5, 9);
+});
+
+describe("common parts do about what their data sheets say", () => {
+  const value = (name: string) => Object.entries(NAMED_PARTS).flatMap(([kind, list]) => list!.map((p) => ({ kind, ...p }))).find((p) => p.name === name)!;
+  const volts = (netlist: string, node: string): number => {
+    const r = komvos.solveDc(netlist);
+    expect(r.status).toBe("solved");
+    return r.voltages[r.nodes.indexOf(node)]!;
+  };
+  // Forward volts at a current. For a Zener diode, the reverse volts at its test current.
+  test.each([["1N4148", 10e-3, 0.6, 0.85], ["1N4148", 100e-3, 0.8, 1], ["1N4001", 1, 0.85, 1.1], ["1N5819", 1, 0.38, 0.6], ["Red LED", 20e-3, 1.7, 2], ["Yellow LED", 20e-3, 1.9, 2.2],
+    ["Green LED", 20e-3, 2.1, 2.4], ["Blue LED", 20e-3, 2.9, 3.4], ["1N4728A", 76e-3, 3.135, 3.465], ["1N4733A", 49e-3, 4.845, 5.355], ["1N4742A", 21e-3, 11.4, 12.6]] as const)("%s at %d A", (name, amperes, low, high) => {
+    const { kind, value: model } = value(name);
+    const v = volts(`I1 0 a ${amperes}\n${kind === "Z" ? "D1 0 a X" : "D1 a 0 X"}\nR1 a 0 1g\n.model X D(${model})\n`, "a");
+    expect(v).toBeGreaterThan(low);
+    expect(v).toBeLessThan(high);
+  });
+  // Base-emitter volts at a collector current.
+  test.each([["2N3904", 10e-3, 0.65, 0.85], ["2N2222A", 150e-3, 0.6, 1.2], ["BC547B", 2e-3, 0.58, 0.7], ["2N3906", 10e-3, 0.65, 0.85], ["BC557B", 2e-3, 0.6, 0.75]] as const)("%s at %d A", (name, amperes, low, high) => {
+    const { kind, value: model } = value(name), pnp = kind === "B";
+    const gain = Number(/BF=(\d+)/.exec(model)![1]);
+    const v = Math.abs(volts(`V1 c 0 ${pnp ? -5 : 5}\nI1 ${pnp ? "b 0" : "0 b"} ${amperes / gain}\nQ1 c b 0 X\n.model X ${pnp ? "PNP" : "NPN"}(${model})\n`, "b"));
+    expect(v).toBeGreaterThan(low);
+    expect(v).toBeLessThan(high);
+  });
+  // Resistance when fully on, with 10 V at the gate.
+  test.each([["2N7000", 0.2, 0.5, 5], ["IRF540N", 16, 0.02, 0.044], ["BS250", 0.2, 5, 14], ["IRF9540N", 11, 0.05, 0.117]] as const)("%s at %d A", (name, amperes, low, high) => {
+    const { kind, value: model } = value(name), p = kind === "P";
+    const ohms = Math.abs(volts(`V1 g 0 ${p ? -10 : 10}\nI1 ${p ? "d 0" : "0 d"} ${amperes}\nM1 d g 0 0 X\nR1 d 0 1meg\n.model X ${p ? "PMOS" : "NMOS"}(${model})\n`, "d")) / amperes;
+    expect(ohms).toBeGreaterThan(low);
+    expect(ohms).toBeLessThan(high);
+  });
 });
 
 test("the site and the solver allow the same charge", () => {
@@ -305,6 +360,9 @@ test("text that is not a netlist", () => {
   expect(expectSame("")).toBe("failed");
 });
 
+/** The coils of a drawn transformer T1 are L1 and L2 in the validated circuits. */
+const named = <T extends { parts: string[] }>(result: T): T => ({ ...result, parts: result.parts.map((p) => p.replace(/^LT1_/, "L")) });
+
 test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
   const netlist = toNetlist(normalise(drawing));
   const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8");
@@ -312,7 +370,7 @@ test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ s
   if (type === "ac") {
     const ac = /^\.ac .+$/m.exec(reference)![0];
     expect(sweepEnds(from, to)).toEqual(ac.split(" ").slice(3).map(parseValue));
-    const mine = komvos.solveAc(netlist.replace(".end", ac), 0, 0), theirs = komvos.solveAc(reference, 0, 0);
+    const mine = named(komvos.solveAc(netlist.replace(".end", ac), 0, 0)), theirs = komvos.solveAc(reference, 0, 0);
     expect(mine.status).toBe("solved");
     expect(mine.frequencies).toEqual(theirs.frequencies);
     expect([...mine.parts].sort()).toEqual([...theirs.parts].sort());
@@ -327,14 +385,21 @@ test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ s
     const tran = `.tran ${/^\.tran (.+)$/m.exec(reference)![1]}`;
     expect(parseValue(stop)).toBe(parseValue(tran.split(" ")[2]!));
     // With the same .tran line, the same circuit gives the very same numbers.
-    const mine = komvos.solveTransient(netlist.replace(".end", tran), 0, false), theirs = komvos.solveTransient(reference, 0, false);
+    const mine = named(komvos.solveTransient(netlist.replace(".end", tran), 0, false)), theirs = komvos.solveTransient(reference, 0, false);
     expect(mine.status).toBe("solved");
-    expect(mine.times).toEqual(theirs.times);
     const wave = (r: typeof mine, name: string) => {
       const i = r.parts.indexOf(name), n = r.times.length;
       return r.currents.subarray(i * n, (i + 1) * n);
     };
     expect([...mine.parts].sort()).toEqual([...theirs.parts].sort());
+    if (drawing.parts.some((p) => p.kind === "T")) {
+      // A transformer's coils come in another order here, so sums round differently in the
+      // last digit, and the steps drift apart as they do between the two builds.
+      for (const name of mine.parts)
+        expect(gap(mine.times, wave(mine, name), theirs.times, wave(theirs, name)), name).toBeLessThanOrEqual(WAVES * peak(wave(theirs, name)));
+      return;
+    }
+    expect(mine.times).toEqual(theirs.times);
     for (const name of mine.parts) {
       const a = wave(mine, name), b = wave(theirs, name), size = b.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       expect(a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i]!)), 0), name).toBeLessThanOrEqual(1e-9 * size);

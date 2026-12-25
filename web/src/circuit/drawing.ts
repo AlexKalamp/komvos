@@ -5,13 +5,18 @@
 // where wire ends or pins share a point. normalise() splits wires wherever
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
-/** D is a diode, Q an NPN transistor, M an NMOS, P a PMOS and X an op-amp. */
-export type Kind = "R" | "C" | "L" | "V" | "I" | "D" | "Q" | "M" | "P" | "X" | "G";
+/** D is a diode, Z a Zener diode, E an LED, Q an NPN transistor, B a PNP, M an NMOS,
+ *  P a PMOS, X an op-amp, S a switch, K a potentiometer and T a transformer. */
+export const KINDS = ["R", "C", "L", "V", "I", "D", "Z", "E", "Q", "B", "M", "P", "X", "S", "K", "T", "G"] as const;
+export type Kind = (typeof KINDS)[number];
 
-/** The first letter of a part's name. SPICE uses M for both kinds of MOSFET. */
-export const letterOf = (kind: Kind): string => (kind === "P" ? "M" : kind);
+/** How a part's name begins. As in SPICE, D is any diode, Q any transistor and M any
+ *  MOSFET. A potentiometer becomes two resistors in the netlist, so it is an RP. */
+export const letterOf = (kind: Kind): string => ({ P: "M", Z: "D", E: "D", B: "Q", K: "RP" } as Partial<Record<Kind, string>>)[kind] ?? kind;
 
 export const isMosfet = (kind: Kind): boolean => kind === "M" || kind === "P";
+export const isBipolar = (kind: Kind): boolean => kind === "Q" || kind === "B";
+export const isDiode = (kind: Kind): boolean => kind === "D" || kind === "Z" || kind === "E";
 export type Point = readonly [x: number, y: number];
 /** A straight horizontal or vertical stretch. */
 export type Wire = readonly [x1: number, y1: number, x2: number, y2: number];
@@ -26,7 +31,9 @@ export interface Part {
   /** Quarter turns clockwise. */
   readonly rot: number;
   /** As in the netlist: "4.7k", "1u IC=2", "5 AC 1" or "SIN(0 1 1k)", or the
-   *  model of a diode, transistor or op-amp: "IS=10f N=1". Empty for ground. */
+   *  model of a diode, transistor or op-amp: "IS=10f N=1". A switch has "OPEN AT=1m",
+   *  a potentiometer "R=10k POS=50" and a transformer "RATIO=10 L=1 K=0.99".
+   *  Empty for ground. */
   readonly value: string;
 }
 
@@ -64,21 +71,22 @@ export const ends = (w: Wire): [Point, Point] => [[w[0], w[1]], [w[2], w[3]]];
  * In netlist order. The first pin is the "+" of a voltage source, the tail of a
  * current source's arrow and the anode of a diode. A transistor has collector,
  * base and emitter, a MOSFET drain, gate and source. An op-amp has its + input,
- * - input and output.
+ * - input and output. A potentiometer has one end, its slider and the other end. A
+ * transformer has two pins for each coil, first the one with the dot.
  */
 export function pins(part: Part): Point[] {
   if (part.kind === "G") return [[part.x, part.y]];
   const [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][part.rot % 4] as [number, number];
-  if (part.kind === "Q" || isMosfet(part.kind)) {
-    // A PMOS is drawn with its source at the top, where the higher voltage usually is.
-    const side = part.kind === "P" ? -REACH : REACH;
+  if (isBipolar(part.kind) || isMosfet(part.kind)) {
+    // A PMOS is drawn with its source at the top, and a PNP with its emitter, where the higher voltage usually is.
+    const side = part.kind === "P" || part.kind === "B" ? -REACH : REACH;
     return [[part.x + side * dy, part.y - side * dx], [part.x - REACH * dx, part.y - REACH * dy], [part.x - side * dy, part.y + side * dx]];
   }
-  if (part.kind === "X") {
-    // Drawn pointing right, with the - input above the + input.
-    const turned = (x: number, y: number): Point => [part.x + x * dx - y * dy, part.y + x * dy + y * dx];
-    return [turned(-REACH, 1), turned(-REACH, -1), turned(REACH, 0)];
-  }
+  const turned = (x: number, y: number): Point => [part.x + x * dx - y * dy, part.y + x * dy + y * dx];
+  // Drawn pointing right, with the - input above the + input.
+  if (part.kind === "X") return [turned(-REACH, 1), turned(-REACH, -1), turned(REACH, 0)];
+  if (part.kind === "K") return [turned(-REACH, 0), turned(0, -REACH), turned(REACH, 0)];
+  if (part.kind === "T") return [turned(-REACH, -REACH), turned(-REACH, REACH), turned(REACH, -REACH), turned(REACH, REACH)];
   return [[part.x - REACH * dx, part.y - REACH * dy], [part.x + REACH * dx, part.y + REACH * dy]];
 }
 

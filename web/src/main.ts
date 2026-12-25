@@ -7,7 +7,7 @@ import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
 import { History } from "./circuit/history";
-import { findNets, toNetlist } from "./circuit/netlist";
+import { drawnPart, drawnParts, findNets, toNetlist } from "./circuit/netlist";
 import { hasModel, parseValue, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
 import { type DcResult, type Job, isAc, isTransient } from "./protocol";
@@ -239,7 +239,7 @@ function render(): void {
     drawing, nets, readings,
     selectedPart: part?.name,
     selectedWires: new Set(selection && "wires" in selection && !preview ? selection.wires : []),
-    badParts: new Set(failed?.diagnostics.flatMap((d) => d.parts)),
+    badParts: new Set(failed?.diagnostics.flatMap((d) => d.parts.map(drawnPart))),
     // For a source loop the sources say it all: colouring its nodes would
     // paint most of the drawing.
     badNets: new Set(failed?.diagnostics.filter((d) => d.code === "floating-node").flatMap((d) => d.nodes)),
@@ -264,10 +264,10 @@ function render(): void {
     lines.push(current.problem);
   } else if (failed) {
     status.className = "bad";
-    for (const d of failed.diagnostics) lines.push(FRIENDLY[d.code] ?? d.message[0]!.toUpperCase() + d.message.slice(1) + ".");
+    for (const d of failed.diagnostics) lines.push(FRIENDLY[d.code] ?? drawnParts(d.message[0]!.toUpperCase() + d.message.slice(1)) + ".");
   } else if (result?.status === "warning") {
     status.className = "warn";
-    lines.push(`Solved, but take care: ${result.diagnostics.map((d) => d.message).join("; ")}.`);
+    lines.push(`Solved, but take care: ${result.diagnostics.map((d) => drawnParts(d.message)).join("; ")}.`);
   } else if (played) lines.push(`${played.summary} Currents balance at every node.` +
       (played instanceof Sweep && drawing.parts.some((p) => hasModel(p.kind))
         ? " Diodes, transistors and op-amps count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : ""));

@@ -60,6 +60,22 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 49-transmission-gate | solved | | | | | no formula |
 | 50-current-sink | solved | 8 | 6.8e-13 V | 1.1e-18 A | 1.7e-13 | pass |
 | 51-depletion-limiter | solved | 4 | 1.9e-15 V | 2.7e-17 A | 4.9e-15 | pass |
+| 52-pnp-switch | solved | | | | | no formula |
+| 53-pnp-off | solved | | | | | no formula |
+| 54-pnp-amplifier | solved | | | | | no formula |
+| 55-pnp-mirror | solved | | | | | no formula |
+| 56-push-pull | solved | | | | | no formula |
+| 57-pnp-backwards | solved | | | | | no formula |
+| 58-zener-regulator | solved | 3 | 1.7e-11 V | 3.7e-14 A | 3.4e-12 | pass |
+| 59-zener-clamp | solved | 4 | 1.0e-16 V | 4.5e-19 A | 1.4e-16 | pass |
+| 60-zener-starved | solved | 3 | 1.1e-16 V | 2.0e-19 A | 5.0e-08 | pass |
+| 61-zener-series-pass | solved | | | | | no formula |
+| 62-high-voltage-breakdown | solved | 3 | 9.1e-14 V | 8.9e-19 A | 4.5e-16 | pass |
+| 63-led | solved | 3 | 7.8e-13 V | 5.2e-15 A | 4.2e-13 | pass |
+| 64-diode-series-resistance | solved | 3 | 1.7e-12 V | 1.7e-12 A | 1.2e-12 | pass |
+| 65-switches | solved | 5 | 7.7e-16 V | 4.3e-20 A | 1.0e-16 | pass |
+| 66-switch-values | solved | 4 | 8.5e-17 V | 1.1e-18 A | 1.1e-16 | pass |
+| 67-transformer-dc | solved | 6 | 1.4e-18 V | 6.3e-18 A | 1.3e-16 | pass |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -120,12 +136,33 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 49-transmission-gate | solved | 5 | 4.4e-16 V | 5.4e-20 A | 2.0e-16 | pass |
 | 50-current-sink | solved | 8 | 1.5e-09 V | 3.3e-12 A | 3.3e-10 | pass |
 | 51-depletion-limiter | solved | 4 | 7.1e-15 V | 3.5e-17 A | 6.4e-15 | pass |
+| 52-pnp-switch | solved | 6 | 2.4e-07 V | 5.3e-11 A | 5.5e-08 | pass |
+| 53-pnp-off | solved | 4 | 5.0e-08 V | 5.0e-12 A | 1.0e-08 | pass |
+| 54-pnp-amplifier | solved | 5 | 1.3e-06 V | 2.9e-10 A | 2.1e-07 | pass |
+| 55-pnp-mirror | solved | 5 | 2.3e-07 V | 1.1e-10 A | 5.8e-07 | pass |
+| 56-push-pull | solved | 9 | 2.3e-07 V | 2.8e-10 A | 1.8e-07 | pass |
+| 57-pnp-backwards | solved | 4 | 2.1e-07 V | 5.1e-11 A | 5.9e-08 | pass |
+| 58-zener-regulator | solved | 3 | 5.6e-09 V | 1.2e-11 A | 1.1e-09 | pass |
+| 59-zener-clamp | solved | 4 | 2.5e-07 V | 2.5e-10 A | 3.4e-07 | pass |
+| 60-zener-starved | solved | 3 | 0.0e+00 V | 9.0e-20 A | 0.0e+00 | pass |
+| 61-zener-series-pass | solved | 4 | 2.5e-07 V | 2.5e-09 A | 5.6e-08 | pass |
+| 62-high-voltage-breakdown | solved | 3 | 4.0e-01 V | 4.0e-06 A | 2.0e-03 | **MISS** (known) |
+| 63-led | solved | 3 | 5.7e-07 V | 3.8e-09 A | 3.1e-07 | pass |
+| 64-diode-series-resistance | solved | 3 | 3.5e-07 V | 3.5e-07 A | 2.5e-07 | pass |
+| 65-switches | solved | 5 | 0.0e+00 V | 7.5e-14 A | 3.0e-11 | pass |
+| 66-switch-values | solved | 4 | 0.0e+00 V | 1.9e-17 A | 2.0e-15 | pass |
+| 67-transformer-dc | solved | 6 | 6.9e-17 V | 1.4e-17 A | 7.1e-16 | pass |
+
+Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current given here, IBV = 5 uA at 1000 V. It judges it too small for a diode with IS = 1 nA, and lets breakdown start from IS instead, which moves the voltage by 0.4 V in 1000. Komvos uses the numbers as given and agrees with the exact formula above.
 
 ## Circuits that must be refused
 
 | Circuit | Reported | Result |
 |---|---|---|
+| bad-switch | invalid-value, syntax | pass |
 | bad-values | duplicate-name, invalid-value, unsupported | pass |
+| coupling-too-strong | invalid-value, unknown-part | pass |
+| couplings-contradict | invalid-value | pass |
 | floating-current-source | floating-node | pass |
 | floating-island | floating-node | pass |
 | missing-model | unknown-model | pass |
@@ -136,3 +173,4 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | opamp-outputs-tied | voltage-source-loop | pass |
 | parallel-sources | voltage-source-loop | pass |
 | source-loop | voltage-source-loop | pass |
+| transformer-floating | floating-node | pass |

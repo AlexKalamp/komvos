@@ -1,9 +1,10 @@
 // Draws a circuit as SVG. Knows nothing about the mouse or keyboard.
-import { type Drawing, type Part, type Point, ends, isMosfet, key, meetings, pins } from "../circuit/drawing";
+import { type Drawing, type Part, type Point, ends, isBipolar, isDiode, isMosfet, key, meetings, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
-import { UNITS, fieldsOf, isSource, parseValue, splitSpec } from "../circuit/value";
+import { ledColour, namedPart } from "../circuit/named";
+import { UNITS, fieldsOf, isClosed, isSource, numberOf, parseValue, splitSpec } from "../circuit/value";
 import { engineering, plain } from "../format";
-import type { Readings } from "./results";
+import type { PartReading, Readings } from "./results";
 
 /** Drawing units per grid step. */
 export const STEP = 20;
@@ -28,11 +29,18 @@ export interface Scene {
   readonly badNets: ReadonlySet<string>;
 }
 
-const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Q: "NPN transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", G: "Ground" } as const;
+const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", G: "Ground" } as const;
 
 /** ac: the drawing is set up for an AC sweep, where only the size of the signal matters. */
 export function shownValue(part: Part, ac = false): string {
-  if (part.kind === "D") return ""; // its numbers mean little at a glance
+  const named = namedPart(part.kind, part.value);
+  if (named) return named.name;
+  if (part.kind === "D" || part.kind === "E") return ""; // their numbers mean little at a glance
+  if (part.kind === "K") return `${engineering(numberOf("K", part.value, "R") ?? 0, "Ω")} at ${plain(numberOf("K", part.value, "POS") ?? 0, "%")}`;
+  if (part.kind === "T") {
+    const ratio = numberOf("T", part.value, "RATIO") ?? 1, digits = (n: number) => Number(n.toPrecision(4));
+    return ratio >= 1 ? `${digits(ratio)} : 1` : `1 : ${digits(1 / ratio)}`;
+  }
   if (isMosfet(part.kind)) return part.kind === "M" ? "NMOS" : "PMOS";
   const spec = splitSpec(part.kind, part.value);
   if (!spec) return part.value;
@@ -45,7 +53,9 @@ export function shownValue(part: Part, ac = false): string {
     const [, low, high] = spec.texts.map((text) => parseValue(text) ?? 0) as [number, number, number];
     return low === -high ? `±${shown[2]}` : `${shown[1]} to ${shown[2]}`;
   }
-  if (part.kind === "Q") return `gain ${spec.texts[1]}`;
+  if (part.kind === "S") return shown[0] ? `${spec.shape === "open" ? "closes" : "opens"} at ${shown[0]}` : spec.shape;
+  if (part.kind === "Z") return shown[0]!;
+  if (isBipolar(part.kind)) return `gain ${spec.texts[1]}`;
   if (isSource(part.kind)) {
     const [amplitude, phase] = shown.slice(-2);
     if (ac && amplitude) {
@@ -63,8 +73,12 @@ const ZIGZAG = "M-40 0H-30" + [0, 1, 2, 3, 4, 5].map((i) => `L${-25 + 10 * i} ${
 
 const COIL = "M-40 0H-28" + "a7 7 0 0 1 14 0".repeat(4) + "H40";
 
+/** How brightly an LED shines, from 0 to 1. 20 mA is full brightness. The eye judges
+ *  brightness by ratios, so a tenth of the current still looks fairly bright. */
+export const brightness = (amperes: number): number => Math.min(1, Math.max(0, amperes) / 20e-3) ** 0.4;
+
 /** The symbol alone. One colour per pin, in the order of pins(). */
-export function symbol(part: Part, colours: readonly string[], body: string, id: string): SVGElement {
+export function symbol(part: Part, colours: readonly string[], body: string, id: string, reading?: PartReading): SVGElement {
   const [first, second, third] = [colours[0]!, colours[1] ?? body, colours[2] ?? body];
   const group = svg("g", { transform: `translate(${part.x * STEP} ${part.y * STEP})` });
   if (part.kind === "G") {
@@ -82,20 +96,55 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
       svg("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: -30, y1: 0, x2: 30, y2: 0 },
         svg("stop", { style: `stop-color:${first}` }), svg("stop", { offset: 1, style: `stop-color:${second}` })),
       svg("path", { class: "w", d: part.kind === "R" ? ZIGZAG : COIL, stroke: `url(#${id})` }));
-  } else if (part.kind === "D") {
+  } else if (part.kind === "K") {
+    turned.append(
+      svg("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: -30, y1: 0, x2: 30, y2: 0 },
+        svg("stop", { style: `stop-color:${first}` }), svg("stop", { offset: 1, style: `stop-color:${third}` })),
+      svg("path", { class: "w", d: ZIGZAG, stroke: `url(#${id})` }),
+      svg("path", { class: "w", d: "M0 -40V-20", style: `stroke:${second}` }),
+      svg("path", { d: "M0 -9L-5 -20H5z", style: `fill:${second}` }));
+  } else if (part.kind === "S") {
+    const closed = reading?.closed ?? isClosed(part.value);
+    turned.append(
+      svg("path", { class: "w", d: "M-40 0H-15", style: `stroke:${first}` }),
+      svg("path", { class: "w", d: "M15 0H40", style: `stroke:${second}` }),
+      svg("path", { class: "w", d: closed ? "M-12 0H12" : "M-11 -2L10 -14", style: `stroke:${body}` }),
+      ...[-12, 12].map((cx) => svg("circle", { class: "w thin", cx, r: 3, style: `stroke:${body};fill:var(--film)` })));
+  } else if (part.kind === "T") {
+    const turns = (sweep: 0 | 1) => `v12${`a7 7 0 0 ${sweep} 0 14`.repeat(4)}v12`;
+    const fourth = colours[3] ?? body;
+    const coil = (side: -1 | 1, top: string, bottom: string) => [
+      svg("linearGradient", { id: `${id}-${side}`, gradientUnits: "userSpaceOnUse", x1: 0, y1: -28, x2: 0, y2: 28 },
+        svg("stop", { style: `stop-color:${top}` }), svg("stop", { offset: 1, style: `stop-color:${bottom}` })),
+      svg("path", { class: "w", d: `M${40 * side} -40H${15 * side}${turns(side === -1 ? 1 : 0)}H${40 * side}`, stroke: `url(#${id}-${side})` }),
+      svg("circle", { cx: 24 * side, cy: -27, r: 2.6, style: `fill:${body}` })];
+    turned.append(...coil(-1, first, second), ...coil(1, third, fourth),
+      svg("path", { class: "w thin", d: "M-2.500 -28V28M2.500 -28V28", style: `stroke:${body}` }));
+  } else if (isDiode(part.kind)) {
+    const lit = part.kind === "E" && reading && !reading.phase ? brightness(reading.amperes) : 0;
+    if (part.kind === "E") {
+      const colour = ledColour(part.value);
+      if (lit > 0.02) turned.append(svg("circle", { class: "glow", r: 16 + 12 * lit, style: `fill:${colour};opacity:${(0.45 * lit).toFixed(3)}` }));
+      turned.append(
+        svg("path", { d: "M-9 -11V11L9 0z", style: `fill:${colour};opacity:${(0.25 + 0.75 * lit).toFixed(3)}` }),
+        svg("path", { class: "w thin", d: "M-2 -14L5 -22M7 -13L14 -21", style: `stroke:${body}` }),
+        svg("path", { d: "M8 -25L6.500 -18.500L2 -22.500zM17 -24L15.500 -17.500L11 -21.500z", style: `fill:${body}` }));
+    }
+    if (part.kind === "Z") turned.append(svg("path", { class: "w", d: "M4 -15L9 -11M9 11L14 15", style: `stroke:${body}` }));
     turned.append(
       svg("path", { class: "w", d: "M-40 0H-9", style: `stroke:${first}` }),
       svg("path", { class: "w", d: "M9 0H40", style: `stroke:${second}` }),
       svg("path", { class: "w", d: "M-9 -11V11L9 0zM9 -11V11", style: `stroke:${body}` }));
-  } else if (part.kind === "Q") {
+  } else if (isBipolar(part.kind)) {
+    const n = part.kind === "Q";
     turned.append(
-      svg("path", { class: "w", d: "M-9 -5L0 -13V-40", style: `stroke:${first}` }),
+      svg("path", { class: "w", d: "M-9 -5L0 -13V-40", style: `stroke:${n ? first : third}` }),
       svg("path", { class: "w", d: "M-40 0H-9", style: `stroke:${second}` }),
-      svg("path", { class: "w", d: "M-9 5L0 13V40", style: `stroke:${third}` }),
+      svg("path", { class: "w", d: "M-9 5L0 13V40", style: `stroke:${n ? third : first}` }),
       svg("circle", { class: "w thin", cx: -3, r: 20, style: `stroke:${body}` }),
       svg("path", { class: "w", d: "M-9 -12V12", style: `stroke:${body}` }),
-      // The emitter's arrow points the way current flows.
-      svg("path", { d: "M1 14L-7.500 12.500L-2 6z", style: `fill:${body}` }));
+      // The emitter's arrow points the way current flows: out of an NPN, into a PNP.
+      svg("path", { d: n ? "M1 14L-7.500 12.500L-2 6z" : "M-9 -5L-0.500 -6.500L-6 -13z", style: `fill:${body}` }));
   } else if (isMosfet(part.kind)) {
     // The arrow is on the source and points the way current flows: out of an NMOS, into a PMOS.
     const n = part.kind === "M";
@@ -144,14 +193,22 @@ const overlap = (a: Box, b: Box) =>
 function bodyBox(part: Part): Box {
   const x = part.x * STEP, y = part.y * STEP;
   if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
-  if (part.kind === "Q" || isMosfet(part.kind)) {
+  if (part.kind === "T") return { x: x - 40, y: y - 40, w: 80, h: 80 };
+  if (part.kind === "K" || part.kind === "E" || part.kind === "S") {
+    // One side has the slider, the light or the lever.
+    const [up, down] = part.kind === "K" ? [40, 11] : part.kind === "E" ? [26, 13] : [18, 6];
+    const w = 80, h = up + down;
+    return [{ x: x - 40, y: y - up, w, h }, { x: x - down, y: y - 40, w: h, h: w },
+      { x: x - 40, y: y - down, w, h }, { x: x - up, y: y - 40, w: h, h: w }][part.rot % 4]!;
+  }
+  if (isBipolar(part.kind) || isMosfet(part.kind)) {
     // From the base or gate pin to just past the symbol, turned with the part.
-    const [left, right] = [40, part.kind === "Q" ? 18 : 8];
+    const [left, right] = [40, isBipolar(part.kind) ? 18 : 8];
     const w = left + right, h = 80;
     return [{ x: x - left, y: y - 40, w, h }, { x: x - 40, y: y - left, w: h, h: w },
       { x: x - right, y: y - 40, w, h }, { x: x - 40, y: y - right, w: h, h: w }][part.rot % 4]!;
   }
-  const across = part.kind === "X" ? 37 : part.kind === "D" ? 13 : part.kind === "R" || part.kind === "L" ? 11 : part.kind === "C" ? 15 : 20;
+  const across = part.kind === "X" ? 37 : isDiode(part.kind) ? 15 : part.kind === "R" || part.kind === "L" ? 11 : part.kind === "C" ? 15 : 20;
   return part.rot % 2 ? { x: x - across, y: y - 40, w: 2 * across, h: 80 } : { x: x - 40, y: y - across, w: 80, h: 2 * across };
 }
 
@@ -180,9 +237,9 @@ function partLabels(part: Part, scene: Scene): Label[] {
     widths.push(textWidth(text) + 16);
   }
   const x = part.x * STEP, y = part.y * STEP;
-  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" ? 18 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : isMosfet(part.kind) ? 14 : 29;
+  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" || part.kind === "K" || part.kind === "S" ? 18 : isDiode(part.kind) ? 20 : part.kind === "T" ? 44 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : isMosfet(part.kind) ? 14 : 29;
   // A transistor stands upright when its base or gate points left or right.
-  if ((part.rot % 2 === 0) !== (part.kind === "Q" || isMosfet(part.kind)))
+  if (part.kind === "T" || (part.rot % 2 === 0) !== (isBipolar(part.kind) || isMosfet(part.kind)))
     // Lying flat: the name goes above and the current below.
     return lines.map((line, i) => {
       const width = widths[i]!, above = y - side - LINE, below = y + side;
@@ -267,12 +324,12 @@ export function drawScene(scene: Scene): SVGElement {
       class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,
       "aria-pressed": String(scene.selectedPart === part.name),
     });
-    const area = part.kind === "G" || part.kind === "Q" || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
+    const area = part.kind === "G" || part.kind === "T" || isBipolar(part.kind) || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
       w: box.w + (part.rot % 2 ? 10 : -10), h: box.h + (part.rot % 2 ? -10 : 10) };
     group.append(
       svg("rect", { class: scene.selectedPart === part.name ? "area selected" : "area", x: area.x, y: area.y, width: area.w, height: area.h, rx: 5 }),
       symbol(part, at.map((p) => (bad ? "var(--bad)" : colourAt(p))),
-        bad ? "var(--bad)" : part.kind === "G" ? colourAt(at[0]!) : "var(--ink)", `fade-${i}`));
+        bad ? "var(--bad)" : part.kind === "G" ? colourAt(at[0]!) : "var(--ink)", `fade-${i}`, reading));
     root.append(group);
   });
 

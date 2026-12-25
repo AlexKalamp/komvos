@@ -198,7 +198,7 @@ const checks = {
       const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name }).click()]);
       return { name: file.suggestedFilename(), path: await file.path() };
     };
-    const netlist = await save("Download netlist for SPICE");
+    const netlist = await save("Download netlist");
     assert.equal(readFileSync(netlist.path, "utf8"), "* Voltage divider\nV1 n1 0 10\nR1 n1 n2 1k\nR2 n2 0 3k\n.end\n");
     const circuit = await save("Download circuit");
     assert.equal(circuit.name, "voltage-divider.komvos.json");
@@ -298,7 +298,7 @@ const checks = {
     assert.ok(Math.abs(last[3] - 5) < 1e-6, "already settled");
     await page.getByRole("button", { name: "Share" }).click();
     const file = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download netlist for SPICE" }).click();
+    await page.getByRole("button", { name: "Download netlist" }).click();
     assert.match(readFileSync(await (await file).path(), "utf8"), /^\.tran 0\.000002 0\.0002$/m);
     await page.reload();
     await says("Solved from 0 to 200 µs");
@@ -447,6 +447,94 @@ const checks = {
     if (shots) await page.screenshot({ path: `${shots}/charge-fields.png` });
   },
 
+  async "a switch, an LED and a potentiometer, drawn from nothing"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Blank circuit");
+    const place = async (key, x, y) => {
+      await page.keyboard.press(key);
+      await click(x, y);
+      await page.keyboard.press("Escape");
+    };
+    await place("v", -8, 0);
+    await place("s", -4, -4);
+    await place("k", 2, 0); // its slider points right
+    await place("e", 8, 2);
+    await place("g", 0, 4);
+    await page.keyboard.press("w");
+    for (const [x, y] of [[-8, -2], [-6, -4], [-2, -4], [2, -2], [4, 0], [8, 0], [-8, 2], [0, 4], [2, 2], [0, 4], [8, 4], [0, 4]]) await click(x, y);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Run" }).click();
+    await says("Solved.");
+    await part("D1").click();
+    assert.equal(await page.locator(".glow").count(), 0);
+    await part("S1").click();
+    assert.equal(await reading("Position now"), "open");
+    await page.getByLabel("Position").selectOption("closed");
+    await page.locator("#panel dd", { hasText: /^closed$/ }).waitFor();
+    await page.locator(".glow").waitFor();
+    await part("RP1").click();
+    await page.getByLabel("Slider position").fill("95 %");
+    await page.locator('[data-part="RP1"][aria-label*="10 kΩ at 95 %"]').waitFor();
+    assert.match(await reading("First end to slider"), /V$/);
+    await part("D1").click();
+    assert.equal(await page.getByLabel("Part", { exact: true }).inputValue(), "Red LED");
+    const red = Number.parseFloat(await reading("Voltage across"));
+    await page.getByLabel("Part", { exact: true }).selectOption("Blue LED");
+    await page.locator('[data-part="D1"][aria-label*="Blue LED"]').waitFor();
+    assert.ok(Number.parseFloat(await reading("Voltage across")) > red + 1);
+    if (shots) await page.screenshot({ path: `${shots}/parts-drawn.png` });
+    await page.getByLabel("Emission coefficient").fill("1.7");
+    await page.waitForFunction(() => document.querySelector("#named").value === "");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("button", { name: "Undo" }).click(); // the menu is one step
+    await page.locator('[data-part="D1"][aria-label*="Red LED"]').waitFor();
+  },
+
+  async "a transformer needs a ground on both sides, and says so by its own name"() {
+    const { page, says, example, part, reading, click } = await visit();
+    await example("Transformer: the range it passes");
+    await says("Solved at");
+    await part("T1").click();
+    assert.match(await reading("Second coil, voltage"), /V$/);
+    if (shots) await page.screenshot({ path: `${shots}/parts-transformer.png` });
+    await part("G2").click();
+    await page.keyboard.press("Delete");
+    await says("both sides of a transformer need a ground");
+    assert.doesNotMatch(await page.locator("#status").textContent(), /LT1/);
+    await click(16, 8);
+  },
+
+  async "the examples of the new parts"() {
+    const { page, says, example, part, reading } = await visit({ width: 1400, height: 860 });
+    for (const [name, file, chosen, stop] of [["Light an LED", "led", "D1"], ["Steady voltage from a Zener diode", "zener", "D1"], ["A switch closes", "switch", "S1", "6 ms"],
+      ["Push-pull output stage", "push-pull", "Q2", "3 ms"], ["Power supply: from the mains", "mains", "T1", "100 ms"], ["Flyback converter", "flyback", "T1", "50 µs"]]) {
+      await example(name);
+      await says(stop ? `Solved from 0 to ${stop}` : "Solved. Currents balance");
+      await part(chosen).click();
+      if (file === "push-pull") assert.match(await reading("State"), /off|active/);
+      if (file === "switch") {
+        assert.equal(await reading("Position now"), "closed");
+        await page.locator("#waves").focus();
+        await page.keyboard.press("Home");
+        await page.locator("#panel dd", { hasText: /^open$/ }).waitFor();
+      }
+      if (shots) await page.screenshot({ path: `${shots}/parts-${file}.png` });
+    }
+    await example("Light an LED");
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.locator("#maths", { hasText: "D1.rs is the point inside D1" }).waitFor();
+  },
+
+  async "the new parts on a phone, in the dark"() {
+    const { page, says, example, part } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
+    await example("Light an LED");
+    await says("Solved.");
+    await part("D1").tap();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    if (shots) await page.screenshot({ path: `${shots}/parts-phone.png` });
+  },
+
   async "an op-amp, drawn from nothing"() {
     const { page, click, says, example, part, reading } = await visit();
     await example("Blank circuit");
@@ -566,7 +654,7 @@ const checks = {
     assert.match(readFileSync(await (await csv).path(), "utf8"), /^frequency,V\(n1\),V\(n1\) degrees,V\(n2\).*\n100,1,0,0\.99/);
     await page.getByRole("button", { name: "Share" }).click();
     const file = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download netlist for SPICE" }).click();
+    await page.getByRole("button", { name: "Download netlist" }).click();
     assert.match(readFileSync(await (await file).path(), "utf8"), /V1 n1 0 0 AC 1\n[^]*\.ac dec 20 100 10000\n/);
     await page.reload();
     await says("frequencies from 100 Hz to 10 kHz");

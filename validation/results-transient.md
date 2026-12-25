@@ -6,7 +6,7 @@ Every circuit in `validation/transient` is listed, whether it passes or not.
 Errors are a share of the waveform's range, highest minus lowest. Differences under
 1e-06 V or 1e-09 A always pass.
 
-In 24-schmitt-trigger and 25-relaxation-oscillator the output jumps in no time, so for those two a value
+In 24-schmitt-trigger, 25-relaxation-oscillator, 49-switch-charges-capacitor, 50-switch-opens-coil, 51-switch-flyback-diode the output jumps in no time, so for those a value
 also counts as right if our waveform has it within 0.01% of the run of that instant.
 
 ## Against exact formulas
@@ -63,6 +63,22 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 46-boost-converter | solved | 38167 | | | | no formula |
 | 47-multivibrator | solved | 7376 | | | | no formula |
 | 48-amplifier-5mhz | solved | 573 | | | | no formula |
+| 49-switch-charges-capacitor | solved | 147 | 1029 | 0.00026% | V(out) at 0.00541 s | pass |
+| 50-switch-opens-coil | solved | 227 | 1816 | 0.00063% | I(L1) at 0.000149 s | pass |
+| 51-switch-flyback-diode | solved | 334 | | | | no formula |
+| 52-transformer-step | solved | 555 | 4440 | 0.0073% | I(L2) at 1.26e-05 s | pass |
+| 53-transformer-tight | solved | 921 | | | | no formula |
+| 54-mains-supply | solved | 85909 | | | | no formula |
+| 55-centre-tap | solved | 3334 | | | | no formula |
+| 56-push-pull-crossover | solved | 2839 | | | | no formula |
+| 57-pnp-storage | solved | 1234 | | | | no formula |
+| 58-zener-clipper | solved | 2272 | | | | no formula |
+| 59-regulated-supply | solved | 1639 | | | | no formula |
+| 60-flyback-converter | solved | 664926 | | | | no formula |
+| 61-breakdown-takes-the-coil | solved | 24515 | | | | no formula |
+| 62-led-pulses | warning | 2790 | | | | no formula |
+| 63-flyback-with-snubbers | solved | 8344 | | | | no formula |
+| 64-mains-regulated-supply | solved | 60398 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -119,3 +135,21 @@ own points, as on the plot.
 | 46-boost-converter | solved | 38167 | 6224 | 0.26% | V(x) at 9.95e-05 s | pass |
 | 47-multivibrator | solved | 7376 | 2988 | 0.086% | I(v1) at 0.000184 s | pass |
 | 48-amplifier-5mhz | solved | 573 | 3864 | 0.31% | V(e) at 9.35e-07 s | pass |
+| 49-switch-charges-capacitor | solved | 147 | 1948 | 0.00022% | V(out) at 0.006 s | pass |
+| 50-switch-opens-coil | solved | 227 | 2430 | 0.00053% | I(l1) at 0.00015 s | pass |
+| 51-switch-flyback-diode | solved | 334 | 1948 | 0.012% | V(a) at 0.00146 s | pass |
+| 52-transformer-step | solved | 555 | 2904 | 0.0097% | V(s) at 2.62e-06 s | pass |
+| 53-transformer-tight | solved | 921 | 3000 | 0.011% | I(v1) at 0.000439 s | pass |
+| 54-mains-supply | solved | 85909 | 3500 | 0.0077% | I(l2) at 0.0337 s | pass |
+| 55-centre-tap | solved | 3334 | 4356 | 0.081% | I(l2) at 0.000188 s | pass |
+| 56-push-pull-crossover | solved | 2839 | 3968 | 0.016% | I(v1) at 0.00226 s | pass |
+| 57-pnp-storage | solved | 1234 | 2970 | 0.015% | I(v1) at 1.56e-06 s | pass |
+| 58-zener-clipper | solved | 2272 | 1494 | 0.0086% | I(v1) at 0.00075 s | pass |
+| 59-regulated-supply | solved | 1639 | 2420 | 0.15% | I(v1) at 0.0437 s | pass |
+| 60-flyback-converter | solved | 664926 | 7800 | 41% | V(s) at 0.000182 s | **MISS** (known) |
+| 61-breakdown-takes-the-coil | solved | 24515 | 2982 | 0.56% | I(v2) at 0.00021 s | pass |
+| 62-led-pulses | warning | 2790 | 3577 | 0.85% | V(c) at 1.01e-06 s | pass |
+| 63-flyback-with-snubbers | solved | 8344 | 6780 | 0.015% | I(v2) at 5.75e-08 s | pass |
+| 64-mains-regulated-supply | solved | 60398 | 4500 | 0.0081% | V(out) at 0.00175 s | pass |
+
+Known miss, 60-flyback-converter: after every switching two coils ring at 15 MHz with next to nothing to damp them, and a tiny error in the frequency adds up over thousands of periods until the phase is lost. ngspice loses it too: with 4 and with 12 times as many steps, its own answers for V(s) differ by up to 24%. What the converter is for is not in doubt: V(out) agrees to 0.07%. 63-flyback-with-snubbers is the same converter with the damping that a real one has.

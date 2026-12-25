@@ -305,7 +305,7 @@ export class Editor {
     }
     if (!this.canDraw() || this.#drag) return false;
 
-    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", g: "G" };
+    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", z: "Z", e: "E", b: "B", s: "S", k: "K", t: "T", g: "G" };
     const tool = tools[e.key.toLowerCase()];
     if (tool) {
       this.setTool(tool);

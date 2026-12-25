@@ -1,5 +1,6 @@
 // The side panel: the selected part's values and readings.
-import { type Part, isMosfet } from "../circuit/drawing";
+import { type Part, isBipolar, isDiode, isMosfet } from "../circuit/drawing";
+import { NAMED_PARTS, namedPart } from "../circuit/named";
 import {
   type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
 } from "../circuit/value";
@@ -14,12 +15,20 @@ export function make<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-const SHAPES: Record<Shape, string> = { dc: "Constant", sin: "Sine wave", pulse: "Pulses" };
+const SHAPES: Partial<Record<Shape, string>> = { dc: "Constant", sin: "Sine wave", pulse: "Pulses" };
+const POSITIONS: Partial<Record<Shape, string>> = { open: "Open", closed: "Closed" };
 
 /** Says what a part's model leaves out. */
 function modelNote(part: Part): string {
   const charge = storesCharge(part.kind, part.value);
-  if (part.kind === "D" || part.kind === "Q")
+  const named = namedPart(part.kind, part.value);
+  if (named) return (part.kind === "E" ? `Approximate numbers for a typical ${named.name[0]!.toLowerCase()}${named.name.slice(1)}. It glows on the drawing.`
+    : `Approximate numbers for the ${named.name}, based on its data sheet.`) + " Real ones differ from piece to piece, and heat changes them.";
+  if (part.kind === "S") return "Closed it has 10 mΩ, and open 1 TΩ. Only a transient follows the time it flips. DC and AC use the position above.";
+  if (part.kind === "K") return "Two resistors that share its resistance. At 100 % the slider is at the first end, the upper one before you turn the part.";
+  if (part.kind === "T") return "Two coupled coils. The dots mark the ends that rise together. It passes no steady current, and each side needs a ground. A real iron core also saturates and warms up.";
+  if (part.kind === "Z" || part.kind === "E") return `The standard model at 27 °C.${part.kind === "E" ? " It glows on the drawing, in a colour that follows its voltage." : ""}`;
+  if (isDiode(part.kind) || isBipolar(part.kind))
     return charge ? "The standard model at 27 °C. It stores charge, so it needs time to switch."
       : "An ideal model at 27 °C. It stores no charge, so it switches faster than a real one.";
   if (isMosfet(part.kind))
@@ -45,6 +54,8 @@ export class Panel {
   /** The numbers of its charge, folded away so that the readings stay in view.
    *  Once opened they stay open, for the next part too. */
   #charge = make("details", {}, make("summary", { textContent: "Charge and speed" }), make("div"));
+  /** Common parts of the same kind, by name. */
+  #named: HTMLSelectElement | undefined;
   /** What the model leaves out. */
   #model = make("p", { className: "quiet" });
 
@@ -82,6 +93,7 @@ export class Panel {
       this.#inputs.forEach(({ input }, i) => { input.value = spec?.texts[i] ?? ""; });
       this.#explain(part.kind, 0);
     }
+    if (this.#named) this.#named.value = namedPart(part.kind, part.value)?.name ?? "";
     this.#model.textContent = modelNote(part);
     this.#model.hidden = this.#model.textContent === "";
     const rows: [string, string][] = [];
@@ -91,9 +103,20 @@ export class Panel {
       if (when) rows.push(["Readings", when]);
       if (reading.base) {
         const { volts, amperes } = reading.base;
-        if (!phase) rows.push(["State", transistorState(reading, (spec?.texts ?? []).map((text) => parseValue(text) ?? 0))]);
-        rows.push(["Collector current", engineering(reading.amperes, "A")], ["Base current", engineering(amperes, "A")]);
-        rows.push(["Base to emitter", engineering(volts, "V")], ["Collector to emitter", engineering(reading.volts, "V")]);
+        const pnp = part.kind === "B" && !phase; // its currents and voltages are the other way round
+        if (!phase) rows.push(["State", transistorState(part.kind, reading, (spec?.texts ?? []).map((text) => parseValue(text) ?? 0))]);
+        if (pnp) {
+          rows.push(["Collector current, out of it", engineering(0 - reading.amperes, "A")], ["Base current, out of it", engineering(0 - amperes, "A")]);
+          rows.push(["Emitter to base", engineering(0 - volts, "V")], ["Emitter to collector", engineering(0 - reading.volts, "V")]);
+        } else {
+          rows.push(["Collector current", engineering(reading.amperes, "A")], ["Base current", engineering(amperes, "A")]);
+          rows.push(["Base to emitter", engineering(volts, "V")], ["Collector to emitter", engineering(reading.volts, "V")]);
+        }
+      } else if (reading.second) {
+        const { volts, amperes } = reading.second, coil = part.kind === "T";
+        const size = (v: number, unit: string) => engineering(phase ? Math.abs(v) : v, unit);
+        rows.push([coil ? "First coil, voltage" : "First end to slider", size(reading.volts, "V")], [coil ? "First coil, current into the dot" : "Current in that half", size(reading.amperes, "A")]);
+        rows.push([coil ? "Second coil, voltage" : "Slider to other end", size(volts, "V")], [coil ? "Second coil, current into the dot" : "Current in that half", size(amperes, "A")]);
       } else if (reading.gate !== undefined) {
         if (!phase) rows.push(["State", mosfetState(part.kind, reading, parseValue(spec?.texts[0] ?? "") ?? 0)]);
         const way = phase || reading.amperes === 0 ? "" : reading.amperes > 0 ? ", drain to source" : ", source to drain";
@@ -108,6 +131,7 @@ export class Panel {
         rows.push([`Current${words && `, ${words}`}`, engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
         rows.push(["Between the inputs", engineering(reading.between, "V")]);
       } else {
+        if (reading.closed !== undefined) rows.push(["Position now", reading.closed ? "closed" : "open"]);
         rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V") + at(phase?.volts, reading.volts)]);
         rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
       }
@@ -125,8 +149,20 @@ export class Panel {
     if (part.kind === "G") {
       this.root.append(make("p", { textContent: "This point is 0 V. All other voltages are measured from it." }));
     } else {
-      if (isSource(part.kind)) {
-        const select = make("select", { id: "shape" }, ...Object.entries(SHAPES).map(([value, textContent]) => make("option", { value, textContent })));
+      this.#named = undefined;
+      const common = NAMED_PARTS[part.kind];
+      if (common) {
+        const select = this.#named = make("select", { id: "named" }, make("option", { value: "", textContent: "Your own numbers", disabled: true }),
+          ...common.map(({ name, what }) => make("option", { value: name, textContent: `${name}, ${what}` })));
+        select.addEventListener("change", () => {
+          const chosen = common.find(({ name }) => name === select.value);
+          if (chosen) this.events.value(part.name, () => chosen.value);
+          this.events.valueDone();
+        });
+        this.root.append(make("label", { htmlFor: "named", textContent: "Part" }), select);
+      }
+      if (isSource(part.kind) || part.kind === "S") {
+        const select = make("select", { id: "shape" }, ...Object.entries(part.kind === "S" ? POSITIONS : SHAPES).map(([value, textContent]) => make("option", { value, textContent })));
         select.value = shape;
         select.addEventListener("change", () => {
           // Read the value afresh: it may have been edited since the form was built.
@@ -134,7 +170,7 @@ export class Panel {
           this.events.valueDone();
           this.root.querySelector<HTMLSelectElement>("#shape")?.focus();
         });
-        this.root.append(make("label", { htmlFor: "shape", textContent: "Shape" }), select);
+        this.root.append(make("label", { htmlFor: "shape", textContent: part.kind === "S" ? "Position" : "Shape" }), select);
       }
       const charge = this.#charge.querySelector("div")!;
       charge.replaceChildren();
@@ -187,8 +223,8 @@ export class Panel {
     const problem = problems[edited] ?? problems.find((p) => p) ?? valueProblem(kind, this.#text(kind, shape));
     const value = parseValue(text);
     this.#note.className = problem ? "bad" : "quiet";
-    this.#note.textContent = problem ?? (value === undefined || field.unit === "°" ? field.optional ?? ""
-      : `Read as ${engineering(value, field.unit).trim()}.` +
+    this.#note.textContent = problem ?? (value === undefined || field.unit === "°" || field.unit === "%" ? field.optional ?? ""
+      : `Read as ${field.unit === "" ? plain(value, "").trim() : engineering(value, field.unit)}.` +
         // As in SPICE, M is milli. Say so to anyone who meant mega.
         (/\dM(?!eg)/.test(text) ? " For mega, type meg." : ""));
     input.after(this.#note);

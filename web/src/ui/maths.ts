@@ -1,5 +1,6 @@
 // "Show the maths": the equations behind the answer on show.
 import { type Cell, type Mode, makeRounds, makeTable } from "../equations";
+import { drawnPart } from "../circuit/netlist";
 import { engineering } from "../format";
 import type { Equations } from "../protocol";
 import { make } from "./panel";
@@ -47,7 +48,7 @@ export class Maths {
 
   #mark(): void {
     for (const [at, { cell, node, button }] of this.#cells) {
-      node.classList.toggle("from-part", cell.shares.some((s) => s.part === this.#part));
+      node.classList.toggle("from-part", cell.shares.some((s) => drawnPart(s.part) === this.#part));
       button.setAttribute("aria-pressed", String(at === this.#chosen));
     }
     const chosen = this.#chosen === undefined ? undefined : this.#cells.get(this.#chosen);
@@ -62,6 +63,8 @@ export class Maths {
     const parts: Node[] = [make("p", { textContent: intro(e, mode, at) })];
     if (e.readable) parts.push(this.#table(e, mode), this.#detail);
     else parts.push(make("p", { textContent: `This circuit has ${n} equations: ${nodes} current balances, one for each node, and ${n - nodes} for the voltage across single parts. That is too many to show as a table. Up to 12 fit.` }));
+    const inside = e.names.find((name) => name.endsWith(".rs"));
+    if (e.readable && inside) parts.push(make("p", { className: "quiet", textContent: `${inside} is the point inside ${drawnPart(inside)}, behind its series resistance.` }));
     if (e.helps.length > 0) parts.push(...this.#rounds(e));
     else if (mode === "ac" && e.entryParts.some((p) => /^[DQMX]/.test(p)))
       parts.push(make("p", { className: "quiet", textContent: "Diodes, transistors and op-amps act as straight lines here, with the slopes they have at the DC answer. Choose DC to see how that was found." }));

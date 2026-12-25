@@ -809,3 +809,70 @@ current is identical, to the last digit. Only newly placed parts get typical val
 | BDF2 for charge, trapezoidal for the rest | No false ringing in junctions, and none of the damping in filters | Two methods to explain and test |
 | Tolerance ten times stricter with charge | Switching converters agree with ngspice | More steps: up to a second for the longest test circuit |
 | Old drawings store none | Nothing that was shared changes | A new part and an old one can behave differently |
+
+## After version 1: more parts
+
+Six new parts: a PNP transistor, a Zener diode, an LED, a switch, a potentiometer and a transformer. A menu also fills in
+the numbers of 17 common parts, such as the 1N4148 and the 2N3904.
+
+### The parts
+
+- **PNP transistor.** An NPN with every voltage and current reversed, as a PMOS is to an NMOS.
+- **Zener diode.** Every diode gives way at some reverse voltage. A Zener is made to do so at a useful one, and then
+  holds it. The current grows with the same exponential as in the forward direction, starting from the breakdown voltage.
+- **LED.** A diode with a higher forward voltage. On the drawing it glows with its current. Its colour follows its voltage, because
+  a blue photon carries more energy than a red one.
+- **Switch.** 10 mΩ when closed and 1 TΩ when open. It can flip once, at a time you choose.
+- **Potentiometer.** Two resistors that share one resistance. It is only a drawing: the solver sees the two.
+- **Transformer.** Two coils that share their magnetic field: `v1 = L1 di1/dt + M di2/dt`, and the same for the other. `M` comes from the
+  coupling, 0.99 for a good one. It passes no steady current, exactly like a real one.
+
+Diodes, LEDs and transformers also have a series resistance now.
+
+### What was new for the solver
+
+- **A switch is a new equation.** Written as a resistor, a closed switch would find its current from the difference of two almost equal
+  voltages and lose digits. It has its own current instead, like a voltage source, and is right to 13 digits.
+- **After a flip.** The moment is hit exactly. Then come short, damped steps until the voltages have settled, because
+  opening a coil's circuit gives a spike that the usual method would turn into ringing.
+- **Coils that swap current.** When the first coil of a transformer is cut off, its current jumps to the second one. That looks
+  like a mistake for a single coil. The *magnetic flux* is what cannot jump, so the solver checks that.
+- **Impossible couplings are refused.** If coil 1 is close to 2, and 2 to 3, then 1 cannot be far from 3.
+- **Series resistance** adds a hidden point inside the part. The results leave it out, but *Show the maths* shows it.
+
+### Can it be trusted?
+
+- **40 new circuits**, chosen before the solver ran them: 16 DC, 16 transient and 8 AC. 17 have an exact formula.
+- **38 of the 40 agree with ngspice** within the limits. The other two are published as known misses:
+  - *62-high-voltage-breakdown.* ngspice finds the breakdown current we gave it too small, replaces it without
+    stopping, and ends 0.4 V away in 1000 V. Our answer matches the exact formula.
+  - *60-flyback-converter.* Two coils ring at 15 MHz with nothing to damp them. After thousands of swings a tiny error in
+    the frequency has put the two programs out of step, by 41% at the worst moment. ngspice has the same trouble: its own answers
+    differ by 24% between two step sizes. The output voltage agrees to 0.07%. With the damping that a real converter has
+    (*63-flyback-with-snubbers*) everything agrees to 0.015%.
+- Three circuits were changed before our solver ran them, because ngspice could not solve them (54, 57 and 64), and two were
+  added late: 63 after 60 turned out to ring, and 64 for an example on the site.
+- **600 random circuits** with the new parts: 200 DC, 200 over time and 200 AC. All agree; the worst is 0.47% over time.
+- Every older test circuit gives the same result as before, to the last digit.
+
+### The named parts
+
+Their numbers are chosen so that our models come close to the data sheets, and a test compares each of them at one
+point: the forward voltage, the voltage between base and emitter, or the resistance when fully on. They are
+**approximate**, and the site says so. A real transistor's gain, for example, falls at large currents, and ours does not.
+
+### What it does not do
+
+- A transformer's iron does not saturate or heat up. Its second coil's resistance follows from the first one's.
+- A switch cannot be flipped while a transient runs. That needs a live mode.
+- Breakdown exists in diodes only, not in transistors.
+- The storage time of a diode counts forward current only. A diode in breakdown stores nothing extra.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Two coupled coils, not an ideal transformer | Shows why a transformer loses low and high frequencies, and why it blocks DC | You must give an inductance, and both sides need a ground |
+| A switch with a flip time | Works with the solver as it is, and the result can be repeated | Not something you click while it runs |
+| Named parts as plain numbers | Nothing hidden: you see and can change them | Not the makers' own models |
+| Potentiometer and transformer built from simple parts | Very little new solver code | Their parts have names of their own in the plot, such as `LT1_1` |

@@ -34,7 +34,7 @@
       </div>
       <p id="share-note" class="quiet"></p>
       <button type="button" id="download">Download circuit</button>
-      <button type="button" id="download-netlist">Download netlist for SPICE</button>
+      <button type="button" id="download-netlist">Download netlist</button>
       <button type="button" id="open-file">Open a circuit file</button>
       <input id="file" type="file" accept=".json,application/json" hidden />
       <p id="offline" class="quiet" hidden>Komvos is saved on this device and works offline.</p>
@@ -59,6 +59,10 @@
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 13h8l2-6 4 12 4-12 4 12 4-12 4 12 2-6h8" /></svg>
           <span>Resistor <kbd>R</kbd></span>
         </button>
+        <button type="button" data-tool-button="K" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 18h8l2-5 4 10 4-10 4 10 4-10 4 10 2-5h8M22 2v8M19 7l3 4 3-4" /></svg>
+          <span>Pot <kbd>K</kbd></span>
+        </button>
         <button type="button" data-tool-button="C" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 13h17M19 4v18M25 4v18M25 13h17" /></svg>
           <span>Capacitor <kbd>C</kbd></span>
@@ -66,6 +70,10 @@
         <button type="button" data-tool-button="L" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 15h6a3.500 3.500 0 0 1 7 0a3.500 3.500 0 0 1 7 0a3.500 3.500 0 0 1 7 0a3.500 3.500 0 0 1 7 0h6" /></svg>
           <span>Inductor <kbd>L</kbd></span>
+        </button>
+        <button type="button" data-tool-button="T" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M4 3h11a3.300 3.300 0 0 1 0 6.600a3.300 3.300 0 0 1 0 6.700a3.300 3.300 0 0 1 0 6.700H4M40 3H29a3.300 3.300 0 0 0 0 6.600a3.300 3.300 0 0 0 0 6.700a3.300 3.300 0 0 0 0 6.700h11M22 3v20" /></svg>
+          <span>Transformer <kbd>T</kbd></span>
         </button>
         <button type="button" data-tool-button="V" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="22" cy="13" r="9" /><path d="M2 13h11M31 13h11M16 13h4M18 11v4M25 13h4" /></svg>
@@ -75,13 +83,29 @@
           <svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="22" cy="13" r="9" /><path d="M2 13h11M31 13h11M17 13h9M23 10l3 3-3 3" /></svg>
           <span>Current <kbd>I</kbd></span>
         </button>
+        <button type="button" data-tool-button="S" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 17h11M31 17h11M15 16L30 6" /><circle cx="15" cy="17" r="2" /><circle cx="29" cy="17" r="2" /></svg>
+          <span>Switch <kbd>S</kbd></span>
+        </button>
         <button type="button" data-tool-button="D" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 13h14M28 13h14M16 6v14l12-7zM28 6v14" /></svg>
           <span>Diode <kbd>D</kbd></span>
         </button>
+        <button type="button" data-tool-button="Z" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 13h14M28 13h14M16 6v14l12-7zM24 3l4 3v14l4 3" /></svg>
+          <span>Zener <kbd>Z</kbd></span>
+        </button>
+        <button type="button" data-tool-button="E" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 16h14M28 16h14M16 9v14l12-7zM28 9v14M22 7l4-5M28 6l4-5M23 2h3v3M29 1h3v3" /></svg>
+          <span>LED <kbd>E</kbd></span>
+        </button>
         <button type="button" data-tool-button="Q" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M6 13h12M18 6v14M18 10l9-6V1M18 16l9 6v3M27 22l-6-1M27 22l-3-5" /></svg>
           <span>NPN <kbd>Q</kbd></span>
+        </button>
+        <button type="button" data-tool-button="B" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M6 13h12M18 6v14M18 10l9-6V1M18 16l9 6v3M18 10l6-1M18 10l3-5" /></svg>
+          <span>PNP <kbd>B</kbd></span>
         </button>
         <button type="button" data-tool-button="M" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M6 13h10M16 8v10M20 5v16M20 8h9V1M20 18h9v7M25 15l4 3-4 3" /></svg>

@@ -262,7 +262,7 @@ EMSCRIPTEN_BINDINGS(komvos) {
   nodes: string[];
   voltages: Float64Array<ArrayBuffer>;
   parts: string[];
-  kinds: ("resistor" | "capacitor" | "inductor" | "voltage-source" | "current-source" | "diode" | "npn")[];
+  kinds: ("resistor" | "capacitor" | "inductor" | "voltage-source" | "current-source" | "diode" | "npn" | "pnp" | "nmos" | "pmos" | "opamp" | "switch")[];
   currents: Float64Array<ArrayBuffer>;
   unknowns: number;
   equationError: number;

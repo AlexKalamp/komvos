@@ -1,12 +1,13 @@
 // Example drawings. Each is one of the circuits in validation/, and a test
 // checks that the drawing and the validated netlist give the same currents.
-import { DC, type Drawing, type Part, type Wire } from "./drawing";
+import { DC, type Drawing, type Kind, type Part, type Wire } from "./drawing";
 
 const part = (name: string, x: number, y: number, rot = 0, value = ""): Part =>
   ({ kind: name[0] as Part["kind"], name, x, y, rot, value });
 
-/** An M is an NMOS unless it comes from here. */
-const pmos = (...rest: Parameters<typeof part>): Part => ({ ...part(...rest), kind: "P" });
+/** For parts whose name starts with another kind's letter. */
+const as = (kind: Kind, ...rest: Parameters<typeof part>): Part => ({ ...part(...rest), kind });
+const pmos = (...rest: Parameters<typeof part>): Part => as("P", ...rest);
 
 export interface Example {
   /** File in validation/, without ".cir". */
@@ -22,6 +23,8 @@ const sweep = ({ source, drawing }: Example, from: string, to: string): Example 
   ({ source, drawing: { ...drawing, analysis: { ...DC, type: "ac", from, to } } });
 
 const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1", OPAMP = "GAIN=1meg LOW=-15 HIGH=15";
+
+const SUPPLY_DIODE = "IS=1n N=1.8 RS=50m CJO=20p", FLYBACK_DIODE = "IS=100n N=1.1 RS=20m CJO=200p VJ=0.5 M=0.4";
 
 /** A source feeding a resistor and a capacitor in series. */
 const rc = (source: string, title: string, v: string, c: string, stop: string): Example =>
@@ -93,7 +96,16 @@ export const EXAMPLES: readonly Example[] = [
         const x = 6 + 7 * bit;
         return [[x, 0, x, 1], [x, 5, x, 7], [x, 11, x, 12]];
       })]),
+  example("circuits/63-led", "Light an LED",
+    [part("V1", 0, 4, 1, "5"), part("R1", 5, 0, 0, "150"), as("E", "D1", 10, 4, 1, "IS=1e-18 N=1.8 RS=4"), part("G1", 5, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8], [5, 8, 5, 9]]),
+  example("circuits/58-zener-regulator", "Steady voltage from a Zener diode",
+    [part("V1", 0, 4, 1, "12"), part("R1", 5, 0, 0, "470"), as("Z", "D1", 10, 4, 3, "BV=5.1 IBV=5m IS=10f N=1"), part("R2", 16, 4, 1, "1k"), part("G1", 8, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 16, 0], [10, 0, 10, 2], [16, 0, 16, 2], [0, 6, 0, 8], [0, 8, 16, 8], [10, 6, 10, 8], [16, 6, 16, 8], [8, 8, 8, 9]]),
   rc("transient/01-rc-charging", "Charging a capacitor", "5", "1u", "5m"),
+  example("transient/49-switch-charges-capacitor", "A switch closes and charges a capacitor",
+    [part("V1", 0, 4, 1, "5"), part("S1", 4, 0, 0, "OPEN AT=1m"), part("R1", 10, 0, 0, "1k"), part("C1", 15, 4, 1, "1u"), part("G1", 7, 9)],
+    [[0, 2, 0, 0], [0, 0, 2, 0], [6, 0, 8, 0], [12, 0, 15, 0], [15, 0, 15, 2], [0, 6, 0, 8], [0, 8, 15, 8], [15, 6, 15, 8], [7, 8, 7, 9]], "6m"),
   example("transient/03-rlc-underdamped", "A circuit that rings",
     [part("V1", 0, 4, 1, "5"), part("R1", 5, 0, 0, "10"), part("L1", 11, 0, 0, "1m"), part("C1", 16, 4, 1, "1u"),
       part("G1", 8, 9)],
@@ -112,6 +124,13 @@ export const EXAMPLES: readonly Example[] = [
     [[4, 1, 4, 0], [14, 1, 14, 0], [4, 0, 26, 0], [4, 5, 4, 7], [14, 5, 14, 7], [4, 6, 7, 6], [11, 6, 14, 6],
       [4, 11, 4, 12], [14, 11, 14, 12], [14, 12, 14, 13], [4, 12, 26, 12], [20, 0, 20, 4], [20, 8, 20, 12], [26, 0, 26, 4],
       [26, 8, 26, 12]], "100m"),
+  example("transient/64-mains-regulated-supply", "Power supply: from the mains to a steady voltage",
+    [part("V1", 0, 4, 1, "SIN(0 325 50)"), part("T1", 6, 4, 0, "RATIO=20 L=10 K=0.999 RS=20"), part("D1", 20, 3, 3, SUPPLY_DIODE), part("D2", 14, 3, 3, SUPPLY_DIODE),
+      part("D3", 20, 9, 3, SUPPLY_DIODE), part("D4", 14, 9, 3, SUPPLY_DIODE), part("C1", 25, 6, 1, "1m"), part("R1", 30, 3, 1, "470"),
+      as("Z", "D5", 30, 9, 3, "BV=5.1 IBV=5m IS=10f N=1"), part("Q1", 36, 5, 0, NPN), part("R2", 36, 10, 1, "47"), part("G1", 25, 13), part("G2", 2, 7)],
+    [[0, 2, 4, 2], [0, 6, 4, 6], [2, 6, 2, 7], [8, 6, 14, 6], [8, -2, 8, 2], [8, -2, 17, -2], [17, -2, 17, 6], [17, 6, 20, 6], [14, 5, 14, 7], [20, 5, 20, 7],
+      [14, 0, 14, 1], [20, 0, 20, 1], [14, 0, 36, 0], [25, 0, 25, 4], [30, 0, 30, 1], [36, 0, 36, 3], [36, 7, 36, 8], [30, 5, 30, 7], [30, 5, 34, 5],
+      [14, 11, 14, 12], [20, 11, 20, 12], [25, 8, 25, 12], [25, 12, 25, 13], [30, 11, 30, 12], [14, 12, 36, 12]], "100m"),
   example("transient/15-diode-clipper", "Diode clipper",
     [part("V1", 0, 4, 1, "SIN(0 5 1k)"), part("R1", 5, 0, 0, "1k"), part("D1", 10, 4, 1, DIODE),
       part("D2", 15, 4, 3, DIODE), part("G1", 5, 9)],
@@ -123,6 +142,12 @@ export const EXAMPLES: readonly Example[] = [
     [[-2, 9, -2, 10], [-2, 9, 1, 9], [5, 9, 8, 9], [10, 5, 10, 7], [10, 0, 10, 1], [10, 0, 21, 0], [21, 0, 21, 4], [21, 8, 21, 14],
       [10, 6, 16, 6], [16, 6, 16, 8], [16, 12, 16, 14], [10, 11, 10, 14], [10, 14, 10, 15], [-2, 14, 21, 14]], "3m"),
   commonEmitter("transient/17-common-emitter", "Common-emitter amplifier", "SIN(0 10m 1k)"),
+  example("transient/56-push-pull-crossover", "Push-pull output stage, with crossover distortion",
+    [part("V1", 22, 5, 1, "12"), part("V2", 22, 12, 3, "-12"), part("V3", 0, 11, 1, "SIN(0 3 1k)"), part("R1", 4, 8, 0, "100"),
+      part("Q1", 10, 5, 0, "IS=10f BF=100 BR=1 TF=400p TR=250n CJE=4.5p CJC=3.6p"), as("B", "Q2", 10, 11, 0, "IS=10f BF=100 BR=1 TF=600p TR=250n CJE=8p CJC=4.5p"),
+      part("R2", 16, 11, 1, "100"), part("G1", 0, 13), part("G2", 25, 9), part("G3", 16, 13)],
+    [[0, 8, 0, 9], [0, 8, 2, 8], [6, 5, 6, 11], [6, 5, 8, 5], [6, 11, 8, 11], [10, 7, 10, 9], [10, 8, 16, 8], [16, 8, 16, 9], [10, 1, 22, 1], [10, 1, 10, 3], [22, 1, 22, 3],
+      [22, 7, 22, 10], [22, 8, 25, 8], [25, 8, 25, 9], [10, 13, 10, 16], [10, 16, 22, 16], [22, 14, 22, 16]], "3m", "steady"),
   example("transient/18-relay-driver", "Coil driver with a protective diode",
     [part("V1", 24, 9, 1, "12"), part("V2", -2, 15, 1, "PULSE(0 5 100u 1u 1u 2m 4m)"), part("R1", 3, 13, 0, "1k"),
       part("R2", 10, 3, 1, "100"), part("L1", 10, 8, 1, "50m"), part("D1", 17, 5, 3, DIODE), part("Q1", 10, 13, 0, NPN),
@@ -195,6 +220,14 @@ export const EXAMPLES: readonly Example[] = [
       part("D1", 13, 5, 3, "IS=1n N=1.5"), part("L1", 17, 0, 0, "100u"), part("C1", 22, 5, 1, "10u"), part("R1", 28, 5, 1, "10"), part("G1", 13, 11)],
     [[0, 0, 6, 0], [0, 0, 0, 4], [0, 8, 0, 10], [8, 2, 8, 4], [8, 8, 8, 10], [10, 0, 15, 0], [13, 0, 13, 3], [13, 7, 13, 10], [13, 10, 13, 11], [19, 0, 28, 0],
       [22, 0, 22, 3], [22, 7, 22, 10], [28, 0, 28, 3], [28, 7, 28, 10], [0, 10, 28, 10]], "400u"),
+  example("transient/63-flyback-with-snubbers", "Flyback converter: energy through a transformer",
+    [part("V1", 0, 8, 1, "12"), part("V2", 8, 16, 1, "PULSE(0 10 0 50n 50n 4u 10u)"), part("T1", 16, 4, 0, "RATIO=1 L=50u K=0.98 RS=50m"),
+      part("M1", 14, 14, 0, "VTO=3 KP=5 LAMBDA=0 CGS=500p CGD=30p"), part("D2", 10, 8, 2, FLYBACK_DIODE), part("C2", 4, 10, 1, "10n"), part("R2", 6, 4, 3, "2.2k"),
+      part("D1", 24, 6, 0, FLYBACK_DIODE), part("C1", 35, 10, 1, "10u"), part("R1", 40, 10, 1, "50"), part("R3", 18, 10, 0, "100"), part("C3", 20, 14, 1, "1n"),
+      part("R4", 23, 3, 0, "100"), part("C4", 29, 3, 0, "470p"), part("G1", 14, 20), part("G2", 20, 1)],
+    [[0, 0, 0, 6], [0, 0, 14, 0], [14, 0, 14, 2], [14, 6, 14, 12], [8, 14, 12, 14], [12, 8, 14, 8], [6, 0, 6, 2], [6, 6, 6, 8], [4, 8, 8, 8], [4, 12, 4, 19],
+      [14, 10, 16, 10], [20, 10, 20, 12], [20, 16, 20, 19], [18, 6, 22, 6], [18, 0, 18, 2], [18, 0, 20, 0], [20, 0, 20, 1], [21, 3, 21, 6], [25, 3, 27, 3], [31, 3, 31, 6],
+      [26, 6, 40, 6], [35, 6, 35, 8], [35, 12, 35, 19], [40, 6, 40, 8], [40, 12, 40, 19], [0, 10, 0, 19], [8, 18, 8, 19], [14, 16, 14, 19], [14, 19, 14, 20], [0, 19, 40, 19]], "50u"),
   sweep(rc("ac/01-rc-low-pass", "Low-pass filter", "0 AC 1", "100n", ""), "1", "1meg"),
   sweep(example("ac/02-rc-high-pass", "High-pass filter",
     [part("V1", 0, 4, 1, "0 AC 1"), part("C1", 5, 0, 0, "100n"), part("R1", 10, 4, 1, "1k"), part("G1", 5, 9)],
@@ -220,6 +253,10 @@ export const EXAMPLES: readonly Example[] = [
       part("C2", 16, 9, 1, "11n"), part("X1", 20, 5, 0, OPAMP), part("G1", 7, 13)],
     [[0, 6, 0, 7], [0, 6, 3, 6], [7, 6, 9, 6], [13, 6, 18, 6], [16, 6, 16, 7], [8, 0, 8, 6], [8, 0, 12, 0], [16, 0, 22, 0], [22, 0, 22, 5],
       [18, 2, 18, 4], [18, 2, 22, 2], [22, 5, 25, 5], [0, 11, 0, 12], [0, 12, 16, 12], [16, 11, 16, 12], [7, 12, 7, 13]]), "10", "100k"),
+  sweep(example("ac/36-transformer", "Transformer: the range it passes",
+    [part("V1", 0, 4, 1, "0 AC 1"), part("R1", 5, 0, 0, "50"), part("T1", 12, 4, 0, "RATIO=0.5 L=10m K=0.99"), part("R2", 19, 4, 1, "1k"), part("G1", 5, 9), part("G2", 16, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8], [5, 8, 5, 9], [14, 0, 14, 2], [14, 0, 19, 0], [19, 0, 19, 2],
+      [14, 6, 14, 8], [14, 8, 19, 8], [19, 6, 19, 8], [16, 8, 16, 9]]), "1", "100meg"),
   sweep(commonEmitter("ac/13-common-emitter", "Amplifier: gain against frequency", "0 AC 1"), "100m", "1meg"),
   sweep(commonSource("ac/23-common-source", "Gain of the MOSFET amplifier", "0 AC 1"), "100m", "1meg"),
   sweep(example("ac/31-common-emitter-bandwidth", "Amplifier: how high it reaches",

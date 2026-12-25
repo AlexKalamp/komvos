@@ -1,5 +1,6 @@
 // Changes to a drawing. Each function returns a new drawing.
 import { type Drawing, type Kind, type Part, type Point, type Wire, ends, key, letterOf, meetings, normalise, onWire, pins, same } from "./drawing";
+import { findNets } from "./netlist";
 import { route } from "./route";
 
 /** The charge of new diodes and transistors is that of common small parts, such as
@@ -15,6 +16,12 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   M: { value: "VTO=2 KP=100m LAMBDA=0 CGS=50p CGD=5p", rot: 0 },
   P: { value: "VTO=-2 KP=100m LAMBDA=0 CGS=50p CGD=5p", rot: 0 },
   X: { value: "GAIN=1meg LOW=-15 HIGH=15", rot: 0 },
+  Z: { value: "BV=5.1 IBV=5m IS=10f N=1 RS=5 CJO=100p", rot: 3 }, // cathode at the top
+  E: { value: "IS=1e-18 N=1.8 RS=4 TT=20n CJO=30p", rot: 1 }, // anode at the top
+  B: { value: "IS=10f BF=100 BR=1 TF=600p TR=250n CJE=8p CJC=4.5p", rot: 0 },
+  S: { value: "OPEN", rot: 0 },
+  K: { value: "R=10k POS=50", rot: 1 },
+  T: { value: "RATIO=10 L=1 K=0.99 RS=10", rot: 0 },
   G: { value: "", rot: 0 },
 };
 
@@ -31,11 +38,12 @@ export function isFree(d: Drawing, part: Part): boolean {
   return !d.parts.some((p) => p.name !== part.name && p.x === part.x && p.y === part.y && p.kind !== "G" && part.kind !== "G");
 }
 
-/** A part dropped onto a wire goes into it, instead of being shorted by it. */
-function insertIntoWires(wires: readonly Wire[], part: Part): Wire[] {
+/** A part dropped onto a wire goes into it, instead of being shorted by it.
+ *  joined: whether two pins, by index, are meant to be joined. */
+function insertIntoWires(wires: readonly Wire[], part: Part, joined = (_a: number, _b: number) => false): Wire[] {
   return wires.flatMap((w): Wire[] => {
     const [a, b] = pins(part).filter((p) => onWire(p, w));
-    if (!a || !b) return [w];
+    if (!a || !b || joined(...[a, b].map((p) => pins(part).findIndex((q) => same(p, q))) as [number, number])) return [w];
     const [start, end] = ends(w);
     const distance = (p: Point) => Math.abs(p[0] - start[0]) + Math.abs(p[1] - start[1]);
     const [near, far] = distance(a) < distance(b) ? [a, b] : [b, a];
@@ -64,6 +72,7 @@ export function replacePart(d: Drawing, next: Part): Drawing {
   const old = d.parts.find((p) => p.name === next.name);
   if (!old) return d;
   const parts = d.parts.map((p) => (p === old ? next : p));
+  const nets = findNets(d).at;
   const oldPins = pins(old), newPins = pins(next);
   const otherPins = new Set(d.parts.filter((p) => p !== old).flatMap(pins).map(key));
 
@@ -91,7 +100,8 @@ export function replacePart(d: Drawing, next: Part): Drawing {
     join(moves.get(key(from)) ?? from, moves.get(key(to)) ?? to, horizontal);
   }
   for (const [from, to] of stubs) join(from, to, from[0] !== to[0]);
-  return normalise({ ...work, wires: insertIntoWires(work.wires, next) });
+  const before = oldPins.map((p) => nets.get(key(p)));
+  return normalise({ ...work, wires: insertIntoWires(work.wires, next, (a, b) => before[a] === before[b]) });
 }
 
 /** The wire at an index together with its continuation round plain corners. */

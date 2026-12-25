@@ -1,6 +1,7 @@
 // The solver's answer at one moment, arranged for the drawing and side panel.
-import { type Kind, type Part, isMosfet, key, pins } from "../circuit/drawing";
+import { type Kind, type Part, type Point, isBipolar, isMosfet, key, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
+import { isClosed } from "../circuit/value";
 import { engineering, plain } from "../format";
 import type { AcResult, DcResult, TransientResult } from "../protocol";
 import { type Chart, type Numbers, type View, type Waves, angleTicks, decibelTicks, indexAt, logTicks, range, ticks, toCsv, valueAt } from "../waves";
@@ -12,7 +13,7 @@ export interface PartReading {
   readonly amperes: number;
   /** Where current really flows on the drawing. (0,0) if there is none. */
   readonly flow: readonly [dx: number, dy: number];
-  /** Only for an NPN transistor. The numbers above are then those from collector to
+  /** Only for an NPN or PNP transistor. The numbers above are then those from collector to
    *  emitter, and the current is the one into the collector. */
   readonly base?: { readonly volts: number; readonly amperes: number };
   /** Only for a MOSFET: the gate's voltage minus the source's. The numbers above
@@ -23,6 +24,11 @@ export interface PartReading {
   /** Only for an op-amp: the + input's voltage minus the - input's. The numbers
    *  above are then the output's voltage, and the current into the output. */
   readonly between?: number;
+  /** Only for a transformer or potentiometer: its second coil, from the pin with the dot,
+   *  or its second half, from the slider. The numbers above are those of the first. */
+  readonly second?: { readonly volts: number; readonly amperes: number };
+  /** Only for a switch: its position at this moment. */
+  readonly closed?: boolean;
   /** Only in an AC sweep, in degrees. The numbers above are then amplitudes. */
   readonly phase?: { readonly volts: number; readonly amperes: number };
 }
@@ -33,6 +39,8 @@ interface Moment {
   readonly amperes: ReadonlyMap<string, number>;
   readonly low: number;
   readonly high: number;
+  /** Only in a transient, in seconds. */
+  readonly time?: number;
   /** Only in an AC sweep, where a difference of voltages depends on their
    *  phases. The numbers above are then amplitudes. */
   readonly ac?: { across(a: string, b: string): Phasor; through(part: string): Phasor };
@@ -159,7 +167,7 @@ export class Recording implements Played {
       const v = valueAt(this.waves.times, values, time);
       (unit === "V" ? volts : amperes).set(id.slice(2, -1), Math.abs(v) <= this.#noise[unit] ? 0 : v);
     }
-    return { volts, amperes, low: this.#low, high: this.#high };
+    return { volts, amperes, low: this.#low, high: this.#high, time };
   }
 }
 
@@ -320,7 +328,8 @@ export class Readings {
   }
 
   part(part: Part): PartReading | undefined {
-    const transistor = part.kind === "Q", mosfet = isMosfet(part.kind);
+    if (part.kind === "T" || part.kind === "K") return this.#twoPart(part);
+    const transistor = isBipolar(part.kind), mosfet = isMosfet(part.kind);
     const main = transistor ? `${part.name}.c` : mosfet ? `${part.name}.d` : part.name;
     const amperes = this.moment.amperes.get(main);
     const all = pins(part);
@@ -351,9 +360,31 @@ export class Readings {
     const sign = Math.sign(amperes);
     return {
       volts: at(a) - at(b), amperes, flow: [sign * Math.sign(b[0] - a[0]), sign * Math.sign(b[1] - a[1])],
+      ...(part.kind === "S" && { closed: isClosed(part.value, this.moment.time) }),
       ...(transistor && { base: { volts: at(all[1]!) - at(b), amperes: this.moment.amperes.get(`${part.name}.b`) ?? 0 } }),
       ...(mosfet && { gate: at(all[1]!) - at(b), gateCurrent: this.moment.amperes.get(`${part.name}.g`) ?? 0 }),
     };
+  }
+
+  /** A transformer or potentiometer, which the netlist writes as two parts. */
+  #twoPart(part: Part): PartReading | undefined {
+    const all = pins(part), coil = part.kind === "T";
+    const names = coil ? [`L${part.name}_1`, `L${part.name}_2`] : [`${part.name}_1`, `${part.name}_2`];
+    const read = (name: string, a: Point, b: Point) => {
+      const amperes = this.moment.amperes.get(name), { ac } = this.moment;
+      const [p, q] = [a, b].map((point) => this.nets.at.get(key(point)) ?? "0") as [string, string];
+      if (amperes === undefined) return undefined;
+      if (!ac) return { volts: (this.netVolts(p) ?? 0) - (this.netVolts(q) ?? 0), amperes, flow: [Math.sign(amperes) * Math.sign(b[0] - a[0]), Math.sign(amperes) * Math.sign(b[1] - a[1])] as const };
+      const volts = ac.across(p, q), current = ac.through(name);
+      return { volts: volts.size, amperes: current.size, flow: [0, 0] as const, phase: { volts: volts.degrees, amperes: current.degrees } };
+    };
+    const first = read(names[0]!, all[0]!, all[1]!);
+    const second = coil ? read(names[1]!, all[2]!, all[3]!) : read(names[1]!, all[1]!, all[2]!);
+    if (!first || !second) return undefined;
+    // Along the body, not towards the slider.
+    const [a, , b] = all as [Point, Point, Point], sign = Math.sign(first.amperes);
+    const flow = coil || this.moment.ac ? first.flow : [sign * Math.sign(b[0] - a[0]), sign * Math.sign(b[1] - a[1])] as const;
+    return { ...first, flow, second: { volts: second.volts, amperes: second.amperes } };
   }
 
   /** Position of a voltage on the colour scale, from 0 to 1. */
@@ -386,10 +417,11 @@ const THERMAL_VOLTAGE = 0.025865; // at 27 °C, as in the solver
 /** What a transistor is doing, in the words of a textbook. It is judged by the
  *  currents its voltages would cause if they stayed: while its charge moves, the
  *  currents in its wires say something else. numbers: its IS, BF and BR. */
-export function transistorState(reading: PartReading, numbers: readonly number[]): string {
+export function transistorState(kind: Kind, reading: PartReading, numbers: readonly number[]): string {
   const [saturation = 0, forwardGain = 1, reverseGain = 1] = numbers;
-  const vbe = reading.base!.volts, across = (volts: number) => saturation * Math.expm1(volts / THERMAL_VOLTAGE);
-  const forward = across(vbe), reverse = across(vbe - reading.volts);
+  // A PNP is an NPN with every voltage reversed.
+  const sign = kind === "B" ? -1 : 1, vbe = sign * reading.base!.volts, across = (volts: number) => saturation * Math.expm1(volts / THERMAL_VOLTAGE);
+  const forward = across(vbe), reverse = across(vbe - sign * reading.volts);
   const ib = forward / forwardGain + reverse / reverseGain, ic = forward - reverse - reverse / reverseGain;
   if (Math.abs(ic) + Math.abs(ib) < 1e-6) return "off";
   if (ic < 0) return "conducting backwards";
@@ -414,7 +446,8 @@ export function opampState(reading: PartReading, low: number, high: number): str
 
 /** Power is positive when the part absorbs it. */
 export function powerWords(part: Part, reading: PartReading): string {
-  const watts = reading.volts * reading.amperes + (reading.base ? reading.base.volts * reading.base.amperes : 0) + (reading.gate ?? 0) * (reading.gateCurrent ?? 0);
+  const watts = reading.volts * reading.amperes + (reading.base ? reading.base.volts * reading.base.amperes : 0) + (reading.gate ?? 0) * (reading.gateCurrent ?? 0)
+    + (reading.second ? reading.second.volts * reading.second.amperes : 0);
   const amount = engineering(Math.abs(watts), "W", 3);
   if (part.kind === "R" || watts === 0) return amount;
   return `${amount} ${watts < 0 ? "delivered" : "absorbed"}`;

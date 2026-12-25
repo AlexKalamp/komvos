@@ -8,8 +8,8 @@ A circuit simulator with its own C++ solver, running in the browser.
 
 ![Komvos solving a bridge, a rectifier and a filter](assets/demo.png)
 
-Draw a circuit of resistors, capacitors, inductors, diodes, NPN transistors,
-MOSFETs, op-amps and sources.
+Draw a circuit of resistors, potentiometers, capacitors, inductors, transformers, switches,
+diodes, Zener diodes, LEDs, NPN and PNP transistors, MOSFETs, op-amps and sources.
 Komvos shows its DC voltages and currents, plots how they change over time or with
 frequency, shows the equations behind every answer, and puts the circuit in a link.
 
@@ -18,20 +18,29 @@ it is and how fast.
 
 After the first visit it also works without a connection, and can be installed as an app.
 
-**Current state: version 1 is complete. An ideal op-amp, N and P MOSFETs, and
-charge storage in diodes and transistors have been added since.**
+**Current state: version 1 is complete. Since then: an ideal op-amp, N and P MOSFETs,
+charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers, and
+the numbers of 17 common parts.**
 
 ## How accurate is it?
 
-134 circuits, chosen before their results were seen, against ngspice 47:
+174 circuits, chosen before their results were seen, against ngspice 47:
 
 | Analysis | Circuits | Worst difference | Limit |
 |---|---|---|---|
-| DC | 51 | 1 part in a million | 0.1% |
-| Transient | 48 | 0.31% of the signal's range | 1% |
-| AC | 35 | 5 parts in 10 million | 0.1% |
+| DC | 67 | 1 part in a million | 0.1% |
+| Transient | 64 | 0.85% of the signal's range | 1% |
+| AC | 43 | 5 parts in 10 million | 0.1% |
 
-80 of them also have an exact formula, with much stricter limits. One misses: a source whose
+Two of them miss, and are not counted in the table's worst differences:
+
+- **60-flyback-converter:** two coils ring at 15 MHz with nothing to damp them, and the two programs drift out of step. ngspice's own
+  answers differ by 24% between two step sizes. The output voltage agrees to 0.07%, and with the damping of a
+  real converter (circuit 63) everything agrees to 0.015%.
+- **62-high-voltage-breakdown:** ngspice replaces the breakdown current it was given, and ends 0.4 V away in 1000 V. Komvos
+  matches the exact formula.
+
+97 circuits also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Two circuits whose output jumps in no time are also allowed a tiny shift in time, as their
 table explains. Every result is listed for [DC](validation/results.md),
@@ -42,7 +51,10 @@ table explains. Every result is listed for [DC](validation/results.md),
 - **Charge storage is the standard SPICE model**, so diodes and transistors take time to switch and
   lose gain at high frequency. New parts get typical values. Drawings and links made before this was added
   store none, until you fill in the numbers under "Charge and speed".
-- Diodes and transistors never break down, have no series resistance, and are always at 27 °C.
+- **The named parts are approximate.** Their numbers are based on data sheets, but our models are simpler than real parts.
+- Everything is at 27 °C. Transistors never break down and have no series resistance. Diodes can have both.
+- **A transformer is two coupled coils.** Its core never saturates. It passes no steady current, and each side needs a ground.
+- A switch can flip once, at a time you choose. You cannot flip it while a transient runs.
 - **The MOSFET is a simple one** (the square law, ngspice's level 1). It has no diode between
   source and drain, which a real one always has. You can draw one beside it. Its body is joined to its source,
   and its two gate capacitances are constant.
@@ -53,7 +65,7 @@ table explains. Every result is listed for [DC](validation/results.md),
 - Some circuits with nothing to limit a junction's current are refused, with an error.
 - About 1 in 100 randomly wired op-amp circuits is refused, because no solution was found.
 - A circuit that can rest in more than one state, such as a latch, is shown in one of them, with a warning.
-- There are no PNP transistors, transformers or digital parts yet.
+- There are no digital parts yet.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
 ## Build and run
@@ -84,7 +96,7 @@ npm run build && npm run test:browser   # needs Google Chrome; also tests offlin
 
 | Action | How |
 |---|---|
-| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `D` diode, `Q` NPN transistor, `M` NMOS, `P` PMOS, `X` op-amp, `G` ground, then click |
+| Place a part | `R` resistor, `K` potentiometer, `C` capacitor, `L` inductor, `T` transformer, `V` voltage source, `I` current source, `S` switch, `D` diode, `Z` Zener, `E` LED, `Q` NPN, `B` PNP, `M` NMOS, `P` PMOS, `X` op-amp, `G` ground, then click |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Rotate, delete | Space, Delete |
 | Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
@@ -119,7 +131,10 @@ R1 in  out 1k      ; name, node, node, ohms
 R2 out 0   3k
 I1 0   out 1m      ; pushes 1 mA into "out"
 C1 out 0   1u IC=2 ; farads, starting at 2 V (0 if left out)
-L1 out x   10m     ; henries; IC= is the starting current
+L1 out x   10m     ; henries; IC= is the starting current, RS= the resistance of its wire
+L2 s   0   40m
+K1 L1 L2 0.99      ; couples two coils: above 0, below 1. The first node of each has the dot
+S1 a   b   OPEN AT=1m   ; or CLOSED; AT= is when it flips, in a transient. RON= (10m) and ROFF= (1t) in ohms
 V2 x   0   SIN(0 1 1k)                  ; middle, amplitude, hertz
 V3 y   0   PULSE(0 5 0 1u 1u 500u 1m)   ; low, high, delay, rise, fall, time at high, period
 V4 z   0   DC 2 AC 1 90                 ; 2 V steady; in AC, amplitude 1 at 90 degrees
@@ -128,7 +143,8 @@ Q1 c b e   QX                           ; collector, base, emitter, model
 M1 d g s s MX                           ; drain, gate, source, body (must be the source), model
 X1 p n out AMP                          ; + input, - input, output, model
 .model DX D(IS=10f N=1 TT=10n CJO=4p)   ; saturation current, emission coefficient; charge: see below
-.model QX NPN(IS=10f BF=100 BR=1)       ; saturation current, forward and reverse gain
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5)   ; breakdown voltage, its current (1m), series resistance
+.model QX NPN(IS=10f BF=100 BR=1)       ; or PNP: saturation current, forward and reverse gain
 .model MX NMOS(VTO=2 KP=0.1 LAMBDA=0.01)   ; or PMOS: threshold in volts, strength in A/V^2, 1/V
 .model AMP OPAMP(GAIN=1meg LOW=-15 HIGH=15)   ; gain, lowest and highest output in volts
 .tran 10u 5m uic   ; largest step, stop time; uic uses the IC values
@@ -148,7 +164,7 @@ X1 p n out AMP                          ; + input, - input, output, model
   | Model | Seconds | Farads | Shape of the capacitance |
   |---|---|---|---|
   | `D` | `TT` storage time | `CJO` | `VJ` (1 V), `M` (0.5) |
-  | `NPN` | `TF`, `TR` forward and reverse | `CJE` base-emitter, `CJC` base-collector | `VJE`, `VJC` (0.75 V), `MJE`, `MJC` (0.33) |
+  | `NPN`, `PNP` | `TF`, `TR` forward and reverse | `CJE` base-emitter, `CJC` base-collector | `VJE`, `VJC` (0.75 V), `MJE`, `MJC` (0.33) |
   | `NMOS`, `PMOS` | | `CGS` gate-source, `CGD` gate-drain | constant |
 
 - In ngspice `CGS` and `CGD` are not model names. `validation/ngspice_deck.py` writes them as
@@ -157,6 +173,9 @@ X1 p n out AMP                          ; + input, - input, output, model
   and Komvos does not. To compare them exactly, add `IS=0` to the model in ngspice.
 - `OPAMP` is our own model. In SPICE, `X` calls a subcircuit, so another simulator needs a
   matching `.subckt`. `validation/ngspice_deck.py` writes one for ngspice.
+- `S` with `OPEN` or `CLOSED`, and `RS=` on a coil, are our own too. `validation/ngspice_deck.py` writes both in ngspice's way.
+- The site writes a potentiometer `RP1` as two resistors, `RP1_1` and `RP1_2`, and a transformer `T1` as the coils
+  `LT1_1` and `LT1_2` with the coupling `KT1`.
 - An op-amp's current is positive when it enters the output. It returns through ground.
 
 ## Remaking the results
@@ -173,6 +192,7 @@ python3 validation/random_circuits.py --junctions   # the same with diodes and t
 python3 validation/random_opamps.py         # needs ngspice: 400 random op-amp circuits at DC, 200 over time
 python3 validation/random_mosfets.py        # needs ngspice: 400 random MOSFET circuits at DC, 200 over time
 python3 validation/random_charge.py         # needs ngspice: 200 random circuits that store charge over time, 200 for AC
+python3 validation/random_parts.py          # needs ngspice: 600 random circuits with the newest parts: DC, over time and AC
 python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits

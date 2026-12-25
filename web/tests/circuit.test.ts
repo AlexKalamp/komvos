@@ -4,8 +4,9 @@ import { DEFAULTS, addPart, isFree, nextName, removePart, removeWires, replacePa
 import { EXAMPLES } from "../src/circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, sweepEnds, sweepProblem, toLink } from "../src/circuit/file";
 import { History } from "../src/circuit/history";
-import { findNets, toNetlist } from "../src/circuit/netlist";
-import { joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem } from "../src/circuit/value";
+import { drawnPart, drawnParts, findNets, toNetlist } from "../src/circuit/netlist";
+import { NAMED_PARTS, ledColour, namedPart } from "../src/circuit/named";
+import { coils, halves, isClosed, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem } from "../src/circuit/value";
 import { Readings, flowWords, mosfetState, opampState, transistorState } from "../src/ui/results";
 
 const R = (name: string, x: number, y: number, rot = 0): Part => ({ kind: "R", name, x, y, rot, value: "1k" });
@@ -225,7 +226,7 @@ describe("diodes and transistors", () => {
     expect(joinSpec("Q", splitSpec("Q", NPN)!)).toBe(NPN);
     expect(joinSpec("D", { shape: "dc", texts: ["1n", "2"] })).toBe("IS=1n N=2");
     expect(valueProblem("D", DIODE)).toBeUndefined();
-    for (const bad of ["", "10f", "IS=10f", "IS=0 N=1", "N=1 IS=10f", "IS=10f N=-1", "IS=10f N=1 RS=1", "IS=10f N=1\n.end"])
+    for (const bad of ["", "10f", "IS=10f", "IS=0 N=1", "N=1 IS=10f", "IS=10f N=-1", "IS=10f N=1 EG=1", "IS=10f N=1\n.end"])
       expect(valueProblem("D", bad), bad).toBeDefined();
   });
   test("they survive a file and a link", async () => {
@@ -245,7 +246,7 @@ test("a transistor's readings and state", () => {
   expect([r.volts, r.amperes, r.base!.amperes]).toEqual([4.9, 1e-3, 1e-5]);
   expect(r.base!.volts).toBeCloseTo(0.65, 12);
   expect(r.flow.map((v) => v + 0)).toEqual([0, 1]); // collector at the top, emitter at the bottom
-  const state = (r: ReturnType<typeof read>) => transistorState(r, [10e-15, 100, 1]);
+  const state = (r: ReturnType<typeof read>) => transistorState("Q", r, [10e-15, 100, 1]);
   expect(state(r)).toBe("active (amplifying)");
   expect(state(read(1e-3, 1e-4, 0.05))).toBe("saturated (fully on)");
   expect(state(read(1e-12, 1e-12, 5, 0.2))).toBe("off");
@@ -278,8 +279,8 @@ describe("charge", () => {
     }
   });
   test("each number may be left out", () => {
-    expect(splitSpec("D", "IS=10f N=1 CJO=4p M=0.4")!.texts).toEqual(["10f", "1", "", "4p", "", "0.4"]);
-    expect(joinSpec("D", { shape: "dc", texts: ["10f", "1", "", "4p", "", "0.4"] })).toBe("IS=10f N=1 CJO=4p M=0.4");
+    expect(splitSpec("D", "IS=10f N=1 CJO=4p M=0.4")!.texts).toEqual(["10f", "1", "", "", "", "4p", "", "0.4"]);
+    expect(joinSpec("D", { shape: "dc", texts: ["10f", "1", "", "", "", "4p", "", "0.4"] })).toBe("IS=10f N=1 CJO=4p M=0.4");
     expect(storesCharge("D", "IS=10f N=1 TT=0 VJ=1 M=0.4")).toBe(false);
     for (const bad of ["IS=10f N=1 CJO=4p TT=1n", "IS=10f N=1 TT=1n TT=1n", "IS=10f N=1 TT", "IS=10f N=1 TT=1=2"])
       expect(valueProblem("D", bad), bad).toBeDefined();
@@ -409,5 +410,93 @@ describe("AC", () => {
     expect([sweepProblem("", ""), sweepProblem("1k", "10")]).toEqual([undefined, undefined]);
     expect(sweepProblem("1k", "1000")).toMatch(/differ/);
     expect(sweepProblem("-1", "")).toMatch(/greater/);
+  });
+});
+
+describe("the parts pack", () => {
+  const make = (kind: Part["kind"], name: string, value: string = DEFAULTS[kind].value, rot = 0): Part => ({ kind, name, x: 0, y: 0, rot, value });
+  const at = (part: Part) => pins(part).map((p) => p.map((v) => v + 0));
+  const lines = (part: Part) => toNetlist(drawing([part])).split("\n").slice(0, -2);
+
+  test("pins: a PNP has its emitter at the top, a slider points up, a transformer has four", () => {
+    expect(at(make("B", "Q1"))).toEqual([[0, 2], [-2, 0], [0, -2]]);
+    expect(at(make("K", "RP1"))).toEqual([[-2, 0], [0, -2], [2, 0]]);
+    expect(at(make("K", "RP1", undefined, 1))).toEqual([[0, -2], [2, 0], [0, 2]]);
+    expect(at(make("T", "T1"))).toEqual([[-2, -2], [-2, 2], [2, -2], [2, 2]]);
+  });
+  test("names count on through every kind with the same letter", () => {
+    const d = drawing([make("D", "D1"), { ...make("B", "Q1"), x: 9 }]);
+    expect([nextName(d, "Z"), nextName(d, "E"), nextName(d, "Q"), nextName(d, "K"), nextName(d, "S"), nextName(d, "T")]).toEqual(["D2", "D2", "Q2", "RP1", "S1", "T1"]);
+  });
+  test("new parts are usable, and survive a file and a link", async () => {
+    for (const [kind, name] of [["Z", "D1"], ["E", "D1"], ["B", "Q1"], ["S", "S1"], ["K", "RP1"], ["T", "T1"]] as const) {
+      const part = make(kind, name), d = drawing([part]);
+      expect(valueProblem(kind, part.value), kind).toBeUndefined();
+      expect(joinSpec(kind, splitSpec(kind, part.value)!)).toBe(part.value);
+      expect(parseFile(serialise(d))).toEqual(d);
+      expect(await fromLink(await toLink(d))).toEqual(d);
+    }
+    expect(() => parseFile(serialise(drawing([make("K", "R1")])))).toThrow("bad name");
+  });
+  test("their lines in the netlist", () => {
+    expect(lines(make("Z", "D1", "BV=5.1 IBV=5m IS=10f N=1"))).toEqual(["D1 n1 n2 ZENER1", ".model ZENER1 D(BV=5.1 IBV=5m IS=10f N=1)"]);
+    expect(lines(make("E", "D1", "IS=1e-18 N=1.8"))).toEqual(["D1 n1 n2 LED1", ".model LED1 D(IS=1e-18 N=1.8)"]);
+    expect(lines(make("B", "Q1", "IS=10f BF=100 BR=1"))).toEqual(["Q1 n1 n2 n3 PNP1", ".model PNP1 PNP(IS=10f BF=100 BR=1)"]);
+    expect(lines(make("S", "S1", "CLOSED AT=1m"))).toEqual(["S1 n1 n2 CLOSED AT=1m"]);
+    expect(lines(make("K", "RP1", "R=4k POS=75"))).toEqual(["RP1_1 n1 n2 1000", "RP1_2 n2 n3 3000"]);
+    expect(lines(make("T", "T1", "RATIO=20 L=10 K=0.999 RS=20"))).toEqual(["LT1_1 n1 n2 10 RS=20", "LT1_2 n3 n4 0.025 RS=0.05", "KT1 LT1_1 LT1_2 0.999"]);
+  });
+  test("the solver's names lead back to the drawing", () => {
+    expect(["LT1_1", "LT12_2", "KT1", "RP3_2", "D1.rs", "LT1_2.rs", "R1", "L1", "Q1"].map(drawnPart)).toEqual(["T1", "T12", "T1", "RP3", "D1", "T1", "R1", "L1", "Q1"]);
+    expect(drawnParts("LT1_2 and D1.rs, RP1_1, KT1, L1")).toBe("T1 (second coil) and D1, RP1, T1, L1");
+  });
+  test("a slider at either end leaves a little resistance", () => {
+    expect(halves("R=10k POS=0")).toEqual([10000, 1]);
+    expect(halves("R=10k POS=100")).toEqual([1, 10000]);
+  });
+  test("a switch flips once, at its time", () => {
+    expect([isClosed("OPEN"), isClosed("CLOSED"), isClosed("OPEN AT=1m"), isClosed("OPEN AT=1m", 0.9e-3), isClosed("OPEN AT=1m", 1e-3), isClosed("CLOSED AT=1m", 2e-3), isClosed("OPEN", 1)])
+      .toEqual([false, true, false, false, true, false, false]);
+    expect(reshape("S", "OPEN AT=1m", "closed")).toBe("CLOSED AT=1m");
+    expect(valueProblem("S", "OPEN AT=-1")).toBe("Flips at cannot be negative.");
+    for (const bad of ["", "open", "OPEN RON=1", "OPEN AT=", "OPEN\nR9 0 0 1", "OPEN AT=1\nR9"]) expect(valueProblem("S", bad), bad).toBeDefined();
+  });
+  test("bad numbers are explained", () => {
+    expect(valueProblem("K", "R=10k POS=101")).toBe("Slider position must be from 0 to 100.");
+    expect(valueProblem("T", "RATIO=10 L=1 K=1")).toMatch(/below 1/);
+    expect(valueProblem("T", "RATIO=1e9 L=1 K=0.9")).toMatch(/from 0.0001/);
+    expect(valueProblem("Z", "BV=0 IBV=5m IS=10f N=1")).toBe("Breakdown voltage must be greater than zero.");
+    expect(tidyValue("50 %")).toBe("50");
+    expect(coils("RATIO=3 L=1 K=0.9").inductance).toEqual([1, 0.111111111111]);
+  });
+  test("diodes drawn before they had a series resistance are unchanged", () => {
+    for (const old of ["IS=10f N=1", "IS=10f N=1 TT=10n CJO=4p"]) expect(joinSpec("D", splitSpec("D", old)!)).toBe(old);
+    expect(splitSpec("D", "IS=10f N=1 RS=2 BV=100 TT=1n")!.texts).toEqual(["10f", "1", "2", "100", "1n", "", "", ""]);
+  });
+  test("a PNP's state, a switch's position and a transformer's two coils", () => {
+    const read = (part: Part, volts: number[], amperes: Record<string, number>, time?: number) =>
+      new Readings({ volts: new Map(volts.map((v, i) => [`n${i + 1}`, v])), amperes: new Map(Object.entries(amperes)), low: 0, high: 1, ...(time !== undefined && { time }) },
+        findNets(drawing([part]))).part(part)!;
+    const pnp = make("B", "Q1"), numbers = [10e-15, 100, 1];
+    const on = read(pnp, [0, 4.35, 5], { "Q1.c": -1e-3, "Q1.b": -1e-5 });
+    expect(transistorState("B", on, numbers)).toBe("active (amplifying)");
+    expect(on.flow.map((v) => v + 0)).toEqual([0, 1]); // from the emitter at the top, downwards
+    expect(transistorState("B", read(pnp, [4.95, 4.3, 5], { "Q1.c": -1e-3, "Q1.b": -1e-4 }), numbers)).toBe("saturated (fully on)");
+    expect(transistorState("B", read(pnp, [0, 5, 5], { "Q1.c": 0, "Q1.b": 0 }), numbers)).toBe("off");
+    const flips = make("S", "S1", "OPEN AT=1m");
+    expect([read(flips, [5, 0], { S1: 0 }).closed, read(flips, [5, 5], { S1: 1 }, 2e-3).closed]).toEqual([false, true]);
+    const t = read(make("T", "T1"), [10, 0, 1, 0], { LT1_1: 0.1, LT1_2: -1 });
+    expect([t.volts, t.amperes, t.second]).toEqual([10, 0.1, { volts: 1, amperes: -1 }]);
+  });
+  test("common parts are recognised by their numbers", () => {
+    for (const [kind, list] of Object.entries(NAMED_PARTS) as [Part["kind"], (typeof NAMED_PARTS)["D"]][])
+      for (const { name, value } of list!) {
+        expect(valueProblem(kind, value), name).toBeUndefined();
+        expect(joinSpec(kind, splitSpec(kind, value)!)).toBe(value);
+        expect(namedPart(kind, value)!.name).toBe(name);
+      }
+    expect(namedPart("D", NAMED_PARTS.D![0]!.value.replace("600m", "0.6"))!.name).toBe("1N4148");
+    expect(namedPart("D", "IS=10f N=1")).toBeUndefined();
+    expect(new Set(NAMED_PARTS.E!.map((led) => ledColour(led.value))).size).toBe(4);
   });
 });

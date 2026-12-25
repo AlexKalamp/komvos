@@ -42,7 +42,8 @@ export function makeTable(e: Equations, mode: Mode): Table {
   });
 
   function why(part: string, row: number, column: number, value: number, imaginary: number): string {
-    const kind = part[0]!, known = column === size;
+    // "D1.rs" is the resistance inside D1.
+    const kind = part.endsWith(".rs") ? "R" : part[0]!, known = column === size;
     const twice = mode === "transient" && e.trapezoidal ? "2" : "";
     if (kind === "D" || kind === "Q" || kind === "M" || (kind === "X" && known))
       return known ? "where its straight line starts" : mode !== "ac" ? "slope of its curve at this voltage"
@@ -58,6 +59,8 @@ export function makeTable(e: Equations, mode: Mode): Table {
       const text = kind === "R" ? "1/R" : mode === "ac" ? "jωC" : `${twice}C/h`;
       return row === column ? text : `-${text}`;
     }
+    if (kind === "S") return "its resistance";
+    if (kind === "K") return `the coil it is coupled to: ${mode === "ac" ? "-jωM" : `-${twice}M/h`}`;
     return kind === "L" ? (mode === "ac" ? "-jωL" : `-${twice}L/h`) : mode === "ac" ? "-1/(jωC)" : `-h/${twice}C`;
   }
 

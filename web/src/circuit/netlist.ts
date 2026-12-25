@@ -1,6 +1,6 @@
 // Turns a drawing into the netlist the solver reads.
 import { type Drawing, type Kind, type Part, type Point, ends, isMosfet, key, pins } from "./drawing";
-import { hasModel } from "./value";
+import { coils, halves, hasModel } from "./value";
 
 export interface Nets {
   /** Net name at every pin and wire end. Wires without parts have no entry. */
@@ -46,7 +46,17 @@ export function findNets(d: Drawing): Nets {
 
 /** How the model lines of each kind are called, and their type in SPICE. */
 const MODEL_NAMES: Partial<Record<Kind, readonly [name: string, type: string]>> =
-  { D: ["DIODE", "D"], Q: ["NPN", "NPN"], M: ["NMOS", "NMOS"], P: ["PMOS", "PMOS"], X: ["AMP", "OPAMP"] };
+  { D: ["DIODE", "D"], Z: ["ZENER", "D"], E: ["LED", "D"], Q: ["NPN", "NPN"], B: ["PNP", "PNP"], M: ["NMOS", "NMOS"], P: ["PMOS", "PMOS"], X: ["AMP", "OPAMP"] };
+
+/** The part on the drawing that a name in the solver's answer belongs to. A potentiometer
+ *  and a transformer have several names in the netlist, and a series resistance its own. */
+export const drawnPart = (name: string): string =>
+  name.replace(/\.rs$/, "").replace(/^(RP\w+)_[12]$/, "$1").replace(/^L(T\w+)_[12]$/, "$1").replace(/^K(T\w+)$/, "$1");
+
+/** The same inside a message. */
+export const drawnParts = (message: string): string =>
+  message.replace(/\bL(T\w+)_([12])\b/g, (_, name: string, coil: string) => `${name} (${coil === "1" ? "first" : "second"} coil)`)
+    .replace(/\b(RP\w+)_[12]\b/g, "$1").replace(/\bK(T\w+)\b/g, "$1").replace(/\b([DL]\w+)\.rs\b/g, "$1");
 
 /** extra: lines to add before ".end". */
 export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string[] = []): string {
@@ -59,8 +69,17 @@ export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string
     if (!models.has(text)) models.set(text, `${name}${models.size + 1}`);
     return models.get(text)!;
   };
-  const lines = d.parts.filter((p) => p.kind !== "G").map((part) => {
+  const lines = d.parts.filter((p) => p.kind !== "G").flatMap((part) => {
     const nodes = pins(part).map((p) => nets.at.get(key(p)));
+    if (part.kind === "K") {
+      const [end, slider, other] = nodes, [first, second] = halves(part.value);
+      return [`${part.name}_1 ${end} ${slider} ${first}`, `${part.name}_2 ${slider} ${other} ${second}`];
+    }
+    if (part.kind === "T") {
+      const { inductance, resistance, coupling } = coils(part.value);
+      const coil = (i: 0 | 1) => `L${part.name}_${i + 1} ${nodes[2 * i]} ${nodes[2 * i + 1]} ${inductance[i]}${resistance[i] > 0 ? ` RS=${resistance[i]}` : ""}`;
+      return [coil(0), coil(1), `K${part.name} L${part.name}_1 L${part.name}_2 ${coupling}`];
+    }
     if (isMosfet(part.kind)) nodes.push(nodes[2]); // the body, which is joined to the source
     return [part.name, ...nodes, hasModel(part.kind) ? model(part) : part.value].join(" ");
   });
