@@ -1,0 +1,7 @@
+* A Zener diode cuts both halves of a sine
+V1 in 0 SIN(0 10 1k)
+R1 in a 1k
+D1 0 a DZ
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5 CJO=100p)
+.tran 5u 3m
+.end

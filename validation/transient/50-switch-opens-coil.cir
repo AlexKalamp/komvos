@@ -1,0 +1,8 @@
+* A switch opens and the coil's current must find another way
+V1 in 0 10
+S1 in a CLOSED AT=100u
+R1 a l 100
+L1 l 0 10m
+R2 l 0 1k
+.tran 1u 200u
+.end

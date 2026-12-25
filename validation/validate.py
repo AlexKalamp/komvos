@@ -45,6 +45,10 @@ EXPECTED_ERRORS = {
     "opamp-input-floating": {"floating-node"},
     "mosfet-gate-floating": {"floating-node"},
     "mosfet-body": {"unsupported"},
+    "coupling-too-strong": {"invalid-value", "unknown-part"},
+    "couplings-contradict": {"invalid-value"},
+    "transformer-floating": {"floating-node"},
+    "bad-switch": {"syntax", "invalid-value"},
     "bad-values": {"invalid-value", "duplicate-name", "unsupported"},
 }
 

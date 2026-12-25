@@ -1,0 +1,7 @@
+* A switch closes after 1 ms and charges a capacitor
+V1 in 0 5
+S1 in a OPEN AT=1m
+R1 a out 1k
+C1 out 0 1u
+.tran 50u 6m uic
+.end

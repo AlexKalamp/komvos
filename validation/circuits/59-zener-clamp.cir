@@ -1,0 +1,7 @@
+* Two Zener diodes back to back: one conducts forwards, the other breaks down
+V1 in 0 20
+R1 in a 1k
+D1 m a DZ
+D2 m 0 DZ
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m)
+.end

@@ -1,0 +1,9 @@
+* A step reaches the other coil, and fades
+V1 in 0 10
+R1 in p 10
+L1 p 0 1m
+L2 s 0 4m
+K1 L1 L2 0.9
+R2 s 0 100
+.tran 1u 500u uic
+.end

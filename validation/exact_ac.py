@@ -309,6 +309,58 @@ def miller_effect(f):
                                                "M1.d": drain, "M1.g": ig, "M1.s": -drain - ig}
 
 
+def coupled(source, z1, z2, m):
+    """Currents in two loops of impedance z1 and z2, coupled by m = j w M, with the source in the first."""
+    both = z1 * z2 - m * m
+    return source * z2 / both, -source * m / both
+
+
+def transformer(f):
+    s = 2j * pi * f
+    m = s * 0.99 * 20e-3
+    i1, i2 = coupled(1, 50 + s * 10e-3, 1000 + s * 40e-3, m)
+    return {"in": 1, "p": 1 - 50 * i1, "s": -1000 * i2}, {"V1": -i1, "R1": i1, "L1": i1, "L2": i2, "R2": -i2}
+
+
+def coupled_resonators(f):
+    # Each side is R and C in parallel. On the left turn the source and R1 into a Thevenin equivalent.
+    s = 2j * pi * f
+    y = 1 / 100e3 + s * 250e-12
+    z = 1 / y
+    i1, i2 = coupled(1 / 100e3 * z, z + 1 + s * 100e-6, z + 1 + s * 100e-6, s * 0.02 * 100e-6)
+    out = -z * i2
+    p = (1 / 100e3 - i1) * z
+    into = (1 - p) / 100e3
+    return {"in": 1, "p": p, "s": out}, {"V1": -into, "R1": into, "L1": i1, "C1": p * s * 250e-12, "L2": i2, "C2": out * s * 250e-12, "R2": out / 100e3}
+
+
+def zener_ripple(f):
+    scale = THERMAL
+    def current(z):
+        return D("5e-3") * ((z - D("5.1")) / scale).exp() - D("1e-14") * ((-z / scale).exp() - 1) + D("1e-12") * z
+    z = bisect(lambda z: (12 - z) / 470 - current(z), 0, 12)
+    slope = float((D("5e-3") * ((z - D("5.1")) / scale).exp() + D("1e-14") * (-z / scale).exp()) / scale) + 1e-12
+    c = 2j * pi * f * 100e-9
+    out = 1 / (1 + 470 * (slope + c))
+    return {"in": 1, "z": out}, {"V1": -(1 - out) / 470, "R1": (1 - out) / 470, "D1": -out * slope, "C1": out * c}
+
+
+def diode_as_capacitor(f):
+    # Its leak of 5 pA moves the 5 V across it by less than a nanovolt.
+    y = 2j * pi * f * depletion(100e-12, 1, 0.5, -5 + 120 * (5e-12 + 1e-14)) + 1e-12
+    i = y / (1 + 120 * y)
+    return {"in": 1, "a": 1 - 100 * i}, {"V1": -i, "R1": i, "D1": -i}
+
+
+def switched_filter(f):
+    s = 2j * pi * f
+    y1, y2, y3 = s * 10e-9, s * 90e-9 / (1 + s * 90e-9 * 0.01), s * 1e-6 / (1 + s * 1e-6 * 1e12)
+    out = 1 / (1 + 1000 * (y1 + y2 + y3))
+    i = (y1 + y2 + y3) * out
+    return ({"in": 1, "out": out, "a": out / (1 + s * 90e-9 * 0.01), "b": out / (1 + s * 1e6)},
+            {"V1": -i, "R1": i, "C1": y1 * out, "S1": y2 * out, "C2": y2 * out, "S2": y3 * out, "C3": y3 * out})
+
+
 EXACT = {
     "01-rc-low-pass": rc_low_pass,
     "02-rc-high-pass": rc_high_pass,
@@ -335,4 +387,9 @@ EXACT = {
     "29-diode-diffusion": diode_diffusion,
     "30-transit-frequency": transit_frequency,
     "33-miller-effect": miller_effect,
+    "36-transformer": transformer,
+    "37-coupled-resonators": coupled_resonators,
+    "39-zener-ripple": zener_ripple,
+    "41-diode-as-capacitor": diode_as_capacitor,
+    "42-switched-filter": switched_filter,
 }

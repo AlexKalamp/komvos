@@ -184,6 +184,39 @@ def gate_charging(t):
     return {"vdd": 12.0, "in": vin, "g": v}, {"V1": -drain, "V2": -gate, "R1": gate, "M1.d": drain, "M1.g": gate, "M1.s": -gate - drain}
 
 
+def switch_charges_capacitor(t):
+    # Before it closes, its 1e12 ohm lets through 5 pA, which is nothing here.
+    r, tau = 1000.01, 1000.01e-6
+    i = 5 / r * exp(-(t - 1e-3) / tau) if t > 1e-3 else 0.0
+    out = 5 - r * i if t > 1e-3 else 0.0
+    return {"in": 5.0, "a": out + 1000 * i, "out": out}, {"V1": -i, "S1": i, "R1": i, "C1": i}
+
+
+def switch_opens_coil(t):
+    # The coil is a wire until then. Afterwards its current can only turn round through R2.
+    i = 10 / 100.01 * (exp(-1e5 * (t - 1e-4)) if t > 1e-4 else 1)
+    through = 0.0 if t > 1e-4 else i
+    node = -1000 * i if t > 1e-4 else 0.0
+    return ({"in": 10.0, "a": node + 100 * through, "l": node},
+            {"V1": -through, "S1": through, "R1": through, "L1": i, "R2": node / 1000})
+
+
+def transformer_step(t):
+    # [L1 M; M L2] di/dt = [10 - 10 i1; -100 i2]. Two exponentials, whose rates s make the
+    # determinant of [R1 + s L1, s M; s M, R2 + s L2] zero.
+    r1, r2, l1, l2, v = 10.0, 100.0, 1e-3, 4e-3, 10.0
+    m = 0.9 * sqrt(l1 * l2)
+    a, b, c = l1 * l2 - m * m, r1 * l2 + r2 * l1, r1 * r2
+    fast = -(b + sqrt(b * b - 4 * a * c)) / (2 * a)
+    slow = c / a / fast
+    # From rest: i1' = V L2 / a and i2' = -V M / a, and in the end i1 = V / R1, i2 = 0.
+    def solution(end, rate):
+        k = (rate + slow * end) / (fast - slow)
+        return end + k * exp(fast * t) - (end + k) * exp(slow * t)
+    i1, i2 = solution(v / r1, v * l2 / a), solution(0.0, -v * m / a)
+    return {"in": v, "p": v - r1 * i1, "s": -r2 * i2}, {"V1": -i1, "R1": i1, "L1": i1, "L2": i2, "R2": -i2}
+
+
 EXACT = {
     "01-rc-charging": rc_charging,
     "02-rl-rise": rl_rise,
@@ -203,5 +236,8 @@ EXACT = {
     "35-diode-charge-rise": diode_charge_rise,
     "37-varactor-charging": varactor_charging,
     "38-gate-charging": gate_charging,
+    "49-switch-charges-capacitor": switch_charges_capacitor,
+    "50-switch-opens-coil": switch_opens_coil,
+    "52-transformer-step": transformer_step,
     # 09, 10 and the other diodes and transistors have no formula here: compared with ngspice only.
 }

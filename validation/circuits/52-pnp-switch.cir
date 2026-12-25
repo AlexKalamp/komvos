@@ -1,0 +1,8 @@
+* A PNP connects a load to the supply when its base is pulled low
+V1 vcc 0 5
+V2 in 0 0
+R1 in b 10k
+R2 c 0 1k
+Q1 c b vcc QP
+.model QP PNP(IS=10f BF=100 BR=1)
+.end

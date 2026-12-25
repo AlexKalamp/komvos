@@ -1,0 +1,10 @@
+* A coil is switched off with only the breakdown of a diode to take its current
+V1 vdd 0 12
+V2 g 0 PULSE(0 10 10u 100n 100n 200u 500u)
+L1 vdd d 1m RS=60
+M1 d g 0 0 MX
+D1 0 d DZ
+.model MX NMOS(VTO=2 KP=500m CGS=50p CGD=5p)
+.model DZ D(IS=1n N=1 BV=60 IBV=1m RS=500m CJO=50p)
+.tran 1u 400u
+.end

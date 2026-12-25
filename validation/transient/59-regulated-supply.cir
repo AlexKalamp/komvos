@@ -1,0 +1,13 @@
+* A rectifier with ripple, then a Zener diode and a transistor
+V1 in 0 SIN(0 15 50)
+D1 in a DX
+C1 a 0 470u
+R1 a b 470
+D2 0 b DZ
+Q1 a b out QN
+R2 out 0 220
+.model DX D(IS=1n N=1.8 RS=50m)
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5)
+.model QN NPN(IS=10f BF=100 BR=1)
+.tran 100u 100m uic
+.end

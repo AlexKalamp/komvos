@@ -1,0 +1,16 @@
+* Three coupled coils: a rectifier with a centre tap
+V1 in 0 SIN(0 100 1k)
+R1 in p 10
+L1 p 0 100m
+L2 a 0 1m
+L3 0 b 1m
+K1 L1 L2 0.995
+K2 L1 L3 0.995
+K3 L2 L3 0.995
+D1 a out DX
+D2 b out DX
+C1 out 0 10u
+R2 out 0 100
+.model DX D(IS=1n N=1.8 RS=50m)
+.tran 5u 5m uic
+.end

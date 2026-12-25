@@ -1,0 +1,6 @@
+* A Zener diode with too little voltage to break down
+V1 in 0 4
+R1 in z 1k
+D1 0 z DZ
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m)
+.end

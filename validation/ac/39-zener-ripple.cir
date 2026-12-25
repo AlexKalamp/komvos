@@ -1,0 +1,8 @@
+* How much ripple gets past a Zener diode
+V1 in 0 12 AC 1
+R1 in z 470
+D1 0 z DZ
+C1 z 0 100n
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m)
+.ac dec 10 1 10meg
+.end

@@ -1,0 +1,14 @@
+* A mains transformer, a bridge and a capacitor
+V1 in 0 SIN(0 325 50)
+L1 in 0 10 RS=20
+L2 a b 14m RS=0.05
+K1 L1 L2 0.999
+D1 a out DX
+D2 b out DX
+D3 0 a DX
+D4 0 b DX
+C1 out 0 1m
+R1 out 0 50
+.model DX D(IS=1n N=1.8 RS=50m CJO=20p)
+.tran 100u 100m uic
+.end

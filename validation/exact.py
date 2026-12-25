@@ -302,6 +302,60 @@ def depletion_limiter():
     return {"in": D(20), "d": 20 - 100 * current(s), "s": s}, {"V1": -current(s)}
 
 
+def zener(volts, breakdown, at, **model):
+    """Current through a diode with volts across it backwards, from cathode to anode. It reaches at (amperes)
+    where volts is the breakdown voltage."""
+    scale = D(model.get("emission", "1")) * THERMAL
+    return D(at) * ((volts - D(breakdown)) / scale).exp() - diode(-volts, **model)
+
+
+def zener_regulator():
+    z = root(lambda z: zener(z, "5.1", "5e-3") + z / 1000 - (12 - z) / 470, 0, 12)
+    return {"in": D(12), "z": z}, {"V1": -(12 - z) / 470}
+
+
+def zener_clamp():
+    # The same current goes forwards through D2 and backwards through D1.
+    def forward(current):
+        return root(lambda f: diode(f) - current, 0, 2)
+
+    drop = root(lambda z: z + forward(zener(z, "5.1", "5e-3")) + 1000 * zener(z, "5.1", "5e-3") - 20, 0, 6)
+    i = zener(drop, "5.1", "5e-3")
+    return {"in": D(20), "a": drop + forward(i), "m": forward(i)}, {"V1": -i}
+
+
+def reverse_diode(source, ohms, node, breakdown, at, **model):
+    source, ohms = D(source), D(ohms)
+    v = root(lambda v: zener(v, breakdown, at, **model) - (source - v) / ohms, 0, source)
+    return {"in": source, node: v}, {"V1": -(source - v) / ohms}
+
+
+def diode_with_resistance(source, ohms, series, **model):
+    source, ohms, series = D(source), D(ohms), D(series)
+    v = root(lambda v: diode(v, **model) - (source - v) / (ohms + series), 0, 3)
+    i = (source - v) / (ohms + series)
+    return {"in": source, "a": v + i * series}, {"V1": -i}
+
+
+ON, OFF = F(1, 100), F(10) ** 12  # ohms, of a switch
+
+
+def switches():
+    load = parallel(3000, OFF, OFF + 1000)
+    i = 10 / (ON + 1000 + load)
+    out = i * load
+    return {"in": F(10), "a": 10 - i * ON, "out": out, "b": out * 1000 / (OFF + 1000)}, {"V1": -i}
+
+
+def switch_values():
+    i, j = F(10, 1050), F(10, 1001000)
+    return {"in": F(10), "a": 1000 * i, "b": 1000 * j}, {"V1": -i - j}
+
+
+def transformer_dc():
+    return {"in": F(5), "p": F(10, 102), "s": F(0)}, {"V1": F(-5, 102)}
+
+
 EXACT = {
     "01-divider": divider,
     "02-parallel-resistors": parallel_resistors,
@@ -340,6 +394,15 @@ EXACT = {
     "47-source-follower": source_follower,
     "50-current-sink": current_sink,
     "51-depletion-limiter": depletion_limiter,
-    # 11-resistor-grid, 31-instrumentation-amplifier, 45, 48, 49 and the NPN transistors have no formula here: compared with
+    "58-zener-regulator": zener_regulator,
+    "59-zener-clamp": zener_clamp,
+    "60-zener-starved": lambda: reverse_diode(4, 1000, "z", "5.1", "5e-3"),
+    "62-high-voltage-breakdown": lambda: reverse_diode(1200, 100000, "a", 1000, "5e-6", saturation="1e-9", emission="1.8"),
+    "63-led": lambda: diode_with_resistance(5, 150, 4, saturation="1e-18", emission="1.8"),
+    "64-diode-series-resistance": lambda: diode_with_resistance(12, 1, "0.03", saturation="1e-9", emission="1.8"),
+    "65-switches": switches,
+    "66-switch-values": switch_values,
+    "67-transformer-dc": transformer_dc,
+    # 11-resistor-grid, 31-instrumentation-amplifier, 45, 48, 49 and the NPN and PNP transistors have no formula here: compared with
     # ngspice only. Tests in solver/tests check the transistor equations.
 }

@@ -1,0 +1,6 @@
+* At 10 A the resistance inside a diode matters more than its junction
+V1 in 0 12
+R1 in a 1
+D1 a 0 DX
+.model DX D(IS=1n N=1.8 RS=30m)
+.end

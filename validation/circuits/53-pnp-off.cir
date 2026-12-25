@@ -1,0 +1,7 @@
+* A PNP whose base is at the supply. Only leaks flow
+V1 vcc 0 5
+R1 vcc b 10k
+R2 c 0 1k
+Q1 c b vcc QP
+.model QP PNP(IS=10f BF=100 BR=1)
+.end

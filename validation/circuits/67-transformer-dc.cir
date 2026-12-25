@@ -1,0 +1,8 @@
+* Steady current does not pass a transformer
+V1 in 0 5
+R1 in p 100
+L1 p 0 10m RS=2
+L2 s 0 40m RS=8
+K1 L1 L2 0.98
+R2 s 0 1k
+.end

@@ -1,0 +1,11 @@
+* Two tuned circuits a little coupled: a radio's band filter
+V1 in 0 AC 1
+R1 in p 100k
+L1 p 0 100u RS=1
+C1 p 0 250p
+L2 s 0 100u RS=1
+C2 s 0 250p
+K1 L1 L2 0.02
+R2 s 0 100k
+.ac lin 201 900k 1.1meg
+.end

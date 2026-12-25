@@ -1,0 +1,8 @@
+* The second side of a transformer has no ground
+V1 in 0 5
+R1 in p 10
+L1 p 0 1m
+L2 s t 1m
+K1 L1 L2 0.9
+R2 s t 1k
+.end

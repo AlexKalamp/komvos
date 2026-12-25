@@ -1,0 +1,6 @@
+* A switch that is neither open nor closed, and one that opens before time begins
+V1 in 0 5
+S1 in a HALF
+S2 in a OPEN AT=-1
+R1 a 0 1k
+.end

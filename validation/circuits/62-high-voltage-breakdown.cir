@@ -1,0 +1,6 @@
+* A 1 kV diode pushed into breakdown
+V1 in 0 1200
+R1 in a 100k
+D1 0 a DX
+.model DX D(IS=1n N=1.8 BV=1000 IBV=5u)
+.end

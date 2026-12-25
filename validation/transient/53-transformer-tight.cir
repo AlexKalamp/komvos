@@ -1,0 +1,9 @@
+* Awkward: two coils that are almost perfectly coupled
+V1 in 0 SIN(0 10 1k)
+R1 in p 1
+L1 p 0 10m
+L2 s 0 100u
+K1 L1 L2 0.9999
+R2 s 0 1
+.tran 5u 4m uic
+.end

@@ -29,7 +29,8 @@ FLOOR = {"V": 1e-6, "A": 1e-9}
 # the smallest error in time is a 100% error in voltage, so allow for the time as
 # well: a value counts as right if our waveform has it within this share of the run.
 # Also set before any result was seen.
-JUMPING, JUMP_WINDOW = {"24-schmitt-trigger", "25-relaxation-oscillator"}, 1e-4
+JUMPING, JUMP_WINDOW = {"24-schmitt-trigger", "25-relaxation-oscillator", "49-switch-charges-capacitor",
+                        "50-switch-opens-coil", "51-switch-flyback-diode"}, 1e-4
 
 
 def interpolate(times, values, t):

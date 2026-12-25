@@ -1,0 +1,9 @@
+* No two coils share more than all of their field, and K2 names a coil that is not there
+V1 in 0 5
+R1 in p 10
+L1 p 0 1m
+L2 s 0 1m
+R2 s 0 1k
+K1 L1 L2 1.2
+K2 L1 L9 0.5
+.end

@@ -1,0 +1,14 @@
+* A PNP amplifier from 10 Hz to 1 GHz
+V1 vcc 0 12
+V2 in 0 AC 1
+R1 vcc b 10k
+R2 b 0 47k
+R3 vcc e 1k
+R4 c 0 4.7k
+R5 in s 1k
+C1 s b 10u
+C2 vcc e 100u
+Q1 c b e QP
+.model QP PNP(IS=10f BF=100 BR=1 TF=600p TR=250n CJE=8p CJC=4.5p)
+.ac dec 10 10 1g
+.end

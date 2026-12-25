@@ -1,0 +1,9 @@
+* A Zener diode sets the voltage, a transistor supplies the current
+V1 in 0 15
+R1 in b 1k
+D1 0 b DZ
+Q1 in b out QN
+R2 out 0 100
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5)
+.model QN NPN(IS=10f BF=100 BR=1)
+.end

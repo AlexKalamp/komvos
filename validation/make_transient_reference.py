@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Runs ngspice on every transient validation circuit and saves its waveforms.
 
-Never edit the saved files by hand. Usage: python3 validation/make_transient_reference.py
+Never edit the saved files by hand. Usage: python3 validation/make_transient_reference.py [NAME...]
+With names, such as 49-switch-charges-capacitor, only those circuits run.
 
 ngspice runs with far tighter settings than its defaults, so that its own error
 is small next to the 1% allowed. It returns hundreds of thousands of times. We keep
@@ -15,12 +16,13 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import ngspice_version
-from ngspice_deck import current_name, for_ngspice, value
+from ngspice_deck import current_name, for_ngspice, is_added, value
 
 HERE = Path(__file__).resolve().parent
 OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18"
@@ -54,6 +56,8 @@ def wanted_times(text, stop):
             for corner, edge in ((0, rise), (rise, rise), (rise + width, fall), (rise + width + fall, fall)):
                 times += [start + corner + k * edge for k in (0, 0.5, 2, 10)]
             start += period
+    for flip in re.findall(r"(?im)^S.*\bAT=(\S+)", text):
+        times += [value(flip) + stop * share for share in (-1e-3, 1e-3, 3e-3, 1e-2)]
     return [t for t in times if t <= stop]
 
 
@@ -81,6 +85,8 @@ def run(circuit, version):
     keep = sorted(keep)
     voltages, currents = {}, {}
     for name, wave in waves.items():
+        if is_added(name):
+            continue
         entry = {"low": min(wave), "high": max(wave), "values": [wave[k] for k in keep]}
         if part := current_name(name):
             currents[part] = entry
@@ -101,7 +107,7 @@ def run(circuit, version):
 
 def main():
     version = ngspice_version()
-    circuits = sorted((HERE / "transient").glob("*.cir"))
+    circuits = [c for c in sorted((HERE / "transient").glob("*.cir")) if not sys.argv[1:] or c.stem in sys.argv[1:]]
     (HERE / "transient" / "reference").mkdir(exist_ok=True)
     with ThreadPoolExecutor(4) as pool:
         for circuit, result in zip(circuits, pool.map(lambda c: run(c, version), circuits)):

@@ -1,0 +1,9 @@
+* A transformer passes the middle and loses both ends
+V1 in 0 AC 1
+R1 in p 50
+L1 p 0 10m
+L2 s 0 40m
+K1 L1 L2 0.99
+R2 s 0 1k
+.ac dec 10 1 100meg
+.end

@@ -13,7 +13,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ngspice_deck import current_name, for_ngspice
+from ngspice_deck import current_name, for_ngspice, is_added
 
 HERE = Path(__file__).resolve().parent
 # Diodes and transistors are solved by iteration, and ngspice stops within 0.1% by
@@ -53,6 +53,8 @@ def run(circuit, version):
         answer = read_raw(raw)
     volts, amps = {}, {}
     for name, value in answer.items():
+        if is_added(name):
+            continue
         if part := current_name(name):
             amps[part] = value
         else:

@@ -1,0 +1,9 @@
+* The same with a diode across the coil
+V1 in 0 12
+S1 in a CLOSED AT=1m
+L1 a 0 10m RS=60
+D1 0 a DX
+R1 a 0 100k
+.model DX D(IS=1n N=1.8 RS=100m)
+.tran 10u 3m
+.end

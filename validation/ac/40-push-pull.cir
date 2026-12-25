@@ -1,0 +1,16 @@
+* A biased push-pull stage
+V1 vcc 0 12
+V2 vee 0 -12
+V3 in 0 AC 1
+R1 vcc a 4.7k
+R2 b vee 4.7k
+D1 a in DX
+D2 in b DX
+Q1 vcc a out QN
+Q2 vee b out QP
+R3 out 0 100
+.model QP PNP(IS=10f BF=100 BR=1 TF=600p TR=250n CJE=8p CJC=4.5p)
+.model QN NPN(IS=10f BF=100 BR=1 TF=400p TR=250n CJE=4.5p CJC=3.6p)
+.model DX D(IS=10f N=1 TT=10n CJO=4p)
+.ac dec 10 10 1g
+.end

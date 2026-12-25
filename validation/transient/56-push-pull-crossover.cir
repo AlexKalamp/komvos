@@ -1,0 +1,12 @@
+* Without bias, a push-pull stage distorts around zero
+V1 vcc 0 12
+V2 vee 0 -12
+V3 in 0 SIN(0 3 1k)
+R1 in b 100
+Q1 vcc b out QN
+Q2 vee b out QP
+R2 out 0 100
+.model QP PNP(IS=10f BF=100 BR=1 TF=600p TR=250n CJE=8p CJC=4.5p)
+.model QN NPN(IS=10f BF=100 BR=1 TF=400p TR=250n CJE=4.5p CJC=3.6p)
+.tran 5u 3m
+.end

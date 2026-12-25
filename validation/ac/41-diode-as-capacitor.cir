@@ -1,0 +1,7 @@
+* A blocking diode with its own resistance and capacitance
+V1 in 0 5 AC 1
+R1 in a 100
+D1 0 a DX
+.model DX D(IS=10f N=1 RS=20 CJO=100p VJ=1 M=0.5)
+.ac dec 10 1k 10g
+.end

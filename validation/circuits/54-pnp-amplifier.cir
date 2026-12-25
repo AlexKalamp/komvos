@@ -1,0 +1,9 @@
+* Working point of a PNP amplifier
+V1 vcc 0 12
+R1 vcc b 10k
+R2 b 0 47k
+R3 vcc e 1k
+R4 c 0 4.7k
+Q1 c b e QP
+.model QP PNP(IS=10f BF=100 BR=1)
+.end

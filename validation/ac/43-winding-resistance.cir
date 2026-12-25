@@ -1,0 +1,13 @@
+* Three coupled coils with resistance
+V1 in 0 AC 1
+L1 in 0 10m RS=5
+L2 a 0 2.5m RS=2
+L3 0 b 2.5m RS=2
+K1 L1 L2 0.98
+K2 L1 L3 0.98
+K3 L2 L3 0.95
+R1 a 0 100
+R2 b 0 220
+C1 b 0 10n
+.ac dec 10 1 10meg
+.end

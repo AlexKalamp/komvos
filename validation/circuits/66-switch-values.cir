@@ -1,0 +1,7 @@
+* Switches with their own resistances
+V1 in 0 10
+S1 in a CLOSED RON=50 ROFF=1meg
+R1 a 0 1k
+S2 in b OPEN RON=50 ROFF=1meg
+R2 b 0 1k
+.end

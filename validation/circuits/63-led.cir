@@ -1,0 +1,6 @@
+* A red LED and its resistor
+V1 in 0 5
+R1 in a 150
+D1 a 0 LED
+.model LED D(IS=1e-18 N=1.8 RS=4)
+.end

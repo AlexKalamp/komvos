@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import OPTIONS, ngspice_version
-from ngspice_deck import current_name, for_ngspice
+from ngspice_deck import current_name, for_ngspice, is_added
 
 HERE = Path(__file__).resolve().parent
 
@@ -48,6 +48,8 @@ def run(circuit, version):
     frequencies = [f for f, _ in answer.pop("frequency")]
     voltages, currents = {}, {}
     for name, values in answer.items():
+        if is_added(name):
+            continue
         if part := current_name(name):
             currents[part] = values
         else:

@@ -1,0 +1,11 @@
+* A PNP current mirror feeds an NPN stage
+V1 vcc 0 10
+R1 a 0 8.2k
+Q1 a a vcc QP
+Q2 b a vcc QP
+Q3 c b 0 QN
+R2 b 0 1k
+R3 vcc c 2.2k
+.model QP PNP(IS=10f BF=100 BR=1)
+.model QN NPN(IS=10f BF=100 BR=1)
+.end

@@ -1,0 +1,11 @@
+* L1 is close to L2 and L3, so those two cannot be strangers
+V1 in 0 5
+R1 in a 10
+L1 a 0 1m
+L2 b 0 1m
+L3 c 0 1m
+R2 b 0 1k
+R3 c 0 1k
+K1 L1 L2 0.95
+K2 L1 L3 0.95
+.end

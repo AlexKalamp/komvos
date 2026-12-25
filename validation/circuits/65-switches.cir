@@ -1,0 +1,9 @@
+* One switch open, one closed
+V1 in 0 10
+S1 in a CLOSED
+R1 a out 1k
+S2 out 0 OPEN
+R2 out 0 3k
+S3 out b OPEN
+R3 b 0 1k
+.end
