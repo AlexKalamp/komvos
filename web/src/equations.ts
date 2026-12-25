@@ -38,17 +38,20 @@ export function makeTable(e: Equations, mode: Mode): Table {
     found.set(`${row},${column}`, cell);
     cell.re += re;
     cell.im += im;
-    cell.shares.push({ part, text: complex(re, im, unit(row, column)), why: why(part, row, column) });
+    cell.shares.push({ part, text: complex(re, im, unit(row, column)), why: why(part, row, column, re) });
   });
 
-  function why(part: string, row: number, column: number): string {
+  function why(part: string, row: number, column: number, value: number): string {
     const kind = part[0]!, known = column === size;
     const twice = mode === "transient" && e.trapezoidal ? "2" : "";
-    if (kind === "D" || kind === "Q")
+    if (kind === "D" || kind === "Q" || (kind === "X" && known))
       return known ? "where its straight line starts" : mode === "ac" ? "its slope at the DC answer" : "slope of its curve at this voltage";
     if (known) return kind === "V" ? "its voltage" : kind === "I" ? "its current" : "what it remembers from the step before";
     if (voltage(row) && !voltage(column)) return e.entryValues[2 * e.entryParts.findIndex((p, k) =>
       p === part && e.entryRows[k] === row && e.entryColumns[k] === column)]! > 0 ? "its current leaves this node" : "its current enters this node";
+    if (kind === "X" && !voltage(row)) {
+      return value === 1 ? "its output" : value < 0 ? "its gain here, for the + input" : "its gain here, for the - input";
+    }
     if (!voltage(row) && voltage(column)) return "the voltage at one of its ends";
     if (voltage(row)) {
       const text = kind === "R" ? "1/R" : mode === "ac" ? "jωC" : `${twice}C/h`;
@@ -58,7 +61,7 @@ export function makeTable(e: Equations, mode: Mode): Table {
   }
 
   const rowLabel = (name: string, i: number) => voltage(i) ? `Current balance at ${name}`
-    : name[0] === "L" && mode === "dc" ? `No voltage across ${name}` : `Voltage across ${name}`;
+    : name[0] === "L" && mode === "dc" ? `No voltage across ${name}` : name[0] === "X" ? `Output of ${name}` : `Voltage across ${name}`;
   return {
     unknowns: e.names.map((name, i) => `${voltage(i) ? "V" : "I"}(${name})`),
     rows: e.names.map((name, row) => ({
@@ -89,8 +92,9 @@ const HELP = {
   settling: "a circuit left to settle over time",
 } as const;
 
-/** Newton's rounds on the real circuit, and a line for each kind of help before them. */
-export function makeRounds(e: Equations): { helped: string[]; rounds: Round[] } {
+/** Newton's rounds on the real circuit, and a line for each kind of help before them.
+ *  currents: whether any currents follow a curve, so that their error means something. */
+export function makeRounds(e: Equations): { helped: string[]; rounds: Round[]; currents: boolean } {
   const nodes = e.isVoltage.filter((v) => v === 1).length;
   const counts = new Map<keyof typeof HELP, number>();
   const rounds: Round[] = [];
@@ -105,5 +109,5 @@ export function makeRounds(e: Equations): { helped: string[]; rounds: Round[] } 
       limited: e.limited[i] === 1,
     });
   });
-  return { helped: [...counts].map(([help, n]) => `${n} rounds went to ${HELP[help]}.`), rounds };
+  return { helped: [...counts].map(([help, n]) => `${n} rounds went to ${HELP[help]}.`), rounds, currents: e.entryParts.some((p) => /^[DQ]/.test(p)) };
 }

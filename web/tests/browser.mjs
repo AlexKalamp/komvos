@@ -374,6 +374,57 @@ const checks = {
     await page.locator("#panel dd", { hasText: /^1\.\d+ V$/ }).waitFor();
   },
 
+  async "an op-amp, drawn from nothing"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Blank circuit");
+    const place = async (key, x, y) => {
+      await page.keyboard.press(key);
+      await click(x, y);
+      await page.keyboard.press("Escape");
+    };
+    // An inverting amplifier with two equal resistors, fed with 5 V.
+    await place("v", -8, 1);
+    await place("r", -4, -1);
+    await place("x", 2, 0);
+    await place("r", 2, -4);
+    await place("g", 0, 4);
+    await page.keyboard.press("w");
+    for (const [x, y] of [[-8, -1], [-6, -1], [-2, -1], [0, -1], [0, -4], [0, -1], [4, -4], [4, 0], [0, 1], [0, 4], [-8, 3], [0, 4]]) await click(x, y);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Run" }).click();
+    await says("Solved.");
+    await part("X1").click();
+    assert.equal(await reading("State"), "amplifying");
+    assert.equal(await reading("Output voltage"), "-4.99999 V"); // a gain of a million is not infinite
+    assert.equal(await reading("Current, into the output"), "4.99999 mA");
+    if (shots) await page.screenshot({ path: `${shots}/opamp-drawn.png` });
+    await page.getByLabel("Lowest output").fill("-3");
+    await page.locator("#panel dd", { hasText: "at its lowest output" }).waitFor();
+    assert.equal(await reading("Output voltage"), "-3 V");
+    await page.getByLabel("Highest output").fill("-4");
+    await page.locator("#value-note", { hasText: "The lowest output must be below the highest." }).waitFor();
+    // Turned round, it keeps its connections.
+    await page.getByLabel("Highest output").fill("15");
+    await page.getByRole("button", { name: "Rotate" }).click();
+    await page.locator("#panel dd", { hasText: "at its lowest output" }).waitFor();
+  },
+
+  async "the op-amp examples"() {
+    const { page, says, example, part } = await visit();
+    for (const [name, file] of [["Inverting amplifier that clips", "clipping"], ["Schmitt trigger", "schmitt"],
+      ["Oscillator with an op-amp", "oscillator"], ["Precision rectifier", "precision"], ["Filter with an op-amp (Sallen-Key)", "sallen-key"]]) {
+      await example(name);
+      await says("Currents balance at every node.");
+      await part("X1").click();
+      if (shots) await page.screenshot({ path: `${shots}/opamp-${file}.png` });
+    }
+    await example("Inverting amplifier that clips");
+    await page.locator('[data-analysis="dc"]').click();
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.locator("#matrix th", { hasText: "Output of X1" }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/opamp-maths.png` });
+  },
+
   async "a rectifier, a switch and an amplifier"() {
     const { page, says, example, part, reading } = await visit();
     for (const [name, stop, file, chosen] of [["Bridge rectifier", "100 ms", "bridge", "D1"], ["Transistor switch", "3 ms", "switch", "Q1"],

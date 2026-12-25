@@ -8,7 +8,7 @@ import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
 import { History } from "./circuit/history";
 import { findNets, toNetlist } from "./circuit/netlist";
-import { parseValue, tidyValue } from "./circuit/value";
+import { hasModel, parseValue, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
 import { type DcResult, type Job, isAc, isTransient } from "./protocol";
 import { offerInstall, startOffline } from "./offline";
@@ -177,7 +177,7 @@ function solve(job: Job, key: string): void {
   }, 300);
   solver.solve(job).then(
     (result) => {
-      answer = isTransient(result) ? { key, played: new Recording(result) } : isAc(result) ? { key, played: new Sweep(result) } : { key, dc: result };
+      answer = isTransient(result) ? { key, played: new Recording(result, job.netlist) } : isAc(result) ? { key, played: new Sweep(result, job.netlist) } : { key, dc: result };
     },
     (error: unknown) => {
       if (error instanceof Cancelled) live = false;
@@ -269,8 +269,8 @@ function render(): void {
     status.className = "warn";
     lines.push(`Solved, but take care: ${result.diagnostics.map((d) => d.message).join("; ")}.`);
   } else if (played) lines.push(`${played.summary} Currents balance at every node.` +
-      (played instanceof Sweep && drawing.parts.some((p) => p.kind === "D" || p.kind === "Q")
-        ? " Diodes and transistors count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : ""));
+      (played instanceof Sweep && drawing.parts.some((p) => hasModel(p.kind))
+        ? " Diodes, transistors and op-amps count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : ""));
   else if (result) lines.push("Solved. Currents balance at every node.");
   else if (!live) lines.push("Press Run to see voltages and currents.");
   // While a quick solve is under way, leave the last message alone.

@@ -6,7 +6,7 @@ import { BadFile, fromLink, parseFile, serialise, sweepEnds, sweepProblem, toLin
 import { History } from "../src/circuit/history";
 import { findNets, toNetlist } from "../src/circuit/netlist";
 import { joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem } from "../src/circuit/value";
-import { Readings, transistorState } from "../src/ui/results";
+import { Readings, flowWords, opampState, transistorState } from "../src/ui/results";
 
 const R = (name: string, x: number, y: number, rot = 0): Part => ({ kind: "R", name, x, y, rot, value: "1k" });
 const drawing = (parts: Part[], wires: Wire[] = []): Drawing => normalise({ ...EMPTY, parts, wires });
@@ -253,6 +253,45 @@ test("a transistor's readings and state", () => {
   expect(transistorState(read(1e-3, 1e-4), 100)).toBe("saturated (fully on)");
   expect(transistorState(read(1e-12, 1e-12), 100)).toBe("off");
   expect(transistorState(read(-1e-3, 2e-3), 100)).toBe("conducting backwards");
+});
+
+describe("op-amps", () => {
+  const IDEAL = "GAIN=1meg LOW=-15 HIGH=15";
+  const X = (rot = 0, value = IDEAL): Part => ({ kind: "X", name: "X1", x: 0, y: 0, rot, value });
+  const at = (part: Part) => pins(part).map((p) => p.map((v) => v + 0));
+
+  test("pins are the + input, the - input and the output, and turn with the part", () => {
+    expect(at(X())).toEqual([[-2, 1], [-2, -1], [2, 0]]);
+    expect(at(X(1))).toEqual([[-1, -2], [1, -2], [0, 2]]);
+    expect(at(X(2))).toEqual([[2, -1], [2, 1], [-2, 0]]);
+    expect(at(X(3))).toEqual([[1, 2], [-1, 2], [0, -2]]);
+  });
+  test("the netlist, a file and a link keep its numbers", async () => {
+    const d = drawing([X(), { ...X(1, "GAIN=200k LOW=0 HIGH=5"), name: "X2", x: 9 }]);
+    expect(toNetlist(d)).toBe("X1 n1 n2 n3 AMP1\nX2 n4 n5 n6 AMP2\n" +
+      `.model AMP1 OPAMP(${IDEAL})\n.model AMP2 OPAMP(GAIN=200k LOW=0 HIGH=5)\n.end\n`);
+    expect(parseFile(serialise(d))).toEqual(d);
+    expect(await fromLink(await toLink(d))).toEqual(d);
+  });
+  test("bad numbers are explained", () => {
+    expect(valueProblem("X", IDEAL)).toBeUndefined();
+    expect(valueProblem("X", "GAIN=0 LOW=-15 HIGH=15")).toBe("Gain must be greater than zero.");
+    expect(valueProblem("X", "GAIN=1k LOW=5 HIGH=5")).toBe("The lowest output must be below the highest.");
+    expect(valueProblem("X", "GAIN=1k LOW=5")).toMatch(/not complete/);
+  });
+  test("readings say what the output does", () => {
+    const d = drawing([X()]);
+    const read = (out: number, amperes: number) => new Readings({
+      volts: new Map([["n1", 1], ["n2", 0.25], ["n3", out]]), low: -15, high: 15, amperes: new Map([["X1", amperes]]),
+    }, findNets(d)).part(d.parts[0]!)!;
+    const r = read(5, -2e-3); // the solver counts current into the output
+    expect([r.volts, r.between]).toEqual([5, 0.75]);
+    expect(r.flow.map((v) => v + 0)).toEqual([1, 0]);
+    expect(flowWords(d.parts[0]!, r)).toBe("out of the output");
+    expect(opampState(r, -15, 15)).toBe("amplifying");
+    expect(opampState(read(15, 0), -15, 15)).toBe("at its highest output");
+    expect(opampState(read(-15, 0), -15, 15)).toBe("at its lowest output");
+  });
 });
 
 describe("AC", () => {

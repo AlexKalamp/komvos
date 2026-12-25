@@ -5,8 +5,8 @@
 // where wire ends or pins share a point. normalise() splits wires wherever
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
-/** D is a diode and Q an NPN transistor. */
-export type Kind = "R" | "C" | "L" | "V" | "I" | "D" | "Q" | "G";
+/** D is a diode, Q an NPN transistor and X an op-amp. */
+export type Kind = "R" | "C" | "L" | "V" | "I" | "D" | "Q" | "X" | "G";
 export type Point = readonly [x: number, y: number];
 /** A straight horizontal or vertical stretch. */
 export type Wire = readonly [x1: number, y1: number, x2: number, y2: number];
@@ -21,7 +21,7 @@ export interface Part {
   /** Quarter turns clockwise. */
   readonly rot: number;
   /** As in the netlist: "4.7k", "1u IC=2", "5 AC 1" or "SIN(0 1 1k)", or the
-   *  model of a diode or transistor: "IS=10f N=1". Empty for ground. */
+   *  model of a diode, transistor or op-amp: "IS=10f N=1". Empty for ground. */
   readonly value: string;
 }
 
@@ -58,13 +58,18 @@ export const ends = (w: Wire): [Point, Point] => [[w[0], w[1]], [w[2], w[3]]];
 /**
  * In netlist order. The first pin is the "+" of a voltage source, the tail of a
  * current source's arrow and the anode of a diode. A transistor has collector,
- * base and emitter.
+ * base and emitter. An op-amp has its + input, - input and output.
  */
 export function pins(part: Part): Point[] {
   if (part.kind === "G") return [[part.x, part.y]];
   const [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][part.rot % 4] as [number, number];
   if (part.kind === "Q")
     return [[part.x + REACH * dy, part.y - REACH * dx], [part.x - REACH * dx, part.y - REACH * dy], [part.x - REACH * dy, part.y + REACH * dx]];
+  if (part.kind === "X") {
+    // Drawn pointing right, with the - input above the + input.
+    const turned = (x: number, y: number): Point => [part.x + x * dx - y * dy, part.y + x * dy + y * dx];
+    return [turned(-REACH, 1), turned(-REACH, -1), turned(REACH, 0)];
+  }
   return [[part.x - REACH * dx, part.y - REACH * dy], [part.x + REACH * dx, part.y + REACH * dy]];
 }
 

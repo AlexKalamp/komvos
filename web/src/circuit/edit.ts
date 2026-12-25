@@ -10,6 +10,7 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   I: { value: "1m", rot: 3 }, // arrow pointing up
   D: { value: "IS=10f N=1", rot: 0 },
   Q: { value: "IS=10f BF=100 BR=1", rot: 0 },
+  X: { value: "GAIN=1meg LOW=-15 HIGH=15", rot: 0 },
   G: { value: "", rot: 0 },
 };
 

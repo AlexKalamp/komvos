@@ -9,7 +9,7 @@ import { sweepEnds } from "../src/circuit/file";
 import { toNetlist } from "../src/circuit/netlist";
 import { parseValue } from "../src/circuit/value";
 import { makeRounds, makeTable } from "../src/equations";
-import { Sweep } from "../src/ui/results";
+import { firstVoltages, Sweep } from "../src/ui/results";
 import createKomvos, { type MainModule } from "../src/wasm/komvos.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -110,14 +110,14 @@ describe("validation/transient", () => {
     ];
     // The two use different sin, exp and pow functions, which may differ in the
     // last digit. pow sets the step size, so the times drift apart slightly too.
-    if (!/^[dq]/im.test(netlist)) {
+    if (!/^[dqx]/im.test(netlist)) {
       // Measured: identical in most circuits, at worst 2e-10 of the peak (10).
       expect(n).toBe(expected.times.length);
       expect(farthest(actual.times, expected.times), "times").toBeLessThanOrEqual(1e-9 * peak(expected.times));
       for (const [name, mine, theirs] of signals) expect(farthest(mine, theirs), name).toBeLessThanOrEqual(1e-9 * peak(theirs));
       return;
     }
-    // A diode's exponential enlarges those last digits until the two choose
+    // A diode's exponential or an op-amp's gain enlarges those last digits until the two choose
     // different steps, so compare the waves at the same times instead.
     for (const [name, mine, theirs] of signals)
       expect(gap(actual.times, mine, expected.times, theirs), name).toBeLessThanOrEqual(WAVES * peak(theirs));
@@ -175,6 +175,11 @@ test("a phase that passes 180 degrees does not jump, and silence is a gap", () =
   expect(silent.charts[0]!.curves.get("V(b)")!.every(Number.isNaN)).toBe(true);
   expect(silent.reading("V(b)", 0.5)).toBe("0 V");
   expect(silent.chosen).toEqual(["V(a)"]);
+});
+
+test("the plot starts with the input and the op-amp outputs", () => {
+  expect(firstVoltages(["V(a)", "V(b)", "V(c)", "V(d)", "V(e)", "V(out)"], "V1 a 0 1\nX1 b c OUT AMP1\n")).toEqual(["V(a)", "V(b)", "V(c)", "V(out)"]);
+  expect(firstVoltages(["V(a)", "V(b)"], "V1 a 0 1\n")).toEqual(["V(a)", "V(b)"]);
 });
 
 describe("the equations", () => {

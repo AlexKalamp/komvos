@@ -1,5 +1,6 @@
 // Turns a drawing into the netlist the solver reads.
 import { type Drawing, type Part, type Point, ends, key, pins } from "./drawing";
+import { hasModel } from "./value";
 
 export interface Nets {
   /** Net name at every pin and wire end. Wires without parts have no entry. */
@@ -45,18 +46,18 @@ export function findNets(d: Drawing): Nets {
 
 /** extra: lines to add before ".end". */
 export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string[] = []): string {
-  // Diodes and transistors keep their numbers in a model line. Those with the
+  // Diodes, transistors and op-amps keep their numbers in a model line. Those with the
   // same numbers share one.
   const models = new Map<string, string>();
   const model = (part: Part): string => {
-    const [name, type] = part.kind === "D" ? ["DIODE", "D"] : ["NPN", "NPN"];
+    const [name, type] = part.kind === "D" ? ["DIODE", "D"] : part.kind === "Q" ? ["NPN", "NPN"] : ["AMP", "OPAMP"];
     const text = `${type}(${part.value})`;
     if (!models.has(text)) models.set(text, `${name}${models.size + 1}`);
     return models.get(text)!;
   };
   const lines = d.parts.filter((p) => p.kind !== "G").map((part) => {
     const nodes = pins(part).map((p) => nets.at.get(key(p)));
-    return [part.name, ...nodes, part.kind === "D" || part.kind === "Q" ? model(part) : part.value].join(" ");
+    return [part.name, ...nodes, hasModel(part.kind) ? model(part) : part.value].join(" ");
   });
   for (const [text, name] of models) lines.push(`.model ${name} ${text}`);
   return [...lines, ...extra, ".end", ""].join("\n");

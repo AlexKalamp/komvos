@@ -15,6 +15,9 @@ export interface PartReading {
   /** Only for a transistor. The numbers above are then those from collector to
    *  emitter, and the current is the one into the collector. */
   readonly base?: { readonly volts: number; readonly amperes: number };
+  /** Only for an op-amp: the + input's voltage minus the - input's. The numbers
+   *  above are then the output's voltage, and the current into the output. */
+  readonly between?: number;
   /** Only in an AC sweep, in degrees. The numbers above are then amplitudes. */
   readonly phase?: { readonly volts: number; readonly amperes: number };
 }
@@ -67,6 +70,14 @@ export function dcMoment(result: DcResult): Moment {
   };
 }
 
+/** The voltages to plot at first: up to four, op-amp outputs before others. */
+export function firstVoltages(all: readonly string[], netlist: string): string[] {
+  const outputs = [...netlist.matchAll(/^X\S*\s+\S+\s+\S+\s+(\S+)/gim)].map((m) => `v(${m[1]!.toLowerCase()})`);
+  const ordered = new Set([...all.slice(0, 1), ...all.filter((id) => outputs.includes(id.toLowerCase())), ...all]);
+  const first = new Set([...ordered].slice(0, 4));
+  return all.filter((id) => first.has(id));
+}
+
 /** A transient answer that can be read at any moment. */
 export class Recording implements Played {
   readonly waves: Waves;
@@ -75,7 +86,7 @@ export class Recording implements Played {
   readonly #high: number;
   readonly #noise: { V: number; A: number };
 
-  constructor(readonly result: TransientResult) {
+  constructor(readonly result: TransientResult, readonly netlist = "") {
     const n = result.times.length;
     const cut = (all: Numbers, i: number) => all.subarray(i * n, (i + 1) * n);
     this.waves = {
@@ -103,12 +114,12 @@ export class Recording implements Played {
       label: (v) => engineering(v, unit, 4), ticks, flat: { below: 0, room: 0 }, depth: Infinity,
     });
     const byId = new Map(signals.map((s) => [s.id, { ...s, peak: largest(s.values) }]));
-    const voltages = signals.filter((s) => s.unit === "V").slice(0, 4);
+    const voltages = firstVoltages(signals.filter((s) => s.unit === "V").map((s) => s.id), this.netlist);
     const current = signals.find((s) => /^I\([CL]/.test(s.id)) ?? signals.find((s) => s.unit === "A");
     return {
       positions: times, charts: [chart("V"), chart("A")], signals: signals.map((s) => s.id), rest: end, axis: "Time",
       // The current of one capacitor or inductor is the interesting one.
-      chosen: [...voltages, ...(current ? [current] : [])].map((s) => s.id),
+      chosen: [...voltages, ...(current ? [current.id] : [])],
       describe: (t) => engineering(t, "s", 4),
       describeInterval: (a, b) => `${engineering(Math.abs(b - a), "s", 4)}, or ${engineering(1 / Math.abs(b - a), "Hz", 4)}`,
       ticks: (about) => ({ labelled: ticks(0, end, about).map((at) => ({ at, label: engineering(at, "s", 4) })), plain: [] }),
@@ -159,7 +170,7 @@ export class Sweep implements Played {
   readonly #noise: { V: number; A: number };
   readonly #high: number;
 
-  constructor(readonly result: AcResult) {
+  constructor(readonly result: AcResult, readonly netlist = "") {
     const { frequencies, nodes, parts, voltages, currents } = result;
     const n = frequencies.length;
     this.#positions = frequencies.map(Math.log10);
@@ -209,7 +220,7 @@ export class Sweep implements Played {
       positions, signals: [...ids.V, ...ids.A], rest: (low + high) / 2, axis: "Frequency",
       charts: [decibels("V"), decibels("A"),
         { title: "Phase", curves: phase, label: (v) => plain(v, "°"), ticks: angleTicks, flat: { below: 1e-3, room: 10 }, depth: Infinity }],
-      chosen: ids.V.filter((id) => !size.get(id)!.every(Number.isNaN)).slice(0, 4),
+      chosen: firstVoltages(ids.V.filter((id) => !size.get(id)!.every(Number.isNaN)), this.netlist),
       describe: (p) => engineering(10 ** p, "Hz", 4),
       describeInterval: (a, b) => {
         const times = 10 ** Math.abs(b - a);
@@ -303,8 +314,19 @@ export class Readings {
     const [a, b] = transistor ? [all[0], all[2]] : all;
     if (amperes === undefined || !a || !b) return undefined;
     const { ac } = this.moment;
+    const net = (p: typeof a) => this.nets.at.get(key(p)) ?? "0";
+    if (part.kind === "X") {
+      const out = all[2]!, sign = -Math.sign(amperes);
+      if (ac) {
+        const volts = ac.across(net(out), "0"), current = ac.through(part.name);
+        return { volts: volts.size, amperes: current.size, flow: [0, 0], phase: { volts: volts.degrees, amperes: current.degrees },
+          between: ac.across(net(a), net(b)).size };
+      }
+      const volts = (p: typeof a) => this.netVolts(net(p)) ?? 0;
+      return { volts: volts(out), amperes, between: volts(a) - volts(b),
+        flow: [sign * Math.sign(out[0] - part.x), sign * Math.sign(out[1] - part.y)] };
+    }
     if (ac) {
-      const net = (p: typeof a) => this.nets.at.get(key(p)) ?? "0";
       const volts = ac.across(net(a), net(b)), current = ac.through(transistor ? `${part.name}.c` : part.name);
       return {
         volts: volts.size, amperes: current.size, flow: [0, 0], phase: { volts: volts.degrees, amperes: current.degrees },
@@ -337,6 +359,7 @@ export class Readings {
 export function flowWords(part: Part, reading: PartReading): string {
   if (reading.amperes === 0) return "";
   if (part.kind === "V") return reading.amperes < 0 ? "out of the + end" : "into the + end";
+  if (part.kind === "X") return reading.amperes < 0 ? "out of the output" : "into the output";
   // An alternating current goes both ways. Its phase is counted from first pin to second.
   const [a, b] = pins(part) as [readonly [number, number], readonly [number, number]];
   const [dx, dy] = reading.phase ? [b[0] - a[0], b[1] - a[1]] : reading.flow;
@@ -349,6 +372,12 @@ export function transistorState(reading: PartReading, forwardGain: number): stri
   if (Math.abs(ic) + Math.abs(ib) < 1e-6) return "off";
   if (ic < 0) return "conducting backwards";
   return ic < 0.9 * forwardGain * ib ? "saturated (fully on)" : "active (amplifying)";
+}
+
+/** low, high: the limits of its output. */
+export function opampState(reading: PartReading, low: number, high: number): string {
+  const share = (reading.volts - low) / (high - low);
+  return share > 0.999 ? "at its highest output" : share < 0.001 ? "at its lowest output" : "amplifying";
 }
 
 /** Power is positive when the part absorbs it. */

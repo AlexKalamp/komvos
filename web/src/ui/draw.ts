@@ -28,7 +28,7 @@ export interface Scene {
   readonly badNets: ReadonlySet<string>;
 }
 
-const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Q: "NPN transistor", G: "Ground" } as const;
+const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Q: "NPN transistor", X: "Op-amp", G: "Ground" } as const;
 
 /** ac: the drawing is set up for an AC sweep, where only the size of the signal matters. */
 export function shownValue(part: Part, ac = false): string {
@@ -40,6 +40,10 @@ export function shownValue(part: Part, ac = false): string {
     const value = parseValue(text);
     return value === undefined ? text : engineering(value, units[i] ?? UNITS[part.kind]);
   });
+  if (part.kind === "X") {
+    const [, low, high] = spec.texts.map((text) => parseValue(text) ?? 0) as [number, number, number];
+    return low === -high ? `±${shown[2]}` : `${shown[1]} to ${shown[2]}`;
+  }
   if (part.kind === "Q") return `gain ${spec.texts[1]}`;
   if (isSource(part.kind)) {
     const [amplitude, phase] = shown.slice(-2);
@@ -91,6 +95,12 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
       svg("path", { class: "w", d: "M-9 -12V12", style: `stroke:${body}` }),
       // The emitter's arrow points the way current flows.
       svg("path", { d: "M1 14L-7.500 12.500L-2 6z", style: `fill:${body}` }));
+  } else if (part.kind === "X") {
+    turned.append(
+      svg("path", { class: "w", d: "M-40 20H-26", style: `stroke:${first}` }),
+      svg("path", { class: "w", d: "M-40 -20H-26", style: `stroke:${second}` }),
+      svg("path", { class: "w", d: "M27 0H40", style: `stroke:${third}` }),
+      svg("path", { class: "w", d: "M-26 -36V36L27 0z", style: `stroke:${body}` }));
   } else {
     turned.append(
       svg("path", { class: "w", d: "M-40 0H-18", style: `stroke:${first}` }),
@@ -99,6 +109,12 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
     if (part.kind === "I") turned.append(svg("path", { class: "w thin", d: "M-10 0H9M3 -6L10 0L3 6", style: `stroke:${body}` }));
   }
   group.append(turned);
+  if (part.kind === "X") {
+    // The signs stay upright when the part is turned.
+    const angle = (part.rot * Math.PI) / 2, cos = Math.round(Math.cos(angle)), sin = Math.round(Math.sin(angle));
+    const at = (x: number, y: number) => `M${x * cos - y * sin - 5} ${x * sin + y * cos}h10`;
+    group.append(svg("path", { class: "w thin", style: `stroke:${body}`, d: `${at(-16, -18)}${at(-16, 18)}m-5 -5v10` }));
+  }
   if (part.kind === "V") {
     const [a, b] = pins(part) as [Point, Point];
     const dx = Math.sign(b[0] - a[0]) * 8, dy = Math.sign(b[1] - a[1]) * 8;
@@ -125,7 +141,7 @@ function bodyBox(part: Part): Box {
     return [{ x: x - left, y: y - 40, w, h }, { x: x - 40, y: y - left, w: h, h: w },
       { x: x - right, y: y - 40, w, h }, { x: x - 40, y: y - right, w: h, h: w }][part.rot % 4]!;
   }
-  const across = part.kind === "D" ? 13 : part.kind === "R" || part.kind === "L" ? 11 : part.kind === "C" ? 15 : 20;
+  const across = part.kind === "X" ? 37 : part.kind === "D" ? 13 : part.kind === "R" || part.kind === "L" ? 11 : part.kind === "C" ? 15 : 20;
   return part.rot % 2 ? { x: x - across, y: y - 40, w: 2 * across, h: 80 } : { x: x - 40, y: y - across, w: 80, h: 2 * across };
 }
 
@@ -154,13 +170,13 @@ function partLabels(part: Part, scene: Scene): Label[] {
     widths.push(textWidth(text) + 16);
   }
   const x = part.x * STEP, y = part.y * STEP;
-  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" ? 18 : part.kind === "C" ? 24 : 29;
+  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" ? 18 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : 29;
   // A transistor stands upright when its base points left or right.
   if ((part.rot % 2 === 0) !== (part.kind === "Q"))
     // Lying flat: the name goes above and the current below.
     return lines.map((line, i) => {
       const width = widths[i]!, above = y - side - LINE, below = y + side;
-      const heights = i === 0 ? [above, below] : [below, above, above - LINE];
+      const heights = i === 0 ? [above, below] : [below, above, above - LINE, ...(part.kind === "X" ? [below + LINE] : [])];
       return { lines: [line], width, spots: [0, 30, -30].flatMap((shift) => heights.map((h): Point => [x - width / 2 + shift, h])) };
     });
   const width = Math.max(...widths), height = lines.length * LINE;

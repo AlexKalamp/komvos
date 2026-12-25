@@ -63,8 +63,8 @@ export class Maths {
     if (e.readable) parts.push(this.#table(e, mode), this.#detail);
     else parts.push(make("p", { textContent: `This circuit has ${n} equations: ${nodes} current balances, one for each node, and ${n - nodes} for the voltage across single parts. That is too many to show as a table. Up to 12 fit.` }));
     if (e.helps.length > 0) parts.push(...this.#rounds(e));
-    else if (mode === "ac" && e.entryParts.some((p) => /^[DQ]/.test(p)))
-      parts.push(make("p", { className: "quiet", textContent: "Diodes and transistors act as straight lines here, with the slopes they have at the DC answer. Choose DC to see how that was found." }));
+    else if (mode === "ac" && e.entryParts.some((p) => /^[DQX]/.test(p)))
+      parts.push(make("p", { className: "quiet", textContent: "Diodes, transistors and op-amps act as straight lines here, with the slopes they have at the DC answer. Choose DC to see how that was found." }));
     this.root.replaceChildren(...parts);
   }
 
@@ -96,17 +96,17 @@ export class Maths {
   }
 
   #rounds(e: Equations): HTMLElement[] {
-    const { helped, rounds } = makeRounds(e);
+    const { helped, rounds, currents } = makeRounds(e);
     const names = e.readable ? e.names.filter((_, i) => e.isVoltage[i] === 1) : [];
     const cells = (tag: "th" | "td", texts: string[]) => texts.map((textContent) => make(tag, { textContent }));
     return [
       make("h2", { textContent: "Rounds of Newton's method" }),
-      make("p", { textContent: "A diode or transistor follows a curve. Each round replaces the curve by a straight line at the last voltage and solves again, until nothing moves. The table above is the last round." }),
+      make("p", { textContent: "A diode, transistor or op-amp follows a curve. Each round replaces the curve by a straight line at the last voltage and solves again, until nothing moves. The table above is the last round." }),
       ...helped.map((textContent) => make("p", { textContent: `First, ${textContent}` })),
       make("div", { className: "scroll" }, make("table", { id: "rounds" },
-        make("thead", {}, make("tr", {}, ...cells("th", ["Round", ...names.map((name) => `V(${name})`), "Largest change", "Error in current", ""]))),
+        make("thead", {}, make("tr", {}, ...cells("th", ["Round", ...names.map((name) => `V(${name})`), "Largest change", ...(currents ? ["Error in current"] : []), ""]))),
         make("tbody", {}, ...rounds.map((r) => make("tr", {}, ...cells("td",
-          [String(r.number), ...(e.readable ? r.volts : []), r.change, r.error, r.limited ? "step shortened" : ""])))))),
+          [String(r.number), ...(e.readable ? r.volts : []), r.change, ...(currents ? [r.error] : []), r.limited ? "step shortened" : ""])))))),
     ];
   }
 }

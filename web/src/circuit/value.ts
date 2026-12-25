@@ -21,7 +21,7 @@ export function tidyValue(text: string): string {
   return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "ohm").replace(/°$/, "");
 }
 
-export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Q: "A", G: "" };
+export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Q: "A", X: "V", G: "" };
 
 /** How a source changes with time. */
 export type Shape = "dc" | "sin" | "pulse";
@@ -45,7 +45,9 @@ export interface Spec {
 }
 
 /** Names of a model's numbers, in the order of its fields. */
-const MODELS: Partial<Record<Kind, readonly string[]>> = { D: ["IS", "N"], Q: ["IS", "BF", "BR"] };
+const MODELS: Partial<Record<Kind, readonly string[]>> = { D: ["IS", "N"], Q: ["IS", "BF", "BR"], X: ["GAIN", "LOW", "HIGH"] };
+
+export const hasModel = (kind: Kind): boolean => MODELS[kind] !== undefined;
 
 export const isSource = (kind: Kind): boolean => kind === "V" || kind === "I";
 
@@ -61,6 +63,7 @@ export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
     case "D": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Emission coefficient", unit: "", above: "zero" }];
     case "Q": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Forward gain", unit: "", above: "zero" },
       { label: "Reverse gain", unit: "", above: "zero" }];
+    case "X": return [{ label: "Gain", unit: "", above: "zero" }, { label: "Lowest output", unit }, { label: "Highest output", unit }];
   }
   const ac: Field[] = [
     { label: "AC amplitude", unit, ac: true, optional: "Size of the signal in an AC sweep. With 1 on the input, every result is a gain." },
@@ -125,6 +128,7 @@ export function valueProblem(kind: Kind, text: string): string | undefined {
     const problem = fieldProblem(field, spec.texts[i]!);
     if (problem) return problem;
   }
+  if (kind === "X" && !(parseValue(spec.texts[1]!)! < parseValue(spec.texts[2]!)!)) return "The lowest output must be below the highest.";
   if (spec.shape === "pulse") {
     const [, , , rise, fall, width, period] = spec.texts.map((t) => parseValue(t)!) as [number, number, number, number, number, number, number];
     if (period < rise + width + fall) return "The pulse must repeat no sooner than its rise, high and fall times together.";

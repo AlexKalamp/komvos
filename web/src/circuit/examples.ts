@@ -18,7 +18,7 @@ const example = (source: string, title: string, parts: Part[], wires: Wire[], st
 const sweep = ({ source, drawing }: Example, from: string, to: string): Example =>
   ({ source, drawing: { ...drawing, analysis: { ...DC, type: "ac", from, to } } });
 
-const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1";
+const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1", OPAMP = "GAIN=1meg LOW=-15 HIGH=15";
 
 /** A source feeding a resistor and a capacitor in series. */
 const rc = (source: string, title: string, v: string, c: string, stop: string): Example =>
@@ -109,6 +109,27 @@ export const EXAMPLES: readonly Example[] = [
     [[-2, 13, 1, 13], [5, 13, 8, 13], [10, 10, 10, 11], [10, 5, 10, 6], [10, 0, 10, 1], [10, 0, 24, 0], [17, 0, 17, 3],
       [17, 7, 17, 10], [10, 10, 17, 10], [24, 0, 24, 7], [24, 11, 24, 18], [-2, 17, -2, 18], [10, 15, 10, 18], [10, 18, 10, 19],
       [-2, 18, 24, 18]], "8m"),
+  example("transient/23-opamp-clipping", "Inverting amplifier that clips",
+    [part("V1", 0, 5, 1, "SIN(0 2 1k)"), part("R1", 5, 3, 0, "1k"), part("R2", 12, -1, 0, "10k"), part("X1", 12, 4, 0, OPAMP),
+      part("G1", 5, 9)],
+    [[0, 3, 3, 3], [7, 3, 10, 3], [10, -1, 10, 3], [14, -1, 14, 4], [14, 4, 17, 4], [10, 5, 10, 8], [0, 7, 0, 8], [0, 8, 10, 8],
+      [5, 8, 5, 9]], "3m"),
+  example("transient/24-schmitt-trigger", "Schmitt trigger",
+    [part("V1", 0, 4, 1, "PULSE(-8 8 0 500u 500u 10u 1.01m)"), part("X1", 8, 3, 0, OPAMP), part("R1", 6, 12, 1, "10k"),
+      part("R2", 8, 9, 0, "20k"), part("G1", 3, 16)],
+    [[0, 2, 6, 2], [6, 4, 6, 10], [10, 3, 10, 9], [10, 3, 13, 3], [0, 6, 0, 15], [0, 15, 6, 15], [6, 14, 6, 15], [3, 15, 3, 16]], "3m"),
+  example("transient/25-relaxation-oscillator", "Oscillator with an op-amp",
+    [part("X1", 8, 4, 0, OPAMP), part("C1", 2, 7, 1, "100n IC=8"), part("R1", 8, -1, 0, "10k"), part("R2", 8, 10, 0, "10k"),
+      part("R3", 6, 13, 1, "10k"), part("G1", 4, 17)],
+    [[2, 3, 6, 3], [2, 3, 2, 5], [6, -1, 6, 3], [10, -1, 10, 10], [10, 4, 13, 4], [6, 5, 6, 11], [2, 9, 2, 16], [2, 16, 6, 16], [6, 15, 6, 16],
+      [4, 16, 4, 17]], "10m"),
+  example("transient/26-precision-rectifier", "Precision rectifier",
+    [part("V1", 0, 9, 1, "SIN(0 1 1k)"), part("R1", 4, 5, 0, "10k"), part("R2", 12, -1, 0, "10k"), part("D1", 14, 6, 2, "IS=1e-14 N=1"),
+      part("D2", 10, 2, 2, "IS=1e-14 N=1"), part("X1", 10, 6, 0, OPAMP), part("R3", 19, 6, 0, "5k"), part("R4", 12, -4, 0, "10k"),
+      part("R5", 25, 2, 0, "10k"), part("X2", 25, 7, 0, OPAMP), part("G1", 12, 13)],
+    [[0, 5, 0, 7], [0, 5, 2, 5], [6, 5, 8, 5], [8, -1, 8, 5], [8, -1, 10, -1], [12, 2, 12, 6], [14, -1, 16, -1], [16, -1, 16, 6], [16, 6, 17, 6],
+      [21, 6, 23, 6], [0, -4, 0, 5], [0, -4, 10, -4], [14, -4, 22, -4], [22, -4, 22, 6], [23, 2, 23, 6], [27, 2, 27, 7], [27, 7, 30, 7],
+      [8, 7, 8, 12], [23, 8, 23, 12], [0, 11, 0, 12], [0, 12, 23, 12], [12, 12, 12, 13]], "2m", "steady"),
   sweep(rc("ac/01-rc-low-pass", "Low-pass filter", "0 AC 1", "100n", ""), "1", "1meg"),
   sweep(example("ac/02-rc-high-pass", "High-pass filter",
     [part("V1", 0, 4, 1, "0 AC 1"), part("C1", 5, 0, 0, "100n"), part("R1", 10, 4, 1, "1k"), part("G1", 5, 9)],
@@ -129,6 +150,11 @@ export const EXAMPLES: readonly Example[] = [
       part("C2", 16, 4, 1, "6.366n"), part("L2", 20, 0, 0, "12.88u"), part("C3", 24, 4, 1, "1.967n"), part("R2", 30, 4, 1, "50"), part("G1", 16, 9)],
     [[0, 2, 0, 0], [0, 0, 2, 0], [6, 0, 10, 0], [8, 0, 8, 2], [14, 0, 18, 0], [16, 0, 16, 2], [22, 0, 30, 0], [24, 0, 24, 2],
       [30, 0, 30, 2], [0, 6, 0, 8], [8, 6, 8, 8], [16, 6, 16, 8], [24, 6, 24, 8], [30, 6, 30, 8], [0, 8, 30, 8], [16, 8, 16, 9]]), "10k", "100meg"),
+  sweep(example("ac/19-sallen-key", "Filter with an op-amp (Sallen-Key)",
+    [part("V1", 0, 9, 1, "0 AC 1"), part("R1", 5, 6, 0, "10k"), part("R2", 11, 6, 0, "10k"), part("C1", 14, 0, 0, "22n"),
+      part("C2", 16, 9, 1, "11n"), part("X1", 20, 5, 0, OPAMP), part("G1", 7, 13)],
+    [[0, 6, 0, 7], [0, 6, 3, 6], [7, 6, 9, 6], [13, 6, 18, 6], [16, 6, 16, 7], [8, 0, 8, 6], [8, 0, 12, 0], [16, 0, 22, 0], [22, 0, 22, 5],
+      [18, 2, 18, 4], [18, 2, 22, 2], [22, 5, 25, 5], [0, 11, 0, 12], [0, 12, 16, 12], [16, 11, 16, 12], [7, 12, 7, 13]]), "10", "100k"),
   sweep(commonEmitter("ac/13-common-emitter", "Amplifier: gain against frequency", "0 AC 1"), "100m", "1meg"),
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],

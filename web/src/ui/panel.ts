@@ -4,7 +4,7 @@ import {
   type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem,
 } from "../circuit/value";
 import { engineering, plain } from "../format";
-import { type PartReading, flowWords, powerWords, transistorState } from "./results";
+import { type PartReading, flowWords, opampState, powerWords, transistorState } from "./results";
 
 export function make<K extends keyof HTMLElementTagNameMap>(
   tag: K, properties: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]
@@ -73,12 +73,18 @@ export class Panel {
         if (!phase) rows.push(["State", transistorState(reading, parseValue(spec?.texts[1] ?? "") ?? 0)]);
         rows.push(["Collector current", engineering(reading.amperes, "A")], ["Base current", engineering(amperes, "A")]);
         rows.push(["Base to emitter", engineering(volts, "V")], ["Collector to emitter", engineering(reading.volts, "V")]);
+      } else if (reading.between !== undefined) {
+        const [, low = 0, high = 0] = (spec?.texts ?? []).map((text) => parseValue(text) ?? 0);
+        if (!phase) rows.push(["State", opampState(reading, low, high)]);
+        rows.push(["Output voltage", engineering(reading.volts, "V") + at(phase?.volts, reading.volts)]);
+        rows.push([`Current${words && `, ${words}`}`, engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
+        rows.push(["Between the inputs", engineering(reading.between, "V")]);
       } else {
         rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V") + at(phase?.volts, reading.volts)]);
         rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
       }
       // A small signal's power says little about a part, so leave it out.
-      if (!phase) rows.push(["Power", powerWords(part, reading)]);
+      if (!phase && reading.between === undefined) rows.push(["Power", powerWords(part, reading)]);
     }
     this.#readings.replaceChildren(...rows.flatMap(([term, value]) =>
       [make("dt", { textContent: term }), make("dd", { textContent: value })]));
@@ -125,6 +131,8 @@ export class Panel {
       this.root.append(this.#note, this.#readings);
       if (part.kind === "D" || part.kind === "Q")
         this.root.append(make("p", { className: "quiet", textContent: "An ideal model at 27 °C. It stores no charge, so it switches faster than a real one." }));
+      if (part.kind === "X")
+        this.root.append(make("p", { className: "quiet", textContent: "An ideal model: no supply pins, no current into the inputs, no limit on the output current, and no delay. A real one is slower." }));
       buttons.append(this.#button("Rotate", () => this.events.rotate()));
     }
     buttons.append(this.#button("Delete", () => this.events.remove()));
