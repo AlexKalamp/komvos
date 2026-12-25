@@ -28,6 +28,7 @@ Limit: 1e-09 relative, or 1e-12 V / 1e-15 A for values near zero. Every voltage 
 | 14-emitter-follower | solved | 101 | | | | no formula |
 | 15-long-tailed-pair | solved | 61 | | | | no formula |
 | 16-saturated-transistor | solved | 31 | | | | no formula |
+| 17-delay-line | solved | 61 | 7625 | 9.4e-14 | V(n5) at 6.31e+07 Hz | pass |
 
 ## Against ngspice 47
 
@@ -51,3 +52,4 @@ Limit: 0.1% relative, or 1e-06 V / 1e-09 A for values near zero.
 | 14-emitter-follower | solved | 101 | 808 | 3.5e-07 | V(b) at 5.01e+06 Hz | pass |
 | 15-long-tailed-pair | solved | 61 | 671 | 3.6e-07 | V(c1) at 7.94e+03 Hz | pass |
 | 16-saturated-transistor | solved | 31 | 186 | 4.1e-07 | I(v1) at 1e+03 Hz | pass |
+| 17-delay-line | solved | 61 | 5063 | 3.0e-11 | V(n5) at 6.31e+07 Hz | pass |

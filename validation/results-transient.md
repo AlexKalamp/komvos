@@ -31,6 +31,8 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 17-common-emitter | solved | 466 | | | | no formula |
 | 18-relay-driver | solved | 770 | | | | no formula |
 | 19-voltage-doubler | solved | 2296 | | | | no formula |
+| 20-long-rc-line | solved | 1223 | | | | no formula |
+| 21-diode-line | solved | 1090 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -58,3 +60,5 @@ own points, as on the plot.
 | 17-common-emitter | solved | 466 | 3381 | 0.13% | V(e) at 0.00404 s | pass |
 | 18-relay-driver | solved | 770 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
 | 19-voltage-doubler | solved | 2296 | 1932 | 0.08% | I(v1) at 0.00873 s | pass |
+| 20-long-rc-line | solved | 1223 | 23406 | 0.0077% | V(n1) at 3.12e-05 s | pass |
+| 21-diode-line | solved | 1090 | 10868 | 0.035% | I(v1) at 0.00121 s | pass |

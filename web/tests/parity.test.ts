@@ -35,7 +35,7 @@ beforeAll(async () => {
 
 function runNative(netlist: string): NativeResult {
   try {
-    return JSON.parse(execFileSync(native, ["--json", "-"], { input: netlist, encoding: "utf8" }));
+    return JSON.parse(execFileSync(native, ["--json", "-"], { input: netlist, encoding: "utf8", maxBuffer: 2 ** 28 }));
   } catch (error) {
     // Exit code 1 means the circuit was refused; the result is still printed.
     const failure = error as { status: number; stdout: string };

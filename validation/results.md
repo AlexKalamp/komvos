@@ -33,6 +33,8 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 22-npn-backwards | solved | | | | | no formula |
 | 23-darlington | solved | | | | | no formula |
 | 24-long-tailed-pair | solved | | | | | no formula |
+| 25-large-grid | solved | | | | | no formula |
+| 26-diode-grid | solved | | | | | no formula |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -66,6 +68,8 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 22-npn-backwards | solved | 6 | 1.9e-07 V | 3.8e-12 A | 3.3e-07 | pass |
 | 23-darlington | solved | 7 | 2.2e-07 V | 2.2e-09 A | 2.5e-07 | pass |
 | 24-long-tailed-pair | solved | 9 | 5.4e-07 V | 3.4e-11 A | 3.4e-07 | pass |
+| 25-large-grid | solved | 227 | 8.7e-13 V | 9.5e-17 A | 7.7e-13 | pass |
+| 26-diode-grid | solved | 66 | 2.3e-07 V | 1.4e-10 A | 3.6e-07 | pass |
 
 ## Circuits that must be refused
 
