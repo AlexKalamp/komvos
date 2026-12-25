@@ -49,6 +49,20 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 32-relay-driver | solved | 673 | | | | no formula |
 | 33-buck-converter | solved | 2731 | | | | no formula |
 | 34-sample-and-hold | solved | 2411 | | | | no formula |
+| 35-diode-charge-rise | solved | 350 | 1050 | 0.00014% | V(a) at 1.37e-06 s | pass |
+| 36-reverse-recovery | solved | 1318 | | | | no formula |
+| 37-varactor-charging | solved | 321 | 1605 | 0.0038% | I(V1) at 1.29e-06 s | pass |
+| 38-gate-charging | solved | 602 | 5418 | 0.0064% | I(V1) at 2.19e-06 s | pass |
+| 39-transistor-storage | solved | 1305 | | | | no formula |
+| 40-speed-up-capacitor | solved | 1666 | | | | no formula |
+| 41-miller-plateau | solved | 928 | | | | no formula |
+| 42-cmos-chain | solved | 2689 | | | | no formula |
+| 43-ring-of-gates | solved | 4054 | | | | no formula |
+| 44-slow-diode-rectifier | solved | 6949 | | | | no formula |
+| 45-coil-kick | solved | 3117 | | | | no formula |
+| 46-boost-converter | solved | 38167 | | | | no formula |
+| 47-multivibrator | solved | 7376 | | | | no formula |
+| 48-amplifier-5mhz | solved | 573 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -91,3 +105,17 @@ own points, as on the plot.
 | 32-relay-driver | solved | 673 | 3612 | 0.034% | V(d) at 0.0073 s | pass |
 | 33-buck-converter | solved | 2731 | 5348 | 0.042% | V(x) at 0.000116 s | pass |
 | 34-sample-and-hold | solved | 2411 | 3815 | 0.054% | I(v1) at 0.00112 s | pass |
+| 35-diode-charge-rise | solved | 350 | 486 | 0.037% | V(a) at 1.73e-08 s | pass |
+| 36-reverse-recovery | solved | 1318 | 1494 | 0.012% | V(a) at 1.14e-06 s | pass |
+| 37-varactor-charging | solved | 321 | 1458 | 0.0038% | V(out) at 1.2e-06 s | pass |
+| 38-gate-charging | solved | 602 | 2465 | 0.023% | I(v1) at 4.2e-06 s | pass |
+| 39-transistor-storage | solved | 1305 | 2970 | 0.009% | I(v1) at 1.2e-07 s | pass |
+| 40-speed-up-capacitor | solved | 1666 | 2970 | 0.018% | I(v2) at 1.11e-06 s | pass |
+| 41-miller-plateau | solved | 928 | 2958 | 0.0072% | V(g) at 5.53e-06 s | pass |
+| 42-cmos-chain | solved | 2689 | 3381 | 0.0046% | V(d) at 1.06e-07 s | pass |
+| 43-ring-of-gates | solved | 4054 | 3395 | 0.14% | I(v1) at 1.98e-08 s | pass |
+| 44-slow-diode-rectifier | solved | 6949 | 1984 | 0.032% | I(v1) at 2.5e-06 s | pass |
+| 45-coil-kick | solved | 3117 | 3984 | 0.025% | V(d) at 2.78e-05 s | pass |
+| 46-boost-converter | solved | 38167 | 6224 | 0.26% | V(x) at 9.95e-05 s | pass |
+| 47-multivibrator | solved | 7376 | 2988 | 0.086% | I(v1) at 0.000184 s | pass |
+| 48-amplifier-5mhz | solved | 573 | 3864 | 0.31% | V(e) at 9.35e-07 s | pass |

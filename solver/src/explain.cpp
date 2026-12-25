@@ -18,7 +18,7 @@ std::vector<Equations::Unknown> unknowns(const Circuit& circuit, const Mna& mna)
 }
 
 void add_matrix(Equations& out, const Circuit& circuit, const Mna& mna, const std::vector<Complex>& slope,
-                const std::vector<TransistorLine>& transistors) {
+                const std::vector<ComplexTransistorLine>& transistors) {
     for (const Mna::Entry& e : mna.entries(slope, transistors)) out.entries.push_back({circuit.parts[e.part].name, e.row, e.col, e.value});
 }
 
@@ -61,7 +61,10 @@ Equations from_capture(const Circuit& circuit, const Capture& capture, Status st
     if (status == Status::Failed) return out;
     const Mna mna(circuit, capture.capacitor_branches);
     out.unknowns = unknowns(circuit, mna);
-    add_matrix(out, circuit, mna, {capture.terms.slope.begin(), capture.terms.slope.end()}, capture.terms.transistors);
+    std::vector<ComplexTransistorLine> transistors;
+    for (const TransistorLine& t : capture.terms.transistors)
+        transistors.push_back({t.vbe, t.vbc, t.collector, t.base, t.collector_vbe, t.collector_vbc, t.base_vbe, t.base_vbc});
+    add_matrix(out, circuit, mna, {capture.terms.slope.begin(), capture.terms.slope.end()}, transistors);
     add_known(out, circuit, mna, capture.terms);
     out.solution.assign(capture.solution.volts.begin() + 1, capture.solution.volts.end());
     for (std::size_t k = 0; k < circuit.parts.size(); ++k)
@@ -102,7 +105,7 @@ Equations explain_ac(const Circuit& circuit, double frequency, const DcSettings&
     out.status = out.diagnostics.empty() ? Status::Solved : Status::Warning;
     const Mna& mna = signal.mna(point->capacitor_branches);
     out.unknowns = unknowns(circuit, mna);
-    add_matrix(out, circuit, mna, signal.slopes(frequency, point->capacitor_branches), signal.transistors);
+    add_matrix(out, circuit, mna, signal.slopes(frequency, point->capacitor_branches), signal.transistors(frequency));
     for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
         const Part& p = circuit.parts[k];
         if (!is_source(p) || p.ac_amplitude == 0.0) continue;

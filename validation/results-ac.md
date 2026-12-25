@@ -39,6 +39,14 @@ Limit: 1e-09 relative, or 1e-12 V / 1e-15 A for values near zero. Every voltage 
 | 25-cascode | solved | 51 | | | | no formula |
 | 26-cmos-amplifier | solved | 81 | | | | no formula |
 | 27-voltage-controlled-resistor | solved | 51 | 510 | 3.2e-14 | I(V1) at 10 Hz | pass |
+| 28-varactor-tuning | solved | 61 | 427 | 3.2e-14 | I(R1) at 1e+05 Hz | pass |
+| 29-diode-diffusion | solved | 61 | 244 | 4.5e-11 | I(R1) at 1.58e+04 Hz | pass |
+| 30-transit-frequency | solved | 61 | 427 | 1.4e-11 | V(b) at 1.58e+04 Hz | pass |
+| 31-common-emitter-bandwidth | solved | 81 | | | | no formula |
+| 32-cascode-bandwidth | solved | 81 | | | | no formula |
+| 33-miller-effect | solved | 61 | 671 | 2.9e-14 | I(M1.d) at 6.31e+08 Hz | pass |
+| 34-emitter-follower-peak | solved | 101 | | | | no formula |
+| 35-saturated-transistor | solved | 61 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -73,3 +81,11 @@ Limit: 0.1% relative, or 1e-06 V / 1e-09 A for values near zero.
 | 25-cascode | solved | 51 | 408 | 4.5e-12 | V(x) at 3.98e+03 Hz | pass |
 | 26-cmos-amplifier | solved | 81 | 486 | 1.6e-08 | I(v2) at 1e+08 Hz | pass |
 | 27-voltage-controlled-resistor | solved | 51 | 255 | 3.7e-14 | I(v1) at 10 Hz | pass |
+| 28-varactor-tuning | solved | 61 | 305 | 6.0e-13 | V(a) at 7.08e+06 Hz | pass |
+| 29-diode-diffusion | solved | 61 | 61 | 3.6e-07 | V(a) at 1e+03 Hz | pass |
+| 30-transit-frequency | solved | 61 | 183 | 3.4e-07 | V(b) at 1e+04 Hz | pass |
+| 31-common-emitter-bandwidth | solved | 81 | 648 | 5.3e-07 | V(b) at 3.98e+06 Hz | pass |
+| 32-cascode-bandwidth | solved | 81 | 891 | 4.8e-07 | V(m) at 10 Hz | pass |
+| 33-miller-effect | solved | 61 | 366 | 1.1e-14 | I(v2) at 2e+03 Hz | pass |
+| 34-emitter-follower-peak | solved | 101 | 606 | 1.8e-07 | V(b) at 1e+09 Hz | pass |
+| 35-saturated-transistor | solved | 61 | 366 | 4.1e-07 | I(v1) at 1e+03 Hz | pass |

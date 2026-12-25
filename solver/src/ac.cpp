@@ -64,13 +64,31 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
     Terms terms = plain_.dc_terms();
     devices.linearise(devices.voltages(volts), terms);
     curve_slopes_ = std::move(terms.slope);
-    transistors = std::move(terms.transistors);
+    lines_ = std::move(terms.transistors);
+    const std::vector<Charge> charges = devices.charges(devices.voltages(volts));
+    std::size_t j = 0;
+    for (const Part& p : circuit_.parts) {
+        diode_capacitances_.push_back(p.kind == PartKind::Diode ? charges[j].farads : 0.0);
+        if (is_transistor(p)) gate_capacitances_.insert(gate_capacitances_.end(), {charges[j].farads, charges[j + 1].farads});
+        j += is_transistor(p) ? 2 : is_curved(p) ? 1 : 0;
+    }
     return true;
 }
 
 Complex SmallSignal::source(std::size_t k) const {
     const Part& p = circuit_.parts[k];
     return std::polar(p.ac_amplitude, p.ac_phase * std::numbers::pi / 180.0);
+}
+
+std::vector<ComplexTransistorLine> SmallSignal::transistors(double frequency) const {
+    const double w = 2.0 * std::numbers::pi * frequency;
+    std::vector<ComplexTransistorLine> out;
+    for (std::size_t q = 0; q < lines_.size(); ++q) {
+        const TransistorLine& t = lines_[q];
+        const Complex be(0.0, w * gate_capacitances_[2 * q]), bc(0.0, w * gate_capacitances_[2 * q + 1]);
+        out.push_back({t.vbe, t.vbc, t.collector, t.base, t.collector_vbe, t.collector_vbc - bc, t.base_vbe + be, t.base_vbc + bc});
+    }
+    return out;
 }
 
 std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branches) const {
@@ -82,7 +100,7 @@ std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branch
             case PartKind::Resistor: out.emplace_back(1.0 / p.value); break;
             case PartKind::Capacitor: out.push_back(capacitor_branches ? Complex(0.0, -1.0 / (w * p.value)) : Complex(0.0, w * p.value)); break;
             case PartKind::Inductor: out.emplace_back(0.0, w * p.value); break;
-            case PartKind::Diode:
+            case PartKind::Diode: out.emplace_back(curve_slopes_[k], w * diode_capacitances_[k]); break;
             case PartKind::OpAmp: out.emplace_back(curve_slopes_[k]); break;
             default: out.emplace_back(0.0);
         }
@@ -108,7 +126,8 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     const std::string advice = "; a coil and capacitor without resistance resonate without limit, and part values can be too far apart";
     const std::size_t size = mna.size(), voltages = circuit_.nodes.size() - 1;
     const std::vector<Complex> slope = slopes(frequency, capacitor_branches);
-    const ComplexSparseMatrix a = mna.ac_matrix(slope, transistors);
+    const std::vector<ComplexTransistorLine> lines = transistors(frequency);
+    const ComplexSparseMatrix a = mna.ac_matrix(slope, lines);
     std::vector<Complex> b(size);
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
@@ -133,7 +152,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         if (is_transistor(p)) {
-            const TransistorLine& t = transistors[transistor++];
+            const ComplexTransistorLine& t = lines[transistor++];
             const Complex vbe = v[p.b] - v[p.c], vbc = v[p.b] - v[p.a];
             const Complex collector = t.collector_vbe * vbe + t.collector_vbc * vbc, base = t.base_vbe * vbe + t.base_vbc * vbc;
             point.amperes.insert(point.amperes.end(), {collector, base, -collector - base});
@@ -160,8 +179,8 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
         const Part& p = circuit_.parts[k];
         const std::size_t first = mna.first_current(k);
         if (is_transistor(p)) {
-            const TransistorLine& t = transistors[transistor++];
-            const double conductance = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
+            const ComplexTransistorLine& t = lines[transistor++];
+            const double conductance = t.steepness();
             const NodeId nodes[] = {p.a, p.b, p.c};
             for (std::size_t i = 0; i < 3; ++i) leave(nodes[i], point.amperes[first + i], conductance * most_volts);
         } else {
@@ -202,8 +221,8 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         if (is_transistor(circuit_.parts[k])) {
-            const TransistorLine& t = transistors[transistor++];
-            const double conductance = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
+            const ComplexTransistorLine& t = lines[transistor++];
+            const double conductance = t.steepness();
             point.ampere_errors.insert(point.ampere_errors.end(), 3, conductance * point.volt_error);
         } else {
             point.ampere_errors.push_back(mna.branch_row(k) ? point.estimated_error * most_amperes : std::abs(slope[k]) * point.volt_error);

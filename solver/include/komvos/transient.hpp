@@ -35,6 +35,9 @@ struct TransientSettings {
     // instead, and errors under 1 nV or 1 pA are always accepted. Without such
     // a floor, a value growing from zero would need endlessly small steps.
     double step_tolerance = 1e-5;
+    // The same for circuits whose diodes or transistors store charge, and for that charge. Such
+    // circuits switch fast and often, and every switching time off by a little shifts all the later ones.
+    double switching_tolerance = 1e-6;
     // Only for circuits with diodes or transistors: how far a straight line
     // between two points may be from the curve, relative to the largest value
     // that the voltage or current has reached. It is estimated from three

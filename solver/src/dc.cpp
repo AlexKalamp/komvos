@@ -124,7 +124,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     // sensitive, so estimate that too.
     const bool junctions = !newton.devices().empty();
     const double volts = junctions ? std::max(largest_voltage, dust_scale) : largest_voltage;
-    const double amperes = junctions ? std::max(largest_current, leakage_scale) : largest_current;
+    const double amperes = junctions ? std::max(largest_current, leakage_scale(largest_voltage)) : largest_current;
     result.estimated_error = mna.rounding_error(newton.lu, checks.equation_bound, volts, amperes);
     if (junctions) {
         const Mna::Rounding more = newton.left_over();

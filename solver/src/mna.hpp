@@ -2,6 +2,7 @@
 // The circuit equations, shared by every analysis. Private to the solver.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -26,11 +27,26 @@ namespace komvos {
 //
 // The two tangents of a transistor: currents into the collector and base near
 // one pair of junction voltages. Slopes are in siemens. For a MOSFET read drain, gate
-// and source for collector, base and emitter; its base current is always zero.
-struct TransistorLine {
+// and source for collector, base and emitter; its base current only charges the gate.
+// For AC the slopes are complex, since charge answers a sine a quarter period early.
+template <class T>
+struct TransistorLineOf {
     double vbe, vbc;         // where the tangent touches
     double collector, base;  // currents there
-    double collector_vbe, collector_vbc, base_vbe, base_vbc;  // slopes
+    T collector_vbe, collector_vbc, base_vbe, base_vbc;  // slopes
+    // Of all slopes together, for judging rounding.
+    double steepness() const { return std::abs(collector_vbe) + std::abs(collector_vbc) + std::abs(base_vbe) + std::abs(base_vbc); }
+};
+using TransistorLine = TransistorLineOf<double>;
+using ComplexTransistorLine = TransistorLineOf<Complex>;
+
+// How the charge q(v) of one junction or gate changes over a time step, which gives a current
+//   i = rate * (q(v) - before)
+// Backward Euler has rate = 1 / step, and before is the charge at the start of the step. For the
+// second-order method, see Simulation::charging() in transient.cpp.
+struct Charging {
+    double rate = 0.0;    // per second
+    double before = 0.0;  // coulombs
 };
 
 struct Terms {
@@ -45,6 +61,8 @@ struct Terms {
     // Likewise: how far an op-amp's output gets from its voltage in shunt_to towards
     // its curve. 1 is all the way.
     double opamp_share = 1.0;
+    // By voltage, as in Devices. Empty at DC, where no charge moves.
+    std::vector<Charging> charging;
 };
 
 struct Solution {
@@ -89,7 +107,7 @@ public:
 
     // The same equations for AC, where voltages and currents are complex and a
     // capacitor or inductor is also a straight line, with an imaginary slope.
-    ComplexSparseMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const;
+    ComplexSparseMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const;
 
     // What each part adds to the matrix, one by one, for showing to people.
     // Here branch rows are not divided by their slope.
@@ -97,7 +115,7 @@ public:
         std::size_t part, row, col;
         Complex value;
     };
-    std::vector<Entry> entries(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const;
+    std::vector<Entry> entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const;
 
     // The unknown that is the current of this part, if it has one.
     std::optional<std::size_t> branch_row(std::size_t part) const {
@@ -150,7 +168,7 @@ public:
 private:
     // Calls add(part, row, column, value) for everything that the parts put in the matrix.
     template <class T, class Add>
-    void stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& transistors, bool scaled, Add&& add) const;
+    void stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, bool scaled, Add&& add) const;
 
     bool has_branch(const Part& p) const {
         return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::OpAmp || (capacitor_branches_ && p.kind == PartKind::Capacitor);

@@ -124,7 +124,7 @@ Terms Mna::dc_terms() const {
 }
 
 template <class T, class Add>
-void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& transistors, bool scaled, Add&& add_entry) const {
+void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, bool scaled, Add&& add_entry) const {
     // Ground has no row or column: its voltage is 0 by definition and its
     // current balance follows from all the others.
     std::size_t transistor = 0;
@@ -134,10 +134,10 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& 
             if (row != ground && col != ground) add_entry(k, row - 1, col - 1, value);
         };
         if (is_transistor(p)) {
-            const TransistorLine& t = transistors[transistor++];
+            const TransistorLineOf<T>& t = transistors[transistor++];
             // Slopes of the current into one terminal, with p.a = collector,
             // p.b = base and p.c = emitter.
-            const auto terminal = [&](NodeId row, double vbe, double vbc) {
+            const auto terminal = [&](NodeId row, T vbe, T vbc) {
                 add(row, p.b, vbe + vbc);
                 add(row, p.c, -vbe);
                 add(row, p.a, -vbc);
@@ -186,14 +186,14 @@ SparseMatrix Mna::matrix(const Terms& terms) const {
     return a;
 }
 
-ComplexSparseMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const {
+ComplexSparseMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const {
     ComplexSparseMatrix a(pattern_);
     auto place = places_.begin();
     stamp(slope, transistors, true, [&](std::size_t, std::size_t, std::size_t, Complex value) { a.value(*place++) += value; });
     return a;
 }
 
-std::vector<Mna::Entry> Mna::entries(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const {
+std::vector<Mna::Entry> Mna::entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const {
     std::vector<Entry> out;
     stamp(slope, transistors, false, [&](std::size_t part, std::size_t row, std::size_t col, Complex value) {
         if (value != 0.0) out.push_back({part, row, col, value});
@@ -274,7 +274,7 @@ Solution Mna::unpack(const std::vector<double>& guess, const std::vector<double>
             const double base = t.base + t.base_vbe * e + t.base_vbc * c;
             s.amperes.insert(s.amperes.end(), {collector, base, -collector - base});
             const double size = std::abs(in(change, p.a)) + std::abs(in(change, p.b)) + std::abs(in(change, p.c));
-            const double slope = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
+            const double slope = t.steepness();
             s.line_rounding = std::max(s.line_rounding, slope * size * epsilon);
             continue;
         }
@@ -326,7 +326,7 @@ Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vec
         const double amperes = solution.amperes[first_current_[k]];
         if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[transistor++];
-            const double slope = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
+            const double slope = t.steepness();
             const NodeId nodes_of_part[] = {p.a, p.b, p.c};
             for (std::size_t i = 0; i < 3; ++i) {
                 net[nodes_of_part[i]] += solution.amperes[first_current_[k] + i];

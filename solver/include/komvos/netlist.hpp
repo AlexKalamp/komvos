@@ -16,6 +16,16 @@ enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSourc
 using NodeId = std::size_t;
 inline constexpr NodeId ground = 0;
 
+// The capacitance of a junction that blocks. It shrinks as the voltage across it grows:
+//   C(v) = capacitance / (1 - v / potential)^grading,   v counted forwards.
+// From half the potential on, SPICE and we continue along the tangent, since the formula
+// would run off to infinity. The charge is the area under this curve.
+struct Depletion {
+    double capacitance = 0.0;  // CJO, CJE or CJC, in farads at 0 V; 0 means none
+    double potential = 1.0;    // VJ, VJE or VJC, in volts
+    double grading = 0.5;      // M, MJE or MJC, from 0 to 0.9
+};
+
 // The numbers behind a diode, transistor or op-amp. The defaults are those of SPICE, except
 // for op-amps, which it does not have.
 struct Model {
@@ -30,6 +40,14 @@ struct Model {
     double threshold = 0.0;           // VTO, in volts
     double transconductance = 2e-5;   // KP, in amperes per volt squared
     double modulation = 0.0;          // LAMBDA, per volt
+    // Stored charge, none by default. A junction that conducts holds a charge of transit
+    // time times its current, on top of that of its capacitance.
+    double transit = 0.0;          // TT of a diode, TF of a transistor, in seconds
+    double reverse_transit = 0.0;  // TR of a transistor, likewise, for its collector junction
+    Depletion junction;            // of a diode, or a transistor's emitter junction
+    Depletion collector_junction;  // transistors only
+    double gate_source = 0.0;      // CGS of a MOSFET, in farads, whatever the voltage
+    double gate_drain = 0.0;       // CGD, likewise
 };
 
 // Sign convention, the same as SPICE, for every two-terminal part:
@@ -40,7 +58,8 @@ struct Model {
 // A diode's a is its anode, so its current is positive when it conducts.
 // A transistor has a = collector, b = base, c = emitter, and three currents,
 // each positive INTO its terminal, so they add up to zero.
-// A MOSFET likewise has a = drain, b = gate, c = source, and its gate carries no current.
+// A MOSFET likewise has a = drain, b = gate, c = source. Its gate only carries the current that
+// charges it.
 // Its body is joined to the source.
 // An op-amp has a = non-inverting input (+), b = inverting input (-), c = output.
 // The inputs carry no current. Its one current is positive INTO the output, and
@@ -128,15 +147,17 @@ struct ParseResult {
 //   PULSE(low high delay rise fall width period)
 // with or without "AC amplitude [degrees]" after it. "AC ..." alone means 0 at DC,
 // Models, which may come before or after the parts that use them, are
-//   .model name D(IS=amperes N=number)
-//   .model name NPN(IS=amperes BF=number BR=number)
-//   .model name NMOS(VTO=volts KP=amperes/volt^2 LAMBDA=1/volts), or PMOS
+//   .model name D(IS=amperes N=number TT=seconds CJO=farads VJ=volts M=number)
+//   .model name NPN(IS=amperes BF=number BR=number TF=seconds TR=seconds
+//                   CJE=farads VJE=volts MJE=number CJC=farads VJC=volts MJC=number)
+//   .model name NMOS(VTO=volts KP=amperes/volt^2 LAMBDA=1/volts CGS=farads CGD=farads), or PMOS
 //   .model name OPAMP(GAIN=number LOW=volts HIGH=volts)
 // Other model parameters are refused rather than ignored.
 // "*" starts a comment line and ";" a comment at the end of a line. Ground is
 // "0" or "gnd". ".tran step stop [uic]" asks for a transient analysis,
 // ".ac dec|oct|lin points start stop" for a frequency sweep, ".op" is
-// accepted, and ".end" ends the netlist. Unlike SPICE, the first line is NOT a
+// accepted, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
+// channel width.  Unlike SPICE, the first line is NOT a
 // title: it is read like any other. Pulse edges must take some time. SPICE has no
 // OPAMP model; there, X calls a subcircuit, which can be written to do the same.
 ParseResult parse_netlist(std::string_view text);

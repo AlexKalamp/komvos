@@ -18,10 +18,10 @@ inline constexpr double thermal_voltage = 1.380649e-23 * 300.15 / 1.602176634e-1
 // between two blocking diodes would have no defined voltage.
 inline constexpr double junction_gmin = 1e-12;  // siemens
 
-// Rounding in the currents of a circuit with junctions is compared with at
-// least this much. A blocking junction leaks picoamperes, set by the arbitrary
-// gmin above, so errors far below that say nothing about the circuit.
-inline constexpr double leakage_scale = 1e-9;  // amperes
+// A blocking junction leaks by the arbitrary gmin above, so an error in a current that is
+// smaller than that leak says nothing about the circuit. Errors are judged as a share of the largest
+// current, and a millionth of it is worth a warning, so take that to be at least a million leaks.
+inline double leakage_scale(double largest_voltage) { return 1e6 * junction_gmin * std::max(1e-3, largest_voltage); }  // amperes
 // Likewise for voltages: with every source at zero, all that is left is dust.
 inline constexpr double dust_scale = 1e-6;  // volts
 
@@ -46,11 +46,23 @@ inline constexpr double negligible_current = 1e-18;  // amperes
 //   V(out) = middle + half tanh(GAIN v / half),   v = V(in+) - V(in-)
 //   middle = (HIGH + LOW) / 2,   half = (HIGH - LOW) / 2
 // so it rises by GAIN volts per volt in the middle and never passes its limits.
-// No charge is stored, so nothing here depends on time.
+//
+// Charge. Each junction, gate-to-source and gate-to-drain pair holds a charge q(v) that depends only on
+// the voltage across it, and the current dq/dt flows between those two terminals:
+//   Junction:  q = transit I(v) + the area under C(v) from 0 to v: see Depletion
+//   Gate:      q = CGS vgs, and q = CGD vgd
+// Working with q rather than with C(v) dv/dt means that charge is never lost or made, however long the step.
+struct Charge {
+    double coulombs = 0.0;
+    double farads = 0.0;  // its slope, never negative
+    double fixed = 0.0;   // the part of farads that is there without any current: see Depletion
+};
+
 class Devices {
 public:
     explicit Devices(const Circuit& circuit);
     bool empty() const { return controls_.empty(); }
+    std::size_t size() const { return controls_.size(); }  // how many voltages
 
     // The voltages that the curves depend on, in netlist order: one per diode
     // (anode to cathode), two per transistor (base to emitter, base to
@@ -61,6 +73,13 @@ public:
     std::vector<double> starting_point() const;
     // Junctions as in a working circuit, carrying the given current.
     std::vector<double> conducting(double amperes) const;
+
+    // The charge that belongs to each of these voltages. Always zero for op-amps.
+    std::vector<Charge> charges(const std::vector<double>& at) const;
+    // Whether voltage i has any charge to go with it.
+    bool stores(std::size_t i) const;
+    // Adds every capacitance at these voltages to the slopes in terms, in farads.
+    void add_capacitance(const std::vector<double>& at, Terms& terms) const;
 
     // Replaces each curve by its tangent at these voltages.
     void linearise(const std::vector<double>& at, Terms& terms) const;
@@ -95,6 +114,13 @@ private:
     // An op-amp's output for an input of v volts, all the way or part of it: see Terms.
     static double opamp_output(const Part& p, double v, const Terms& terms);
 
+    // The current that charges voltage i when it is v, with its slope and possible rounding.
+    struct ChargingCurrent {
+        double amperes = 0.0, slope = 0.0, rounding = 0.0;
+    };
+    ChargingCurrent charging(std::size_t i, double v, const Terms& terms) const;
+    Charge charge(std::size_t i, double v) const;
+
     enum class Curve { Junction, Gate, OpAmp };
     struct Control {
         std::string part;
@@ -105,6 +131,8 @@ private:
         double saturation = 0.0;  // the rest is for junctions: amperes
         double knee = 0.0;        // volts; where the curve bends most. A MOSFET's threshold
         bool starts_on = false;
+        double transit = 0.0;  // charge: see Model. A gate has a capacitance that never changes
+        Depletion depletion{};
     };
     const Circuit& circuit_;
     std::vector<Control> controls_;

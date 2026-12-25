@@ -123,7 +123,7 @@ private:
 
     // .model name type(key=value key=value), where the brackets are optional.
     void read_model(std::string_view line) {
-        const std::string form = "expected '.model name D(IS=value N=value)', '.model name NPN(IS=value BF=value BR=value)', '.model name NMOS(VTO=value KP=value LAMBDA=value)', the same with PMOS, or '.model name OPAMP(GAIN=value LOW=value HIGH=value)'";
+        const std::string form = "expected '.model name D(IS=value N=value ...)', '.model name NPN(IS=value BF=value BR=value ...)', '.model name NMOS(VTO=value KP=value LAMBDA=value ...)', the same with PMOS, or '.model name OPAMP(GAIN=value LOW=value HIGH=value)'";
         const auto words = split(line);
         if (words.size() < 2 || !is_name(words[1])) return error(Code::Syntax, ".model: " + form);
         const std::string name(words[1]);
@@ -150,33 +150,49 @@ private:
         if (!diode && !transistor && !opamp && !mosfet)
             return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D, NPN, NMOS, PMOS and OPAMP are");
         model.kind = diode ? PartKind::Diode : transistor ? PartKind::Npn : opamp ? PartKind::OpAmp : type == "nmos" ? PartKind::Nmos : PartKind::Pmos;
-        if (transistor) model.values.saturation = 1e-16;
+        Model& v = model.values;
+        if (transistor) {
+            v.saturation = 1e-16;
+            v.junction = v.collector_junction = {0.0, 0.75, 0.33};
+        }
+        enum class Allowed { Positive, NotNegative, Any, Grading };
+        struct Parameter {
+            const char* key;
+            double* target;
+            Allowed allowed;
+        };
+        const std::vector<Parameter> parameters =
+            diode ? std::vector<Parameter>{{"IS", &v.saturation, Allowed::Positive}, {"N", &v.emission, Allowed::Positive},
+                                           {"TT", &v.transit, Allowed::NotNegative}, {"CJO", &v.junction.capacitance, Allowed::NotNegative},
+                                           {"VJ", &v.junction.potential, Allowed::Positive}, {"M", &v.junction.grading, Allowed::Grading}}
+            : transistor ? std::vector<Parameter>{{"IS", &v.saturation, Allowed::Positive}, {"BF", &v.forward_gain, Allowed::Positive},
+                                                  {"BR", &v.reverse_gain, Allowed::Positive},
+                                                  {"TF", &v.transit, Allowed::NotNegative}, {"TR", &v.reverse_transit, Allowed::NotNegative},
+                                                  {"CJE", &v.junction.capacitance, Allowed::NotNegative},
+                                                  {"VJE", &v.junction.potential, Allowed::Positive}, {"MJE", &v.junction.grading, Allowed::Grading},
+                                                  {"CJC", &v.collector_junction.capacitance, Allowed::NotNegative},
+                                                  {"VJC", &v.collector_junction.potential, Allowed::Positive}, {"MJC", &v.collector_junction.grading, Allowed::Grading}}
+            : mosfet ? std::vector<Parameter>{{"VTO", &v.threshold, Allowed::Any}, {"KP", &v.transconductance, Allowed::Positive},
+                                              {"LAMBDA", &v.modulation, Allowed::NotNegative},
+                                              {"CGS", &v.gate_source, Allowed::NotNegative}, {"CGD", &v.gate_drain, Allowed::NotNegative}}
+                     : std::vector<Parameter>{{"GAIN", &v.gain, Allowed::Positive}, {"LOW", &v.low, Allowed::Any}, {"HIGH", &v.high, Allowed::Any}};
         if (tokens.size() % 3 != 0) return error(Code::Syntax, "model " + name + ": " + form);
         for (std::size_t i = 3; i < tokens.size(); i += 3) {
             if (tokens[i + 1] != "=") return error(Code::Syntax, "model " + name + ": " + form);
-            const std::string key = lower(tokens[i]);
-            double* target = (diode || transistor) && key == "is" ? &model.values.saturation
-                             : diode && key == "n"        ? &model.values.emission
-                             : transistor && key == "bf"  ? &model.values.forward_gain
-                             : transistor && key == "br"  ? &model.values.reverse_gain
-                             : mosfet && key == "vto"     ? &model.values.threshold
-                             : mosfet && key == "kp"      ? &model.values.transconductance
-                             : mosfet && key == "lambda"  ? &model.values.modulation
-                             : opamp && key == "gain"     ? &model.values.gain
-                             : opamp && key == "low"      ? &model.values.low
-                             : opamp && key == "high"     ? &model.values.high
-                                                          : nullptr;
-            if (!target)
-                return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[i]) + " is not supported: only " +
-                                                    (diode ? "IS and N are" : transistor ? "IS, BF and BR are" : mosfet ? "VTO, KP and LAMBDA are" : "GAIN, LOW and HIGH are"));
+            const std::string key = lower(tokens[i]) == "cj0" ? "cjo" : lower(tokens[i]);
+            const auto wanted = std::find_if(parameters.begin(), parameters.end(), [&](const Parameter& p) { return lower(p.key) == key; });
+            if (wanted == parameters.end()) {
+                std::string known;
+                for (const Parameter& p : parameters) known += (known.empty() ? "" : &p == &parameters.back() ? " and " : ", ") + std::string(p.key);
+                return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[i]) + " is not supported: only " + known + " are");
+            }
             const auto value = parse_value(tokens[i + 2]);
             if (!value) return error(Code::InvalidValue, "model " + name + ": " + quoted(tokens[i + 2]) + " is not a valid value: use forms like 100, 10f or 1.5");
-            const bool any_sign = key == "low" || key == "high" || key == "vto";
-            if (key == "lambda" && *value == 0.0) continue;
-            if (key == "lambda" && *value < 0.0) return error(Code::InvalidValue, "model " + name + ": LAMBDA cannot be negative");
-            if (!any_sign && (*value <= 0.0 || !std::isfinite(1.0 / *value)))
-                return error(Code::InvalidValue, "model " + name + ": " + std::string(tokens[i]) + " must be greater than zero");
-            *target = *value;
+            const auto refuse = [&](const char* why) { return error(Code::InvalidValue, "model " + name + ": " + wanted->key + why); };
+            if (wanted->allowed == Allowed::Positive && (*value <= 0.0 || !std::isfinite(1.0 / *value))) return refuse(" must be greater than zero");
+            if (wanted->allowed == Allowed::NotNegative && *value < 0.0) return refuse(" cannot be negative");
+            if (wanted->allowed == Allowed::Grading && !(*value >= 0.0 && *value <= 0.9)) return refuse(" must be from 0 to 0.9");
+            *wanted->target = *value;
         }
         if (opamp && !(model.values.low < model.values.high))
             error(Code::InvalidValue, "model " + name + ": LOW must be below HIGH; left out, they are -15 and 15");

@@ -12,6 +12,7 @@ namespace komvos {
 // Around its DC solution a circuit answers a small signal in proportion, so
 // every part becomes a straight line through zero:
 //   resistor, diode, transistor, op-amp:  the slope of its curve at the DC solution
+//   the charge of a junction or gate:  j w C on top, with C the slope of its charge there
 //   capacitor:  i = (j w C) v      inductor:  v = (j w L) i      w = 2 pi f
 //   source:     its AC value, which is zero for a plain DC supply
 class SmallSignal {
@@ -44,7 +45,8 @@ public:
     std::optional<Point> solve(double frequency, const DcSettings& settings);
     std::optional<Diagnostic> failure;
 
-    std::vector<TransistorLine> transistors;
+    // The slopes of every transistor, in netlist order, with j w C for its charge.
+    std::vector<ComplexTransistorLine> transistors(double frequency) const;
 
 private:
     std::optional<Point> solve(double frequency, const DcSettings& settings, bool capacitor_branches);
@@ -53,6 +55,9 @@ private:
     const Mna plain_, branches_;
     // One for each form. They remember a good order from one frequency to the next.
     std::optional<ComplexFactors> plain_lu_, branches_lu_;
+    std::vector<TransistorLine> lines_;       // of the transistors, at the DC solution
+    std::vector<double> diode_capacitances_;  // by part
+    std::vector<double> gate_capacitances_;   // two per transistor: base-emitter and base-collector, or gate-source and gate-drain
     std::vector<double> curve_slopes_;  // by part, for diodes and op-amps; empty for a linear circuit
 };
 

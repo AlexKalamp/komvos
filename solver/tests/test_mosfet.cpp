@@ -278,7 +278,7 @@ TEST_CASE("mistakes with MOSFETs are explained") {
     CHECK_THAT(first_error("V1 d 0 5\nM1 d d 0 0 nothing\n"), ContainsSubstring("no .model"));
     CHECK_THAT(first_error("V1 d 0 5\nM1 d d 0 0 D1\n.model D1 D(IS=1f)\n"), ContainsSubstring("MOSFET"));
     CHECK_THAT(first_error("V1 d 0 5\nQ1 d d 0 N1\n"), ContainsSubstring("NPN"));
-    CHECK_THAT(first_error("V1 d 0 5\nM1 d d 0 0 X\n.model X NMOS(VTO=1 W=3)\n"), ContainsSubstring("VTO, KP and LAMBDA"));
+    CHECK_THAT(first_error("V1 d 0 5\nM1 d d 0 0 X\n.model X NMOS(VTO=1 W=3)\n"), ContainsSubstring("VTO, KP, LAMBDA"));
     CHECK_THAT(first_error("V1 d 0 5\nM1 d d 0 0 X\n.model X NMOS(VTO=1 KP=0)\n"), ContainsSubstring("KP must be greater than zero"));
     CHECK_THAT(first_error("V1 d 0 5\nM1 d d 0 0 X\n.model X NMOS(VTO=1 LAMBDA=-1)\n"), ContainsSubstring("LAMBDA cannot be negative"));
     CHECK_THAT(first_error("V1 d 0 5\nM1 d d N1\n"), ContainsSubstring("M1 drain gate source"));

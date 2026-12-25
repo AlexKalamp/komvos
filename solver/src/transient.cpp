@@ -18,12 +18,13 @@ namespace {
 // Each capacitor and inductor remembers one number, its state: the voltage of
 // a capacitor or the current of an inductor. Both obey the same rule,
 //   capacitor:  dv/dt = i / C        inductor:  di/dt = v / L
-// so one description serves for both.
+// so one description serves for both. A junction or MOSFET gate that holds charge
+// remembers that charge, whose rate of change is simply its current: dq/dt = i.
 struct Memory {
-    std::size_t part;     // index in Circuit::parts
-    double value;         // farads or henries
-    bool capacitor;
-    double state = 0.0;   // volts or amperes
+    std::size_t part;     // index in Circuit::parts; for a charge, of its voltage in Devices
+    double value;         // farads or henries; 1 for a charge
+    enum Kind { Capacitor, Inductor, Charge } kind;
+    double state = 0.0;   // volts, amperes or coulombs
     double rate = 0.0;    // change per second
 };
 
@@ -68,8 +69,13 @@ public:
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
             if (p.kind == PartKind::Capacitor || p.kind == PartKind::Inductor)
-                memories_.push_back({k, p.value, p.kind == PartKind::Capacitor, p.initial.value_or(0.0)});
+                memories_.push_back({k, p.value, p.kind == PartKind::Capacitor ? Memory::Capacitor : Memory::Inductor, p.initial.value_or(0.0)});
         }
+        // Charge follows the voltage, so without a starting value it is that of 0 V: none.
+        for (std::size_t i = 0; i < newton_.devices().size(); ++i)
+            if (newton_.devices().stores(i)) memories_.push_back({i, 1.0, Memory::Charge});
+        if (std::any_of(memories_.begin(), memories_.end(), [](const Memory& m) { return m.kind == Memory::Charge; }))
+            terms_.charging.resize(newton_.devices().size());
         // Known before the first step, and needed there: a sine starts at zero.
         for (const Part& p : circuit.parts) {
             double& expected = p.kind == PartKind::VoltageSource || p.kind == PartKind::Capacitor ? expected_voltage_ : expected_current_;
@@ -138,6 +144,21 @@ private:
         return out;
     }
 
+    // A junction's charge can settle in picoseconds, while the step is a microsecond. The
+    // trapezoidal method then makes its current swing from + to - at every step for ever. So where
+    // capacitors use that method, charges use BDF2 (Gear's second-order method), under which such a swing dies out.
+    // It puts a parabola through the last two charges and the new one, and takes its slope at the
+    // new time. With r = h / previous step:
+    //   h dq/dt = (1 + 2r) / (1 + r) q' - (1 + r) q + r^2 / (1 + r) q_previous
+    Charging charging(std::size_t i, double h, Method method) const {
+        const double q = memories_[i].state;
+        if (method == Method::BackwardEuler || history_.size() < 2) return {1.0 / h, q};
+        const Point& previous = history_[history_.size() - 2];
+        const double r = h / (history_.back().time - previous.time);
+        // Written with the change of q, which rounding disturbs less.
+        return {(1.0 + 2.0 * r) / ((1.0 + r) * h), q + r * r / (1.0 + 2.0 * r) * (q - previous.states[i])};
+    }
+
     // Solves for the time t + h, given the states at t. Over the step each
     // capacitor and inductor becomes a straight-line part:
     //   backward Euler:  state' = state + h * rate'
@@ -150,9 +171,14 @@ private:
         solved_method_ = method;
         if (capture_) capture_->iterations.clear();
         const bool trapezoidal = method == Method::Trapezoidal;
-        for (const Memory& m : memories_) {
+        for (std::size_t i = 0; i < memories_.size(); ++i) {
+            const Memory& m = memories_[i];
+            if (m.kind == Memory::Charge) {
+                terms_.charging[m.part] = charging(i, h, method);
+                continue;
+            }
             const double slope = (trapezoidal ? 2.0 : 1.0) * m.value / h;
-            if (nonlinear_ && m.capacitor) {
+            if (nonlinear_ && m.kind == Memory::Capacitor) {
                 // The same line, solved for the voltage: see Mna.
                 terms_.slope[m.part] = 1.0 / slope;
                 terms_.start[m.part] = trapezoidal ? -m.value * m.rate : 0.0;
@@ -237,16 +263,35 @@ private:
 
         next_.time = time;
         note_signals();
-        next_.states.clear();
+        note_states();
         next_.rates.clear();
-        for (const Memory& m : memories_) {
+        for (std::size_t i = 0; i < memories_.size(); ++i) {
+            const Memory& m = memories_[i];
+            if (m.kind == Memory::Charge) {
+                const Charging& c = terms_.charging[m.part];
+                next_.rates.push_back(c.rate * (next_.states[i] - c.before));
+                continue;
+            }
             const Part& p = circuit_.parts[m.part];
-            const double volts = solution_.volts[p.a] - solution_.volts[p.b];
-            const double amperes = solution_.amperes[mna_.first_current(m.part)];
-            next_.states.push_back(m.capacitor ? volts : amperes);
-            next_.rates.push_back((m.capacitor ? amperes : volts) / m.value);
+            next_.rates.push_back((m.kind == Memory::Capacitor ? solution_.amperes[mna_.first_current(m.part)] : solution_.volts[p.a] - solution_.volts[p.b]) / m.value);
         }
         return std::nullopt;
+    }
+
+    void note_states() {
+        if (!terms_.charging.empty()) {
+            controls_ = newton_.devices().voltages(solution_.volts);
+            charges_ = newton_.devices().charges(controls_);
+        }
+        next_.states.clear();
+        for (const Memory& m : memories_) {
+            if (m.kind == Memory::Charge) {
+                next_.states.push_back(charges_[m.part].coulombs);
+                continue;
+            }
+            const Part& p = circuit_.parts[m.part];
+            next_.states.push_back(m.kind == Memory::Capacitor ? solution_.volts[p.a] - solution_.volts[p.b] : solution_.amperes[mna_.first_current(m.part)]);
+        }
     }
 
     void note_signals() {
@@ -259,7 +304,7 @@ private:
     // That has to wait until the end: early on, both can still be tiny.
     MaybeFailure judge_rounding() {
         double volts = nonlinear_ ? std::max(largest_voltage_, dust_scale) : largest_voltage_;
-        double amperes = nonlinear_ ? std::max(largest_current_, leakage_scale) : largest_current_;
+        double amperes = nonlinear_ ? std::max(largest_current_, leakage_scale(largest_voltage_)) : largest_current_;
         // If every current is smaller than its own rounding error, then none
         // flows, or it is lost in the rounding. Compare with the current that the
         // largest voltage would drive through the largest resistor, which is the
@@ -333,11 +378,8 @@ private:
         result_.current_error = dc.estimated_error * largest_current_;
         next_ = {0.0, {}, {}, {}};
         note_signals();
-        for (const Memory& m : memories_) {
-            const Part& p = circuit_.parts[m.part];
-            next_.states.push_back(m.capacitor ? solution_.volts[p.a] - solution_.volts[p.b] : solution_.amperes[mna_.first_current(m.part)]);
-            next_.rates.push_back(0.0);
-        }
+        note_states();
+        next_.rates.assign(memories_.size(), 0.0);
         accept(0.0);
     }
 
@@ -346,14 +388,35 @@ private:
     // to change anything. The first absorbs a jump, such as a capacitor wired
     // straight across a source; the second then gives clean currents.
     MaybeFailure start_from_initial_conditions() {
-        const double h = instant(0.0);
-        if (auto failure = solve_step(0.0, h, Method::BackwardEuler, true)) return failure;
-        if (nonlinear_) note_instant_changes(0.0, h);
-        for (std::size_t m = 0; m < memories_.size(); ++m) memories_[m].state = next_.states[m];
-        guess_ = mna_.next_guess(solution_);
-        const std::vector<double> states = next_.states;
-        largest_current_ = 0.0;  // the first step's currents may be a huge spike
-        if (auto failure = solve_step(h, h, Method::BackwardEuler)) return failure;
+        const std::vector<Memory> given = memories_;
+        const std::vector<double> nothing = guess_;
+        std::vector<double> states;
+        const auto start = [&](double h, bool trial) -> MaybeFailure {
+            memories_ = given;
+            guess_ = nothing;
+            if (auto failure = solve_step(0.0, h, Method::BackwardEuler, true)) return failure;
+            if (nonlinear_ && !trial) note_instant_changes(0.0, h);
+            for (std::size_t m = 0; m < memories_.size(); ++m) memories_[m].state = next_.states[m];
+            guess_ = mna_.next_guess(solution_);
+            states = next_.states;
+            largest_current_ = 0.0;  // the first step's currents may be a huge spike
+            return solve_step(h, h, Method::BackwardEuler, trial);
+        };
+        double h = instant(0.0);
+        // A junction may need so little charge that it fills even in this time. Then shorten it
+        // until the voltages no longer depend on it, or rounding begins to show.
+        if (!terms_.charging.empty()) {
+            if (auto failure = start(h, true)) return failure;
+            for (int attempt = 0; attempt < 6; ++attempt) {
+                const std::vector<double> before = solution_.volts;
+                if (start(h / 100.0, true) || solution_.line_rounding > 1e-6 * largest_current_) break;
+                double change = 0.0;
+                for (std::size_t n = 0; n < before.size(); ++n) change = std::max(change, std::abs(solution_.volts[n] - before[n]));
+                if (change <= 1e-5 * largest_voltage_) break;
+                h /= 100.0;
+            }
+        }
+        if (auto failure = start(h, false)) return failure;
         next_.states = states;  // those at zero, not an instant later
         return accept(0.0);
     }
@@ -397,13 +460,26 @@ private:
         return std::nullopt;
     }
 
+    // The error allowed in a charge. What matters is the voltage or current that goes with it. Where
+    // a junction blocks, an error in q is one of q / C in its voltage, so compare with what its largest
+    // voltage would hold. Where it conducts, its current follows q. After that, 1e-3 of the most
+    // it ever held stands for "empty", or the end of a slow diode's charge would need endless steps.
+    double charge_allowance(std::size_t i) const {
+        const std::size_t control = memories_[i].part;
+        const double volts = std::max({control_peaks_[control], std::abs(controls_[control]), 1e-4 * largest_voltage_});
+        const double size = std::max({std::abs(next_.states[i]), std::abs(memories_[i].state), charges_[control].fixed * volts, 1e-3 * peaks_[i]});
+        return settings_.switching_tolerance * size + charges_[control].farads * 1e-9;
+    }
+
     // Error made by the step just solved, as a fraction of what is allowed.
     // Taking the exact curve to be smooth, one step of size h is wrong by
     //   backward Euler:  h^2 / 2 * (second derivative of the state)
     //   trapezoidal:     h^3 / 12 * (third derivative)
+    //   BDF2:            the same times 2 (1 + r)^2 / (r (1 + 2r)), with r as in charging()
     // The derivatives are estimated from recent points since the last corner.
     double step_error(double h, Method method) const {
         double worst = 0.0;
+        const double tolerance = terms_.charging.empty() ? settings_.step_tolerance : settings_.switching_tolerance;
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Point& last = history_.back();
             double error = 0.0;
@@ -420,10 +496,18 @@ private:
                 error = h * h * h / 6.0 * std::abs(second_difference(p1.time, p1.rates[i], last.time, last.rates[i], next_.time, next_.rates[i]));
             }
             // See TransientSettings::step_tolerance.
-            const bool capacitor = memories_[i].capacitor;
+            if (memories_[i].kind == Memory::Charge) {
+                if (method == Method::Trapezoidal && history_.size() >= 2) {
+                    const double r = h / (last.time - history_[history_.size() - 2].time);
+                    error *= 2.0 * (1.0 + r) * (1.0 + r) / (r * (1.0 + 2.0 * r));
+                }
+                worst = std::max(worst, error / charge_allowance(i));
+                continue;
+            }
+            const bool capacitor = memories_[i].kind == Memory::Capacitor;
             const double floor = 1e-4 * (capacitor ? largest_voltage_ : largest_current_);
             const double size = std::max({peaks_[i], std::abs(next_.states[i]), floor});
-            worst = std::max(worst, error / (settings_.step_tolerance * size + (capacitor ? 1e-9 : 1e-12)));
+            worst = std::max(worst, error / (tolerance * size + (capacitor ? 1e-9 : 1e-12)));
         }
         return worst;
     }
@@ -469,6 +553,8 @@ private:
 
     void note_peaks() {
         for (std::size_t i = 0; i < memories_.size(); ++i) peaks_[i] = std::max(peaks_[i], std::abs(memories_[i].state));
+        control_peaks_.resize(controls_.size(), 0.0);
+        for (std::size_t i = 0; i < controls_.size(); ++i) control_peaks_[i] = std::max(control_peaks_[i], std::abs(controls_[i]));
         const std::vector<double>& signals = history_.back().signals;
         for (std::size_t i = 0; i < signals.size(); ++i) signal_peaks_[i] = std::max(signal_peaks_[i], std::abs(signals[i]));
     }
@@ -479,26 +565,34 @@ private:
     // where the change ends, since the way there is soon forgotten, but the
     // spike itself has no meaningful height. Say so, once per part.
     void note_instant_changes(double time, double h) {
+        // A capacitor that shares a little of its charge with the junctions around it, which start
+        // empty, is no cause for alarm.
+        double shared = 0.0;
+        for (std::size_t i = 0; i < memories_.size(); ++i)
+            if (memories_[i].kind == Memory::Charge) shared += std::abs(next_.states[i] - memories_[i].state);
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Memory& m = memories_[i];
-            const double size = std::max(peaks_.empty() ? std::abs(m.state) : peaks_[i], 1e-3 * (m.capacitor ? largest_voltage_ : largest_current_));
-            const double dust = m.capacitor ? dust_scale : leakage_scale;
+            if (m.kind == Memory::Charge) continue;  // too small to matter
+            const bool capacitor = m.kind == Memory::Capacitor;
+            const double size = std::max(peaks_.empty() ? std::abs(m.state) : peaks_[i], 1e-3 * (capacitor ? largest_voltage_ : largest_current_));
+            const double dust = capacitor ? dust_scale : 1e-9;
             if (std::abs(next_.states[i] - m.state) <= std::max(0.01 * size, dust)) continue;
+            if (capacitor && std::abs(next_.states[i] - m.state) * m.value <= 1.01 * shared) continue;
             const Part& p = circuit_.parts[m.part];
             // Nor is a coil that only does what the sources ask of it.
-            if (!m.capacitor && std::abs(next_.states[i] - m.state) * m.value <= 10.0 * expected_voltage_ * h) continue;
+            if (!capacitor && std::abs(next_.states[i] - m.state) * m.value <= 10.0 * expected_voltage_ * h) continue;
             // Straight across a source or an op-amp's output is different: it simply takes that voltage.
             const bool across_source = std::any_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& s) {
                 const auto [from, to] = current_path(s);
                 return (s.kind == PartKind::VoltageSource || s.kind == PartKind::OpAmp) &&
                        ((from == p.a && to == p.b) || (from == p.b && to == p.a));
             });
-            if (m.capacitor && across_source) continue;
+            if (capacitor && across_source) continue;
             const auto same = [&](const Diagnostic& d) { return d.parts == std::vector<std::string>{p.name}; };
             if (std::any_of(result_.diagnostics.begin(), result_.diagnostics.end(), same)) continue;
             result_.diagnostics.push_back(
                 {Severity::Warning, Code::Unrealistic,
-                 m.capacitor ? p.name + " charges or discharges instantly at " + at(time) +
+                 capacitor ? p.name + " charges or discharges instantly at " + at(time) +
                                    ", because no resistance limits its current through a diode, transistor or op-amp; add a resistor in series"
                              : "the current of " + p.name + " is cut off instantly at " + at(time) +
                                    ", which would make a large voltage spike; give it another path, such as a diode across the coil",
@@ -615,7 +709,8 @@ private:
             // Still bending at the shortest step: either a jump, or the
             // trapezoidal method ringing, which backward Euler damps.
             ringing = bend > 1.0;
-            h *= std::clamp(factor, 0.3, 3.0);
+            // BDF2 stays stable as long as steps grow by less than 1 + sqrt(2).
+            h *= std::clamp(factor, 0.3, terms_.charging.empty() ? 3.0 : 2.0);
             after_corner = false;
             if (lands && time < stop) {
                 target = corner_after(time);
@@ -640,6 +735,8 @@ private:
     std::vector<double> peaks_, signal_peaks_;  // largest magnitudes so far
     std::vector<double> volts_across_, current_peaks_;  // largest magnitudes, by part and by current
     std::vector<Point> history_;  // up to 3 accepted points since the last corner
+    std::vector<double> controls_, control_peaks_;  // the voltages in Devices, now and at most
+    std::vector<Charge> charges_;                   // and the charges that go with them
     Point next_;                  // the step being tried
     Solution solution_;
     Newton newton_;
@@ -675,6 +772,7 @@ double settling_time(const Circuit& circuit) {
     for (std::size_t k = 0; k < circuit.parts.size(); ++k)
         if (circuit.parts[k].kind == PartKind::Capacitor || circuit.parts[k].kind == PartKind::Inductor)
             storage.slope[k] = circuit.parts[k].value;
+    devices.add_capacitance(devices.conducting(1e-3), storage);
     const SparseMatrix with_storage = mna.matrix(storage);
     const std::size_t n = mna.size();
     const auto multiply = [&](const std::vector<double>& y) {

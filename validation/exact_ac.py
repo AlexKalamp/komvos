@@ -266,8 +266,8 @@ def bisect(surplus, low, high):
 
 
 def varactor_tuning(f):
-    # Blocking at 3 V, less the drop of its picoampere leak.
-    s, r, l, c = 2j * pi * f, 100, 10e-6, depletion(100e-12, 1, 0.5, -3)
+    # Blocking at 3 V, less 0.3 nV that its leak drops over the resistor. Near resonance that matters.
+    s, r, l, c = 2j * pi * f, 100, 10e-6, depletion(100e-12, 1, 0.5, -3 + 100 * (1e-14 + 3e-12))
     y = s * c + 1e-12
     out = 1 / (1 + y * (r + s * l))
     i = out * y
