@@ -1,4 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#4f46e5"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">K</text>
+  <!-- A K made of three wires that meet at a node, in the drawing's voltage colours. -->
+  <rect width="64" height="64" rx="14" fill="#17303a"/>
+  <g fill="none" stroke-width="6" stroke-linecap="round">
+    <path d="M23 14V50" stroke="#eef4f1"/>
+    <path d="M23 32L43 14" stroke="#ff9a5c"/>
+    <path d="M23 32L43 50" stroke="#6fb1ff"/>
+  </g>
+  <circle cx="23" cy="32" r="7.5" fill="#eef4f1"/>
 </svg>
