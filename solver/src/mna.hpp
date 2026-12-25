@@ -41,6 +41,9 @@ struct Terms {
     // siemens, to ground or to a fixed voltage per unknown node.
     double shunt = 0.0;
     std::vector<double> shunt_to;  // volts; empty means ground
+    // Likewise: how far an op-amp's output gets from its voltage in shunt_to towards
+    // its curve. 1 is all the way.
+    double opamp_share = 1.0;
 };
 
 struct Solution {

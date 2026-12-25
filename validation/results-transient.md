@@ -6,6 +6,9 @@ Every circuit in `validation/transient` is listed, whether it passes or not.
 Errors are a share of the waveform's range, highest minus lowest. Differences under
 1e-06 V or 1e-09 A always pass.
 
+In 24-schmitt-trigger and 25-relaxation-oscillator the output jumps in no time, so for those two a value
+also counts as right if our waveform has it within 0.01% of the run of that instant.
+
 ## Against exact formulas
 
 Limit: 0.1% of the range, at every time Komvos solved, for every voltage and current.
@@ -23,16 +26,22 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 09-rc-pulse-train | solved | 748 | | | | no formula |
 | 10-rlc-fast-edges | solved | 1238 | | | | no formula |
 | 11-two-speeds | solved | 177 | 1416 | 0.011% | I(R2) at 0 s | pass |
-| 12-half-wave-rectifier | solved | 691 | | | | no formula |
-| 13-smoothed-rectifier | solved | 1240 | | | | no formula |
-| 14-bridge-rectifier | solved | 1650 | | | | no formula |
-| 15-diode-clipper | solved | 994 | | | | no formula |
-| 16-npn-switch | solved | 952 | | | | no formula |
+| 12-half-wave-rectifier | solved | 699 | | | | no formula |
+| 13-smoothed-rectifier | solved | 1248 | | | | no formula |
+| 14-bridge-rectifier | solved | 1690 | | | | no formula |
+| 15-diode-clipper | solved | 993 | | | | no formula |
+| 16-npn-switch | solved | 984 | | | | no formula |
 | 17-common-emitter | solved | 466 | | | | no formula |
-| 18-relay-driver | solved | 770 | | | | no formula |
-| 19-voltage-doubler | solved | 2296 | | | | no formula |
+| 18-relay-driver | solved | 773 | | | | no formula |
+| 19-voltage-doubler | solved | 2309 | | | | no formula |
 | 20-long-rc-line | solved | 1223 | | | | no formula |
-| 21-diode-line | solved | 1090 | | | | no formula |
+| 21-diode-line | solved | 1093 | | | | no formula |
+| 22-opamp-integrator | solved | 1007 | 7049 | 0.00099% | I(V1) at 0.01 s | pass |
+| 23-opamp-clipping | solved | 700 | 4900 | 0.0053% | V(n) at 0.000135 s | pass |
+| 24-schmitt-trigger | solved | 774 | 5418 | 5.6e-15% | V(in) at 0.00051 s | pass |
+| 25-relaxation-oscillator | solved | 1195 | 9560 | 9.3e-05% | V(n) at 0.00552 s | pass |
+| 26-precision-rectifier | solved | 713 | | | | no formula |
+| 27-sallen-key-step | solved | 576 | 5760 | 0.0086% | I(R2) at 0.0008 s | pass |
 
 ## Against ngspice 47
 
@@ -52,13 +61,19 @@ own points, as on the plot.
 | 09-rc-pulse-train | solved | 748 | 1644 | 0.043% | V(out) at 0.000513 s | pass |
 | 10-rlc-fast-edges | solved | 1238 | 2565 | 0.027% | I(l1) at 2.66e-05 s | pass |
 | 11-two-speeds | solved | 177 | 2000 | 0.036% | V(a) at 6.93e-08 s | pass |
-| 12-half-wave-rectifier | solved | 691 | 1449 | 0.056% | V(out) at 0.0096 s | pass |
-| 13-smoothed-rectifier | solved | 1240 | 1449 | 0.041% | V(out) at 0.0842 s | pass |
-| 14-bridge-rectifier | solved | 1650 | 1932 | 0.05% | V(a) at 0.031 s | pass |
-| 15-diode-clipper | solved | 994 | 1449 | 0.026% | I(v1) at 0.0016 s | pass |
-| 16-npn-switch | solved | 952 | 3174 | 0.04% | V(c) at 0.000102 s | pass |
+| 12-half-wave-rectifier | solved | 699 | 1449 | 0.052% | V(out) at 0.0214 s | pass |
+| 13-smoothed-rectifier | solved | 1248 | 1449 | 0.041% | V(out) at 0.0842 s | pass |
+| 14-bridge-rectifier | solved | 1690 | 1932 | 0.049% | V(b) at 0.0217 s | pass |
+| 15-diode-clipper | solved | 993 | 1449 | 0.028% | V(out) at 0.00101 s | pass |
+| 16-npn-switch | solved | 984 | 3174 | 0.041% | V(c) at 0.000102 s | pass |
 | 17-common-emitter | solved | 466 | 3381 | 0.13% | V(e) at 0.00404 s | pass |
-| 18-relay-driver | solved | 770 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
-| 19-voltage-doubler | solved | 2296 | 1932 | 0.08% | I(v1) at 0.00873 s | pass |
+| 18-relay-driver | solved | 773 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
+| 19-voltage-doubler | solved | 2309 | 1932 | 0.065% | I(v1) at 0.0057 s | pass |
 | 20-long-rc-line | solved | 1223 | 23406 | 0.0077% | V(n1) at 3.12e-05 s | pass |
-| 21-diode-line | solved | 1090 | 10868 | 0.035% | I(v1) at 0.00121 s | pass |
+| 21-diode-line | solved | 1093 | 10868 | 0.034% | I(v1) at 0.00118 s | pass |
+| 22-opamp-integrator | solved | 1007 | 2430 | 0.001% | I(x1) at 0.00938 s | pass |
+| 23-opamp-clipping | solved | 700 | 2415 | 0.19% | V(n) at 0.00136 s | pass |
+| 24-schmitt-trigger | solved | 774 | 2490 | 1.1e-14% | I(x1) at 0 s | pass |
+| 25-relaxation-oscillator | solved | 1195 | 1932 | 5.9e-15% | V(p) at 1e-08 s | pass |
+| 26-precision-rectifier | solved | 713 | 4347 | 0.039% | V(a) at 0.00199 s | pass |
+| 27-sallen-key-step | solved | 576 | 2898 | 0.0062% | V(b) at 0.00135 s | pass |

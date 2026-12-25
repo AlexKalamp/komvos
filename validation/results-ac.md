@@ -29,6 +29,11 @@ Limit: 1e-09 relative, or 1e-12 V / 1e-15 A for values near zero. Every voltage 
 | 15-long-tailed-pair | solved | 61 | | | | no formula |
 | 16-saturated-transistor | solved | 31 | | | | no formula |
 | 17-delay-line | solved | 61 | 7625 | 9.4e-14 | V(n5) at 6.31e+07 Hz | pass |
+| 18-lossy-integrator | solved | 61 | 488 | 5.4e-16 | I(C1) at 2e+03 Hz | pass |
+| 19-sallen-key | solved | 41 | 410 | 2.6e-14 | I(R1) at 12.6 Hz | pass |
+| 20-state-variable-filter | solved | 81 | 1701 | 1.5e-15 | V(x) at 1.58e+03 Hz | pass |
+| 21-gyrator | solved | 61 | 671 | 1.7e-13 | I(X1) at 8.91e+03 Hz | pass |
+| 22-saturated-opamp | solved | 26 | 208 | 2.5e-15 | I(V1) at 158 Hz | pass |
 
 ## Against ngspice 47
 
@@ -53,3 +58,8 @@ Limit: 0.1% relative, or 1e-06 V / 1e-09 A for values near zero.
 | 15-long-tailed-pair | solved | 61 | 671 | 3.6e-07 | V(c1) at 7.94e+03 Hz | pass |
 | 16-saturated-transistor | solved | 31 | 186 | 4.1e-07 | I(v1) at 1e+03 Hz | pass |
 | 17-delay-line | solved | 61 | 5063 | 3.0e-11 | V(n5) at 6.31e+07 Hz | pass |
+| 18-lossy-integrator | solved | 61 | 305 | 5.0e-12 | V(n) at 631 Hz | pass |
+| 19-sallen-key | solved | 41 | 246 | 6.7e-14 | I(v1) at 10 Hz | pass |
+| 20-state-variable-filter | solved | 81 | 972 | 2.9e-09 | V(hp) at 11.2 Hz | pass |
+| 21-gyrator | solved | 61 | 366 | 3.1e-13 | I(x1) at 8.91e+03 Hz | pass |
+| 22-saturated-opamp | solved | 26 | 130 | 2.8e-15 | I(x1) at 3.98e+06 Hz | pass |

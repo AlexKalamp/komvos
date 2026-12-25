@@ -103,6 +103,12 @@ std::vector<double> Devices::conducting(double amperes) const {
     return out;
 }
 
+double Devices::opamp_output(const Part& p, double v, const Terms& terms) {
+    const double curve = opamp(p.model, v);
+    if (terms.opamp_share == 1.0 || p.c == ground) return curve;
+    return terms.opamp_share * curve + (1.0 - terms.opamp_share) * terms.shunt_to[p.c - 1];
+}
+
 void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
     std::size_t j = 0;
     terms.transistors.clear();
@@ -124,9 +130,9 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
                                          f / m.forward_gain + junction_gmin, r / m.reverse_gain + junction_gmin});
         } else if (p.kind == PartKind::OpAmp) {
             const double v = at[j++];
-            terms.slope[k] = p.model.gain * tanh_slope(p.model.gain * v / half(p.model));  // volts per volt
+            terms.slope[k] = terms.opamp_share * p.model.gain * tanh_slope(p.model.gain * v / half(p.model));  // volts per volt
             terms.start[k] = v;
-            terms.offset[k] = opamp(p.model, v);
+            terms.offset[k] = opamp_output(p, v, terms);
         }
     }
 }
@@ -197,7 +203,7 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             compare(base, solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation, p.b, p.c);
         } else if (p.kind == PartKind::OpAmp) {
             // In volts, at the output. See Mna for the equation and its scale.
-            const double real = opamp(p.model, volts[p.a] - volts[p.b]), missing = real - volts[p.c];
+            const double real = opamp_output(p, volts[p.a] - volts[p.b], terms), missing = real - volts[p.c];
             const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j++]);
             const double rounding = terms.slope[k] * size + std::abs(p.model.low) + std::abs(p.model.high);
             if (!(std::abs(missing) <= tolerance * std::abs(real) + 16.0 * epsilon * rounding)) out.within = false;

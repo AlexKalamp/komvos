@@ -86,6 +86,9 @@ public:
     std::vector<std::string> overdriven(const std::vector<double>& node_volts) const;
 
 private:
+    // An op-amp's output for an input of v volts, all the way or part of it: see Terms.
+    static double opamp_output(const Part& p, double v, const Terms& terms);
+
     struct Control {
         std::string part;
         std::size_t index;  // of the part

@@ -35,6 +35,17 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 24-long-tailed-pair | solved | | | | | no formula |
 | 25-large-grid | solved | | | | | no formula |
 | 26-diode-grid | solved | | | | | no formula |
+| 27-inverting-amplifier | solved | 5 | 2.5e-16 V | 7.6e-19 A | 1.3e-16 | pass |
+| 28-voltage-follower | solved | 5 | 5.2e-16 V | 8.8e-18 A | 1.8e-16 | pass |
+| 29-summing-amplifier | solved | 9 | 9.0e-16 V | 8.3e-20 A | 1.5e-10 | pass |
+| 30-difference-amplifier | solved | 8 | 1.1e-13 V | 9.7e-18 A | 1.1e-13 | pass |
+| 31-instrumentation-amplifier | solved | | | | | no formula |
+| 32-opamp-clipping | solved | 5 | 1.5e-17 V | 4.3e-19 A | 7.9e-17 | pass |
+| 33-comparator | solved | 13 | 1.8e-16 V | 2.1e-20 A | 7.7e-17 | pass |
+| 34-precision-diode | solved | 5 | 3.6e-16 V | 8.8e-21 A | 8.8e-16 | pass |
+| 35-voltage-regulator | solved | | | | | no formula |
+| 36-schmitt-trigger | solved | 5 | 0.0e+00 V | 1.6e-20 A | 2.1e-17 | pass |
+| 37-negative-resistance | solved | 6 | 3.3e-16 V | 6.2e-20 A | 1.1e-16 | pass |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -70,6 +81,17 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 24-long-tailed-pair | solved | 9 | 5.4e-07 V | 3.4e-11 A | 3.4e-07 | pass |
 | 25-large-grid | solved | 227 | 8.7e-13 V | 9.5e-17 A | 7.7e-13 | pass |
 | 26-diode-grid | solved | 66 | 2.3e-07 V | 1.4e-10 A | 3.6e-07 | pass |
+| 27-inverting-amplifier | solved | 5 | 1.8e-15 V | 8.7e-19 A | 5.0e-12 | pass |
+| 28-voltage-follower | solved | 5 | 0.0e+00 V | 6.9e-18 A | 1.4e-16 | pass |
+| 29-summing-amplifier | solved | 9 | 6.7e-16 V | 6.1e-20 A | 1.3e-15 | pass |
+| 30-difference-amplifier | solved | 8 | 3.3e-11 V | 3.3e-15 A | 3.3e-11 | pass |
+| 31-instrumentation-amplifier | solved | 14 | 2.4e-08 V | 4.3e-12 A | 3.9e-08 | pass |
+| 32-opamp-clipping | solved | 5 | 5.6e-17 V | 0.0e+00 A | 1.2e-16 | pass |
+| 33-comparator | solved | 13 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
+| 34-precision-diode | solved | 5 | 1.8e-07 V | 6.3e-16 A | 2.9e-07 | pass |
+| 35-voltage-regulator | solved | 8 | 2.8e-07 V | 2.9e-11 A | 2.6e-08 | pass |
+| 36-schmitt-trigger | solved | 5 | 8.9e-16 V | 1.1e-19 A | 1.4e-16 | pass |
+| 37-negative-resistance | solved | 6 | 2.4e-10 V | 2.6e-13 A | 1.3e-10 | pass |
 
 ## Circuits that must be refused
 
@@ -80,5 +102,7 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | floating-island | floating-node | pass |
 | missing-model | unknown-model | pass |
 | no-ground | no-ground | pass |
+| opamp-input-floating | floating-node | pass |
+| opamp-outputs-tied | voltage-source-loop | pass |
 | parallel-sources | voltage-source-loop | pass |
 | source-loop | voltage-source-loop | pass |

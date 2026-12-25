@@ -59,7 +59,8 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         if (!lu.factor(matrix)) return false;
         failure = Code::Inaccurate;
         right_side = mna_.right_side(guess, terms);
-        change = lu.needs_refinement() ? lu.solve_refined(matrix, right_side.values) : lu.solve(right_side.values);
+        // An op-amp's gain puts numbers of very different size into the equations.
+        change = lu.needs_refinement() || devices_.opamps() > 0 ? lu.solve_refined(matrix, right_side.values) : lu.solve(right_side.values);
         if (!std::all_of(change.begin(), change.end(), [](double v) { return std::isfinite(v); })) return false;
         solution = mna_.unpack(guess, change, terms);
         if (devices_.empty()) return true;  // a linear circuit is solved in one go
@@ -219,7 +220,9 @@ bool Newton::step_sources(const Terms& base, const std::vector<double>& guess) {
 // A real circuit always finds a state, because the charge at its nodes cannot
 // jump. Imitate that: tie every node to its last voltage through a conductance
 // C / step, as in a backward Euler step for a capacitor to ground, and let the
-// steps grow until the conductance no longer matters.
+// steps grow until the conductance no longer matters. An op-amp's output has no
+// use for charge at its node. It follows its curve f with a lag T instead, for which
+// the same Euler step gives  y = (y_before + (step / T) f) / (1 + step / T).
 bool Newton::settle(const Terms& base, const std::vector<double>& guess) {
     used = Help::Settling;
     const std::size_t nodes = circuit_.nodes.size() - 1;
@@ -231,8 +234,12 @@ bool Newton::settle(const Terms& base, const std::vector<double>& guess) {
         volts.insert(volts.end(), helped.shunt_to.begin(), helped.shunt_to.end());
         return devices_.voltages(volts);
     };
+    // The conductance at which the step is as long as the lag. With it, op-amps come
+    // to life when the shunts are already weaker than any ordinary resistor.
+    constexpr double lag = 1e-9;
     for (int step = 0; step < 500; ++step) {
         const int before = iterations;
+        helped.opamp_share = lag / (lag + helped.shunt);
         if (iterate(helped, guess, junctions())) {
             helped.shunt_to.assign(solution.volts.begin() + 1, solution.volts.end());
             if (helped.shunt < 1e-14) return converge(base, guess, junctions());

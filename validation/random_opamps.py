@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Tries Komvos on randomly wired op-amp circuits.
+
+Needs ngspice. The circuits follow from the seeds, so a run can be repeated.
+Usage: python3 validation/random_opamps.py [HOW_MANY]
+Prints every circuit with a problem. Exits with 1 if an answer is wrong or a chain is
+refused. A refused tangle is only counted: Komvos said that it found no solution.
+
+DC: one to four op-amps, up to two diodes and a tangle of resistors. With positive
+feedback such a circuit can have several solutions, and ngspice may pick another
+than Komvos. So the answer is first put into the equations here: it has to be
+a solution. Then it is compared with ngspice, and different ones are counted.
+Transient: a chain of two to four textbook stages, compared with ngspice.
+"""
+
+import json
+import os
+import random
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from math import expm1, tanh
+from pathlib import Path
+
+from exact import THERMAL
+from make_reference import OPTIONS, ngspice_version
+from make_reference import read_raw as read_point
+from make_transient_reference import OPTIONS as TRANSIENT_OPTIONS
+from make_transient_reference import read_raw as read_waves
+from ngspice_deck import current_name, for_ngspice
+from validate_transient import JUMP_WINDOW, NGSPICE_LIMIT, nearest
+
+KOMVOS = Path(os.environ.get("KOMVOS", Path(__file__).resolve().parent.parent / "build" / "komvos")).resolve()
+MODELS = ".model DX D(IS=10f)\n"
+
+
+def komvos(deck):
+    done = subprocess.run([KOMVOS, "--json", "-"], input=deck, capture_output=True, text=True, timeout=60)
+    return json.loads(done.stdout)
+
+
+def ngspice(circuit, options, command, read):
+    with tempfile.TemporaryDirectory() as folder:
+        Path(folder, "deck.cir").write_text(f"random\n{for_ngspice(circuit)}{options}\n.control\nset filetype=ascii\n{command}\nwrite out.raw\nquit\n.endc\n.end\n")
+        try:
+            subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, timeout=20)
+            return read(Path(folder, "out.raw"))
+        except (subprocess.TimeoutExpired, FileNotFoundError):
+            return None
+
+
+def tangle(seed):
+    pick = random.Random(seed)
+    count = pick.randint(1, 4)
+    outputs, inner = [f"o{k}" for k in range(count)], [f"n{k}" for k in range(pick.randint(2, 6))]
+    gain, high = 10 ** pick.uniform(3, 6), pick.choice([5, 12, 15])
+    low = pick.choice([0, -high])
+    parts = [("V1", "in", "0", pick.uniform(-10, 10)), ("V2", "ref", "0", pick.uniform(-3, 3))]
+    nodes = ["0", "in", "ref", *outputs, *inner]
+    ohms = 0
+    for node in inner:  # two or three resistors at every inner node, so that none floats
+        for other in pick.sample([n for n in nodes if n != node], pick.randint(2, 3)):
+            ohms += 1
+            parts.append((f"R{ohms}", node, other, 10 ** pick.uniform(2.5, 5)))
+    # Give every inner node a sure path to ground.
+    parts += [(f"RG{k}", node, "0", 10 ** pick.uniform(4, 6)) for k, node in enumerate(inner)]
+    for k in range(pick.randint(0, 2)):
+        parts.append((f"D{k}", *pick.sample([*outputs, *inner], 2), None))
+    amplifiers = [(f"X{k}", *pick.sample([n for n in nodes if n != "0"], 2), out) for k, out in enumerate(outputs)]
+    text = "".join(f"{name} {a} {b} {'DX' if value is None else f'{value:.6g}'}\n" for name, a, b, value in parts)
+    text += "".join(f"{' '.join(x)} amp\n" for x in amplifiers)
+    text += f"{MODELS}.model amp OPAMP(GAIN={gain:.6g} LOW={low} HIGH={high})\n"
+    return text, parts, amplifiers, (float(f"{gain:.6g}"), low, high)
+
+
+def error_in_equations(result, parts, amplifiers, model):
+    """The largest current or voltage by which the answer misses the circuit's equations."""
+    v = {"0": 0.0, **result["voltages"]}
+    gain, low, high = model
+    middle, half = (high + low) / 2, (high - low) / 2
+    left = dict.fromkeys(v, 0.0)
+    worst = 0.0
+    for name, a, b, value in parts:
+        if name[0] == "V":
+            worst = max(worst, abs(v[a] - v[b] - float(f"{value:.6g}")))
+            i = result["currents"][name]
+        elif name[0] == "R":
+            i = (v[a] - v[b]) / float(f"{value:.6g}")
+        else:
+            i = 1e-14 * expm1((v[a] - v[b]) / float(THERMAL)) + 1e-12 * (v[a] - v[b])
+        left[a] += i
+        left[b] -= i
+    for name, plus, minus, out in amplifiers:
+        wanted = middle + half * tanh(gain * (v[plus] - v[minus]) / half)
+        worst = max(worst, abs(v[out] - wanted))
+        left[out] += result["currents"][name]
+    del left["0"]
+    return max(worst, *(1e3 * abs(i) for i in left.values()))  # 1 mA counts as 1 V
+
+
+def check_point(seed):
+    circuit, *details = tangle(seed)
+    result = komvos(circuit)
+    codes = {d["code"] for d in result["diagnostics"]}
+    if "unrealistic" in codes:
+        return "absurd current, and Komvos warned", None
+    if result["status"] == "failed":
+        return "refused", f"{result['diagnostics'][0]['message']}\n{circuit}"
+    if not error_in_equations(result, *details) <= 1e-6:
+        return "wrong", f"misses the equations by {error_in_equations(result, *details):.2g}\n{circuit}"
+    answer = ngspice(circuit, OPTIONS, "op", read_point)
+    if answer is None:
+        return "right, and ngspice found no solution", None
+    same = all(abs(result["voltages"][name] - value) <= 1e-3 * max(1.0, abs(value))
+               for name, value in ((n.removeprefix("v(").removesuffix(")"), x) for n, x in answer.items()) if name in result["voltages"])
+    return ("right, as ngspice" if same else "right, and ngspice found another solution"), None
+
+
+# The Schmitt trigger switches at 0.21 V +- 0.12 V. The sources start outside that, or it
+# could start in either state and both programs would be right.
+STAGES = {
+    "inverting": "R{k}a {a} m{k} 1k\nR{k}b m{k} {b} {r}\nX{k} 0 m{k} {b} amp\n",
+    "non-inverting": "R{k}a m{k} 0 1k\nR{k}b m{k} {b} {r}\nX{k} {a} m{k} {b} amp\n",
+    "low-pass": "R{k}a {a} m{k} 1k\nR{k}b m{k} {b} {r}\nC{k} m{k} {b} {c}\nX{k} 0 m{k} {b} amp\n",
+    "high-pass": "C{k} {a} p{k} {c}\nR{k}a p{k} 0 10k\nX{k} p{k} {b} {b} amp\n",
+    "rectifier": "X{k} {a} {b} d{k} amp\nD{k} d{k} {b} DX\nR{k}a {b} 0 10k\n",
+    "comparator": "R{k}a {a} c{k} 1k\nR{k}b c{k} 0 10k\nX{k} c{k} ref {b} amp\n",
+    "schmitt": "R{k}a p{k} ref 10k\nR{k}b p{k} {b} 1meg\nX{k} p{k} {a} {b} amp\n",
+}
+
+
+def chain(seed):
+    pick = random.Random(seed)
+    stop = 3e-3
+    source = pick.choice(["SIN(0.5 1 1k)", "SIN(-0.2 0.5 2k)", "PULSE(-1 1 0.1m 0.2m 0.3m 0.2m 1m)"])
+    text, stages = f"V1 s0 0 {source}\nV2 ref 0 0.21\n", []
+    for k in range(pick.randint(2, 4)):
+        stages.append(pick.choice(list(STAGES)))
+        text += STAGES[stages[-1]].format(k=k, a=f"s{k}", b=f"s{k + 1}", r=f"{10 ** pick.uniform(3, 4.3):.4g}", c=f"{10 ** pick.uniform(-8.5, -7):.4g}")
+    return f"* {', '.join(stages)}\n{text}{MODELS}.model amp OPAMP(GAIN=100k LOW=-12 HIGH=12)\n", stop
+
+
+def check_waves(seed):
+    circuit, stop = chain(seed)
+    result = komvos(f"{circuit}.tran 3u {stop:g}\n")
+    if result["status"] == "failed":
+        return "refused", f"{result['diagnostics'][0]['message']}\n{circuit}"
+    waves = ngspice(circuit, TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:g} 0 {stop / 30000:g}", read_waves)
+    if waves is None or waves["time"][-1] < 0.999 * stop:
+        return "ngspice did not finish", None
+    times, worst = waves.pop("time"), (0.0, "")
+    currents = {name.lower(): value for name, value in result["currents"].items()}
+    for name, theirs in waves.items():
+        part = current_name(name)
+        mine = currents[part] if part else result["voltages"][name.removeprefix("v(").removesuffix(")")]
+        spread = max(theirs) - min(theirs)
+        if spread <= (1e-9 if part else 1e-4):
+            continue
+        for k in range(20, len(times), 97):
+            share = abs(nearest(result["times"], mine, times[k], JUMP_WINDOW * stop, theirs[k]) - theirs[k]) / spread
+            worst = max(worst, (share, f"{name} at {times[k]:.4g} s"))
+    if worst[0] > NGSPICE_LIMIT:
+        return "differs", f"{100 * worst[0]:.2g}%: {worst[1]}\n{circuit}"
+    return "within 1% of ngspice", None
+
+
+def main():
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 400
+    print(f"Random op-amp circuits against ngspice {ngspice_version()}")
+    ok = True
+    for title, check, how_many in (("DC", check_point, count), ("transient", check_waves, count // 2)):
+        with ThreadPoolExecutor(6) as pool:
+            results = list(pool.map(check, range(how_many)))
+        for verdict, problem in results:
+            if problem:
+                ok &= verdict == "refused" and title == "DC"
+                print(f"{verdict}: {problem}")
+        print(f"{title}: {how_many} circuits")
+        for verdict in sorted({r[0] for r in results}):
+            print(f"  {sum(r[0] == verdict for r in results)} {verdict}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

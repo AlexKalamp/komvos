@@ -167,6 +167,16 @@ TEST_CASE("several circuits with positive feedback at once") {
     CHECK_THAT(volts(latch, "a") * volts(latch, "b"), WithinRel(-225.0, 1e-9));
 }
 
+TEST_CASE("a tangle where Newton goes round in circles settles in the end") {
+    // Found by validation/random_opamps.py. X1 feeds back to itself, right at its lower limit.
+    const auto r = solve_dc("V1 in 0 6.42549\nV2 ref 0 -2.43522\nR1 a b 518.642\nR2 a 0 3511\nR3 c in 3641.65\nR4 c d 36908.8\n"
+                            "R5 e b 11710.7\nR6 e f 74006.9\nR7 a 0 142628\nR8 c 0 62138.5\nR9 e 0 896417\nX1 b e b amp\n"
+                            "X2 c ref d amp\nX3 ref f f amp\n.model amp OPAMP(GAIN=15292.2 LOW=0 HIGH=5)\n");
+    REQUIRE(r.status == Status::Solved);
+    CHECK(r.help == Help::Settling);
+    CHECK_THAT(volts(r, "b"), WithinRel(5.0, 1e-9));  // the only state that lasts
+}
+
 TEST_CASE("a negative resistance is stable only against a smaller resistance") {
     const auto circuit = [](const std::string& source) {
         return "V1 in 0 1\nR1 in a " + source + "\nR2 a out 1k\nR3 n out 1k\nR4 n 0 2k\nX1 a n out ideal\n";
@@ -261,6 +271,12 @@ TEST_CASE("an integrator runs up to its limit and stays there") {
     const auto r = run("V1 in 0 1\nR1 in n 10k\nC1 n out 100n\nX1 0 n out ideal\n", 30e-3);
     const auto& out = wave(r, "out");
     for (std::size_t i = 0; i < out.size(); ++i) CHECK_THAT(out[i], WithinAbs(std::max(-1000.0 * r.times[i], -15.0), 0.02));
+}
+
+TEST_CASE("microamperes next to a large gain keep their digits") {
+    // Found by validation/random_opamps.py: without refinement, rounding failed Kirchhoff's law here.
+    run("V1 a 0 SIN(-0.2 0.5 2k)\nC1 a p 4.061n\nR1 p 0 10k\nX1 p b b amp\nX2 b c d amp\nD1 d c DX\nR2 c 0 10k\n"
+        ".model DX D(IS=10f)\n.model amp OPAMP(GAIN=100k LOW=-12 HIGH=12)\n", 3e-3, Start::SteadyState, 3e-6);
 }
 
 TEST_CASE("a capacitor straight on an op-amp output") {
