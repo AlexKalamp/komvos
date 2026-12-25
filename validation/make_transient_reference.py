@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import ngspice_version
+from ngspice_deck import current_name, for_ngspice, value
 
 HERE = Path(__file__).resolve().parent
 OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18"
@@ -29,12 +30,6 @@ STEPS = 200000
 # Large circuits get fewer, or the files ngspice writes would reach a gigabyte.
 # Both have a single, slow enough time scale: these steps are 1/40 of it or less.
 LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000}
-SUFFIXES = {"meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "": 1.0}
-
-
-def value(text):
-    number, suffix = re.fullmatch(r"([-+.\de]*\d\.?)([a-z]*)", text.lower()).groups()
-    return float(number) * SUFFIXES[suffix]
 
 
 def read_raw(path):
@@ -66,7 +61,7 @@ def run(circuit, version):
     text = circuit.read_text()
     stop_text, uic = re.search(r"(?im)^\.tran\s+\S+\s+(\S+)(\s+uic)?\s*$", text).groups()
     stop = value(stop_text)
-    body = re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text)
+    body = for_ngspice(re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text))
     commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / LARGE_STEPS.get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\n{commands}\n.endc\n.end\n")
@@ -87,8 +82,8 @@ def run(circuit, version):
     voltages, currents = {}, {}
     for name, wave in waves.items():
         entry = {"low": min(wave), "high": max(wave), "values": [wave[k] for k in keep]}
-        if match := re.fullmatch(r"i\((\w+)\)|(\w+)#branch", name):
-            currents[match[1] or match[2]] = entry
+        if part := current_name(name):
+            currents[part] = entry
         else:
             voltages[re.sub(r"^v\((\w+)\)$", r"\1", name)] = entry
     if "all" in voltages:

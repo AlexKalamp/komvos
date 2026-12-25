@@ -1,0 +1,12 @@
+* An op-amp and a transistor hold 10 V across a load, from a 5 V reference.
+V1 supply 0 14
+VREF ref 0 5
+X1 ref n b ideal
+Q1 supply b out power
+R1 out n 10k
+R2 n 0 10k
+RL out 0 20
+.model power NPN(IS=1e-14 BF=50)
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.op
+.end

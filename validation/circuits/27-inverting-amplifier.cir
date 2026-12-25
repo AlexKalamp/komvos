@@ -1,0 +1,9 @@
+* Inverting amplifier with a gain of -10, driving a load.
+V1 in 0 1
+R1 in n 1k
+R2 n out 10k
+X1 0 n out ideal
+RL out 0 2k
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.op
+.end

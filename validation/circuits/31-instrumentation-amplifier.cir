@@ -1,0 +1,19 @@
+* Three op-amps read a bridge that is 0.1% out of balance.
+V1 top 0 5
+R1 top a 1k
+R2 a 0 1k
+R3 top b 1k
+R4 b 0 1.001k
+X1 a c d ideal
+X2 b e f ideal
+R5 d c 10k
+R6 c e 200
+R7 e f 10k
+R8 d n 10k
+R9 n out 10k
+R10 f p 10k
+R11 p 0 10k
+X3 p n out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.op
+.end

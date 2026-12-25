@@ -1,0 +1,9 @@
+* A follower lets a weak divider drive a heavy load.
+V1 in 0 10
+R1 in p 10k
+R2 p 0 10k
+X1 p out out ideal
+RL out 0 100
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.op
+.end

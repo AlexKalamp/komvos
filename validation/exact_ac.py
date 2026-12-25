@@ -135,6 +135,72 @@ def diode(f):
     return {"in": 1, "out": out}, {"V1": -i, "R1": i, "D1": out * g, "C1": out * s * c}
 
 
+GAIN = 1e6  # of every op-amp below: V(out) = GAIN (V(in+) - V(in-))
+
+
+def scaled(k, volts, amps):
+    """For answers worked out from the output back to the input."""
+    return {n: v * k for n, v in volts.items()}, {n: v * k for n, v in amps.items()}
+
+
+def lossy_integrator(f):
+    r1, y2 = 1e4, 1 / 1e5 + 2j * pi * f * 10e-9
+    out = -(1 / r1) / (y2 * (1 + 1 / GAIN) + 1 / (GAIN * r1))
+    n = -out / GAIN
+    i = (1 - n) / r1
+    return {"in": 1, "n": n, "out": out}, {"V1": -i, "R1": i, "R2": (n - out) / 1e5, "C1": (n - out) * 2j * pi * f * 10e-9, "X1": i}
+
+
+def sallen_key(f):
+    s, r, c1, c2 = 2j * pi * f, 1e4, 22e-9, 11e-9
+    out = 1
+    b = out * (1 + 1 / GAIN)
+    i2 = b * s * c2
+    a = b + r * i2
+    ic1 = (a - out) * s * c1
+    i1 = i2 + ic1
+    vin = a + r * i1
+    return scaled(1 / vin, {"in": vin, "a": a, "b": b, "out": out}, {"V1": -i1, "R1": i1, "R2": i2, "C1": ic1, "C2": i2, "X1": ic1})
+
+
+def state_variable(f):
+    s, r, c = 2j * pi * f, 1e4, 10e-9
+    lp = 1
+    y = -lp / GAIN
+    ic2 = (y - lp) * s * c
+    bp = y + r * ic2
+    x = -bp / GAIN
+    ic1 = (x - bp) * s * c
+    hp = x + r * ic1
+    p = bp / 10
+    n = p - hp / GAIN
+    vin = 3 * n - lp - hp
+    i1, i2, i3, i4 = (vin - n) / r, (lp - n) / r, (n - hp) / r, bp / 1e5
+    volts = {"in": vin, "n": n, "p": p, "hp": hp, "x": x, "bp": bp, "y": y, "lp": lp}
+    amps = {"V1": -i1, "R1": i1, "R2": i2, "R3": i3, "R4": i4, "R5": i4, "R6": ic1, "C1": ic1, "R7": ic2, "C2": ic2,
+            "X1": i3 - ic1, "X2": ic1 - i4 - ic2, "X3": ic2 - i2}
+    return scaled(1 / vin, volts, amps)
+
+
+def gyrator(f):
+    s, r1, r2, r3, c1, c2 = 2j * pi * f, 1e4, 100, 1e5, 100e-9, 1e-6
+    out = 1
+    p = out * (1 + 1 / GAIN)
+    i3 = p / r3
+    a = p + i3 / (s * c1)
+    i2, ic2 = (a - out) / r2, a * s * c2
+    i1 = i2 + i3 + ic2
+    vin = a + r1 * i1
+    return scaled(1 / vin, {"in": vin, "a": a, "p": p, "out": out}, {"V1": -i1, "R1": i1, "C2": ic2, "R2": i2, "C1": i3, "R3": i3, "X1": i2})
+
+
+def saturated_opamp(f):
+    s = 2j * pi * f
+    n = (1 / 1e3) / (1 / 1e3 + 1 / 1e4 + s * 1e-9)
+    i = (1 - n) / 1e3
+    return {"in": 1, "n": n, "out": 0}, {"V1": -i, "R1": i, "R2": n / 1e4, "C1": n * s * 1e-9, "X1": n / 1e4}
+
+
 EXACT = {
     "01-rc-low-pass": rc_low_pass,
     "02-rc-high-pass": rc_high_pass,
@@ -149,4 +215,9 @@ EXACT = {
     "11-sine-source": sine_source,
     "12-diode-small-signal": diode,
     "17-delay-line": delay_line,
+    "18-lossy-integrator": lossy_integrator,
+    "19-sallen-key": sallen_key,
+    "20-state-variable-filter": state_variable,
+    "21-gyrator": gyrator,
+    "22-saturated-opamp": saturated_opamp,
 }

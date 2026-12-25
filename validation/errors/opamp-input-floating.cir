@@ -1,0 +1,7 @@
+* An op-amp input takes no current, so nothing sets the voltage of p.
+V1 in 0 1
+C1 in p 1u
+X1 p out out ideal
+R1 out 0 1k
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.end

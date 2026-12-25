@@ -1,0 +1,17 @@
+* Three op-amps give a high-pass, a band-pass and a low-pass output at once.
+V1 in 0 AC 1
+R1 in n 10k
+R2 lp n 10k
+R3 n hp 10k
+R4 bp p 90k
+R5 p 0 10k
+X1 p n hp ideal
+R6 hp x 10k
+C1 x bp 10n
+X2 0 x bp ideal
+R7 bp y 10k
+C2 y lp 10n
+X3 0 y lp ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.ac dec 20 10 100k
+.end

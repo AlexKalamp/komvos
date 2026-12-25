@@ -25,12 +25,26 @@ HERE = Path(__file__).resolve().parent
 NGSPICE_LIMIT, EXACT_LIMIT = 1e-2, 1e-3
 FLOOR = {"V": 1e-6, "A": 1e-9}
 
+# In these the output jumps in no time at all, over its whole range. At such an instant
+# the smallest error in time is a 100% error in voltage, so allow for the time as
+# well: a value counts as right if our waveform has it within this share of the run.
+# Also set before any result was seen.
+JUMPING, JUMP_WINDOW = {"24-schmitt-trigger", "25-relaxation-oscillator"}, 1e-4
+
 
 def interpolate(times, values, t):
     """Straight line between our points, as on the plot."""
     i = min(max(bisect.bisect_right(times, t), 1), len(times) - 1)
     share = (t - times[i - 1]) / (times[i] - times[i - 1])
     return values[i - 1] + share * (values[i] - values[i - 1])
+
+
+def nearest(times, values, t, window, wanted):
+    """Of all the values on our plot within the window around t, the one nearest to the wanted one."""
+    first, last = max(t - window, times[0]), min(t + window, times[-1])
+    inside = values[bisect.bisect_left(times, first):bisect.bisect_right(times, last)]
+    inside = [*inside, interpolate(times, values, first), interpolate(times, values, last)]
+    return min(max(wanted, min(inside)), max(inside))
 
 
 class Worst:
@@ -52,7 +66,7 @@ class Worst:
         return f"{self.count} | {100 * self.share:.2g}% | {self.where} | {'pass' if self.passed else '**FAIL**'}"
 
 
-def against_formula(result, formula):
+def against_formula(result, formula, window):
     worst = Worst(EXACT_LIMIT)
     exact = [formula(t) for t in result["times"]]
     for unit, kind, ours in (("V", 0, result["voltages"]), ("A", 1, result["currents"])):
@@ -60,21 +74,24 @@ def against_formula(result, formula):
             sys.exit(f"names differ: {sorted(ours.keys() ^ exact[0][kind].keys())}")
         for name, values in ours.items():
             reference = [point[kind][name] for point in exact]
+            if window:
+                values = [nearest(result["times"], values, t, window, r) for t, r in zip(result["times"], reference)]
             worst.add(f"{unit[0].replace('A', 'I')}({name})", unit, max(reference) - min(reference),
                       zip(result["times"], values, reference))
     return worst
 
 
-def against_ngspice(result, reference):
+def against_ngspice(result, reference, window):
     worst = Worst(NGSPICE_LIMIT)
     ours_v = {k.lower(): v for k, v in result["voltages"].items()}
-    # ngspice saves the currents of voltage sources and inductors only.
-    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlL"}
+    # ngspice saves the currents of voltage sources, inductors and op-amps only.
+    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlLxX"}
     for unit, ours, theirs in (("V", ours_v, reference["voltages"]), ("A", ours_i, reference["currents"])):
         if ours.keys() != theirs.keys():
             sys.exit(f"names differ: {sorted(ours.keys() ^ theirs.keys())}")
         for name, wave in theirs.items():
-            mine = [interpolate(result["times"], ours[name], t) for t in reference["times"]]
+            mine = [nearest(result["times"], ours[name], t, window, v) if window else interpolate(result["times"], ours[name], t)
+                    for t, v in zip(reference["times"], wave["values"])]
             worst.add(f"{unit[0].replace('A', 'I')}({name})", unit, wave["high"] - wave["low"],
                       zip(reference["times"], mine, wave["values"]))
     return worst
@@ -95,9 +112,10 @@ def main():
             for rows in (exact_rows, ngspice_rows):
                 rows.append(f"| {path.stem} | failed | | | | | **FAIL** |")
             continue
+        window = JUMP_WINDOW * result["times"][-1] if path.stem in JUMPING else 0.0
         row = f"| {path.stem} | {status} | {len(result['times'])} |"
         if path.stem in EXACT:
-            worst = against_formula(result, EXACT[path.stem])
+            worst = against_formula(result, EXACT[path.stem], window)
             exact_rows.append(f"{row} {worst.cells()} |")
             ok &= worst.passed
         else:
@@ -106,7 +124,7 @@ def main():
         if reference["circuit_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_transient_reference.py")
         versions.add(reference["ngspice_version"])
-        worst = against_ngspice(result, reference)
+        worst = against_ngspice(result, reference, window)
         ngspice_rows.append(f"{row} {worst.cells()} |")
         ok &= worst.passed
 
@@ -119,6 +137,9 @@ Every circuit in `validation/transient` is listed, whether it passes or not.
 
 Errors are a share of the waveform's range, highest minus lowest. Differences under
 {FLOOR['V']:g} V or {FLOOR['A']:g} A always pass.
+
+In {' and '.join(sorted(JUMPING))} the output jumps in no time, so for those two a value
+also counts as right if our waveform has it within {100 * JUMP_WINDOW:g}% of the run of that instant.
 
 ## Against exact formulas
 

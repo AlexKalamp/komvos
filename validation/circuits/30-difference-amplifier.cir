@@ -1,0 +1,11 @@
+* Amplifies the difference of two large voltages: out = 10 (V2 - V1).
+V1 a 0 5
+V2 b 0 5.1
+R1 a n 1k
+R2 n out 10k
+R3 b p 1k
+R4 p 0 10k
+X1 p n out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.op
+.end

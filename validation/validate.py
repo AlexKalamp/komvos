@@ -41,6 +41,8 @@ EXPECTED_ERRORS = {
     "parallel-sources": {"voltage-source-loop"},
     "source-loop": {"voltage-source-loop"},
     "missing-model": {"unknown-model"},
+    "opamp-outputs-tied": {"voltage-source-loop"},
+    "opamp-input-floating": {"floating-node"},
     "bad-values": {"invalid-value", "duplicate-name", "unsupported"},
 }
 
@@ -103,7 +105,7 @@ def main():
                 rows.append(f"| {path.stem} | failed | | | | | **FAIL** |")
             continue
         ours = ({k.lower(): v for k, v in result["voltages"].items()},
-                {k.lower(): v for k, v in result["currents"].items() if k[0] in "vV"})
+                {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVxX"})
 
         if path.stem in EXACT:
             c = Comparison(ours, EXACT[path.stem](), EXACT_RELATIVE, EXACT_FLOOR)

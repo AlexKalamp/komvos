@@ -1,0 +1,14 @@
+{
+ "ngspice_version": "47",
+ "options": ".options reltol=1e-9 abstol=1e-15 vntol=1e-12",
+ "circuit_sha256": "1ddfde2aa6b26a88fa802a468d8be81af69045c36e373a073da93fb6971f3d45",
+ "voltages": {
+  "in": 1.0,
+  "n": 1.207054534893609e-05,
+  "out": -9.999867224001163
+ },
+ "currents": {
+  "x1": 0.005999921541455233,
+  "v1": -0.0009999879294546512
+ }
+}

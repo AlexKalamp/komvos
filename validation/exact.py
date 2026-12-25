@@ -1,10 +1,10 @@
 """Exact answers for the validation circuits, from hand-derived formulas.
 
 Uses fractions, so there is no rounding. Each entry returns (node voltages,
-voltage-source currents). Currents follow the SPICE sign: positive into the
-source's + end. These formulas do not use the solver's method (MNA).
+voltage-source and op-amp currents). Currents follow the SPICE sign: positive into the
+source's + end, or into an op-amp's output. These formulas do not use the solver's method (MNA).
 
-A diode circuit has no formula, but by hand it comes down to one equation in one
+A diode or op-amp circuit has no formula, but by hand it comes down to one equation in one
 unknown. That is solved here by bisection with 40 digits: no Newton iteration
 and no linearisation, unlike the solver.
 """
@@ -134,6 +134,83 @@ def diodes_opposed():
     return {"in": D(5), "a": m + drop, "m": m}, {"V1": -current}
 
 
+def opamp(difference, gain="1e6", low="-15", high="15"):
+    """The output for a given V(in+) - V(in-). Steep in the middle, flat at the limits."""
+    middle, half = (D(high) + D(low)) / 2, (D(high) - D(low)) / 2
+    steepness = abs(D(gain) * difference / half)
+    fall = (-2 * steepness).exp() if steepness < 100 else D(0)  # beyond 100, nothing shows in 40 digits
+    size = half * (1 - fall) / (1 + fall)
+    return middle + (size if difference > 0 else -size)
+
+
+# In each op-amp circuit, d is V(in+) - V(in-). The resistors give the output that
+# a certain d needs, and the op-amp gives the output that it causes.
+def inverting_amplifier():
+    d = root(lambda d: opamp(d) + 11 * d + 10, -1, 1)
+    n, out = -d, opamp(d)
+    return {"in": D(1), "n": n, "out": out}, {"V1": -(1 - n) / 1000, "X1": (n - out) / 10000 - out / 2000}
+
+
+def voltage_follower():
+    out = opamp(root(lambda d: opamp(d) + d - 5, -1, 1))
+    return {"in": D(10), "p": D(5), "out": out}, {"V1": D(-10) / 20000, "X1": -out / 100}
+
+
+def summing_amplifier():
+    inputs = {"a": (D(1), 10000), "b": (D(-2), 5000), "c": (D("0.5"), 2000)}
+
+    def currents(n):
+        return [(v - n) / r for v, r in inputs.values()]
+
+    d = root(lambda d: opamp(d) + d + 10000 * sum(currents(-d)), -1, 1)
+    n, out = -d, opamp(d)
+    volts = {name: v for name, (v, _) in inputs.items()}
+    return volts | {"n": n, "out": out}, {f"V{k + 1}": -i for k, i in enumerate(currents(n))} | {"X1": (n - out) / 10000}
+
+
+def difference_amplifier():
+    p = D("5.1") * 10 / 11
+    d = root(lambda d: opamp(d) - (p - d) + 10 * (5 - (p - d)), -1, 1)
+    n, out = p - d, opamp(d)
+    volts = {"a": D(5), "b": D("5.1"), "p": p, "n": n, "out": out}
+    return volts, {"V1": -(5 - n) / 1000, "V2": -(D("5.1") - p) / 1000, "X1": (n - out) / 10000}
+
+
+def opamp_clipping():
+    model = {"gain": "2e5", "low": 0, "high": 5}
+    d = root(lambda d: opamp(d, **model) - 11 * (1 - d), 0, 1)
+    n, out = 1 - d, opamp(d, **model)
+    return {"in": D(1), "n": n, "out": out}, {"V1": D(0), "X1": (n - out) / 10000 - out / 1000}
+
+
+def comparator():
+    outputs = [opamp(D("2.3") - level, gain="1e5", low=0, high=5) for level in (1, 2, 3)]
+    volts = {"top": D(4), "in": D("2.3"), "a": D(1), "b": D(2), "c": D(3)}
+    volts |= {f"o{k + 1}": o for k, o in enumerate(outputs)}
+    return volts, {"V1": D(-4) / 4000, "VIN": D(0)} | {f"X{k + 1}": -o / 10000 for k, o in enumerate(outputs)}
+
+
+def precision_diode():
+    def drop(out):
+        return root(lambda f: diode(f) - out / 10000, 0, 1)
+
+    difference = root(lambda d: opamp(d) - (D("0.1") - d) - drop(D("0.1") - d), 0, "0.1")
+    out = D("0.1") - difference
+    return {"in": D("0.1"), "d": opamp(difference), "out": out}, {"V1": D(0), "X1": -out / 10000}
+
+
+def schmitt_trigger():
+    # d = out / 2 - 9 and out cannot pass -15, so d is below -1.5: only the low state fits.
+    out = opamp(root(lambda d: 2 * (d + 9) - opamp(d), -20, -2))
+    return {"in": D(9), "p": out / 2, "out": out}, {"V1": D(0), "X1": -out / 20000}
+
+
+def negative_resistance():
+    out = opamp(root(lambda d: opamp(d) + 6 * d - 3, -1, 1))
+    a, n = (1 + out) / 2, out / D("1.5")
+    return {"in": D(1), "a": a, "n": n, "out": out}, {"V1": -(1 - a) / 1000, "X1": (a + n - 2 * out) / 1000}
+
+
 EXACT = {
     "01-divider": divider,
     "02-parallel-resistors": parallel_resistors,
@@ -152,6 +229,15 @@ EXACT = {
     "16-bridge-rectifier": bridge_rectifier,
     "17-diode-chain": diode_chain,
     "18-diodes-opposed": diodes_opposed,
-    # 11-resistor-grid and the transistors have no formula here: compared with
+    "27-inverting-amplifier": inverting_amplifier,
+    "28-voltage-follower": voltage_follower,
+    "29-summing-amplifier": summing_amplifier,
+    "30-difference-amplifier": difference_amplifier,
+    "32-opamp-clipping": opamp_clipping,
+    "33-comparator": comparator,
+    "34-precision-diode": precision_diode,
+    "36-schmitt-trigger": schmitt_trigger,
+    "37-negative-resistance": negative_resistance,
+    # 11-resistor-grid, 31-instrumentation-amplifier and the transistors have no formula here: compared with
     # ngspice only. Tests in solver/tests check the transistor equations.
 }

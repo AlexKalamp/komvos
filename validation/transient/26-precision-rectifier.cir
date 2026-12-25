@@ -1,0 +1,15 @@
+* Full-wave rectifier: the output is the size of the input, down to millivolts.
+V1 in 0 SIN(0 1 1k)
+R1 in n 10k
+R2 n h 10k
+D1 h a silicon
+D2 a n silicon
+X1 0 n a ideal
+R3 h m 5k
+R4 in m 10k
+R5 m out 10k
+X2 0 m out ideal
+.model silicon D(IS=1e-14)
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.tran 5u 2m
+.end

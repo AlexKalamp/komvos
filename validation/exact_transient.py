@@ -5,7 +5,7 @@ the textbook solution of the circuit's differential equation. Currents flow
 from a part's first node to its second, as in SPICE.
 """
 
-from math import atan2, cos, exp, pi, sin, sqrt
+from math import atan2, atanh, cos, exp, log, pi, sin, sqrt
 
 
 def rc_charging(t):
@@ -78,6 +78,64 @@ def two_speeds(t):
     return {"in": 5.0, "a": a, "b": a - r2 * i2}, {"V1": -i1, "R1": i1, "C1": ic1, "R2": i2, "C2": i2}
 
 
+# The op-amps below have a gain of 1e6 and limits of +-15 V. Between the limits the
+# input difference is under 0.1 mV; its share in the output is far below the 0.1%
+# allowed, so the output follows the textbook formula for infinite gain.
+def difference(out):
+    return 15e-6 * atanh(out / 15)
+
+
+def opamp_integrator(t):
+    out = -1000 * t
+    n = -difference(out)
+    i = (1 - n) / 1e4
+    return {"in": 1.0, "n": n, "out": out}, {"V1": -i, "R1": i, "C1": i, "X1": i}
+
+
+def opamp_clipping(t):
+    vin = 2 * sin(2 * pi * 1e3 * t)
+    clipped = abs(vin) >= 1.5
+    out = (-15 if vin > 0 else 15) if clipped else -10 * vin
+    n = (10 * vin + out) / 11 if clipped else -difference(out)
+    i1, i2 = (vin - n) / 1e3, (n - out) / 1e4
+    return {"in": vin, "n": n, "out": out}, {"V1": -i1, "R1": i1, "R2": i2, "X1": i2}
+
+
+def schmitt_trigger(t):
+    # The input rises from -8 V to 8 V in 500 us, waits 10 us, and falls as fast.
+    t %= 1.01e-3
+    vin = -8 + 16 * t / 500e-6 if t < 500e-6 else 8 if t < 510e-6 else 8 - 16 * (t - 510e-6) / 500e-6
+    out = -15.0 if 13 / 16 * 500e-6 <= t < 510e-6 + 13 / 16 * 500e-6 else 15.0
+    i = -out / 30e3
+    return {"in": vin, "p": out / 3, "out": out}, {"V1": 0.0, "R1": -i, "R2": i, "X1": i}
+
+
+def relaxation_oscillator(t):
+    # From 8 V the capacitor falls towards -15 V and flips the output at -7.5 V. From
+    # then on each half period takes it from -+7.5 V half way to +-15 V.
+    tau, first, half = 1e-3, 1e-3 * log(23 / 7.5), 1e-3 * log(3)
+    if t < first:
+        out, n = -15.0, -15 + 23 * exp(-t / tau)
+    else:
+        flips = int((t - first) / half)
+        out = 15.0 if flips % 2 == 0 else -15.0
+        n = out * (1 - 1.5 * exp(-(t - first - flips * half) / tau))
+    i1, i2 = (n - out) / 1e4, -out / 2e4
+    return {"n": n, "p": out / 2, "out": out}, {"C1": -i1, "R1": i1, "R2": i2, "R3": -i2, "X1": i1 + i2}
+
+
+def sallen_key_step(t):
+    # out'' / w0^2 + 2 R C2 out' + out = 1, from rest.
+    r, c1, c2 = 1e4, 100e-9, 10e-9
+    w0, a = 1 / (r * sqrt(c1 * c2)), 1 / (r * c1)
+    w = sqrt(w0 * w0 - a * a)
+    out = 1 - exp(-a * t) * (cos(w * t) + a / w * sin(w * t))
+    i2 = c2 * w0 * w0 / w * exp(-a * t) * sin(w * t)
+    va = out + r * i2
+    i1 = (1 - va) / r
+    return {"in": 1.0, "a": va, "b": out, "out": out}, {"V1": -i1, "R1": i1, "R2": i2, "C1": i1 - i2, "C2": i2, "X1": i1 - i2}
+
+
 EXACT = {
     "01-rc-charging": rc_charging,
     "02-rl-rise": rl_rise,
@@ -88,5 +146,10 @@ EXACT = {
     "07-capacitor-start": capacitor_start,
     "08-inductor-start": inductor_start,
     "11-two-speeds": two_speeds,
-    # 09 and 10 have no formula here: compared with ngspice only.
+    "22-opamp-integrator": opamp_integrator,
+    "23-opamp-clipping": opamp_clipping,
+    "24-schmitt-trigger": schmitt_trigger,
+    "25-relaxation-oscillator": relaxation_oscillator,
+    "27-sallen-key-step": sallen_key_step,
+    # 09, 10 and the diodes and transistors have no formula here: compared with ngspice only.
 }

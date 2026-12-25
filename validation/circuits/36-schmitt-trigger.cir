@@ -1,0 +1,8 @@
+* Positive feedback. The input is beyond both thresholds of 7.5 V, so there is one answer.
+V1 in 0 9
+R1 p 0 10k
+R2 p out 10k
+X1 p in out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.op
+.end

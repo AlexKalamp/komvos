@@ -1,0 +1,8 @@
+* Inverting Schmitt trigger: it switches at 5 V going up and -5 V coming down.
+V1 in 0 PULSE(-8 8 0 500u 500u 10u 1.01m)
+R1 p 0 10k
+R2 p out 20k
+X1 p in out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.tran 5u 3m
+.end

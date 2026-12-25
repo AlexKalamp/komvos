@@ -1,0 +1,10 @@
+* Second-order low-pass filter without a coil. It overshoots.
+V1 in 0 1
+R1 in a 10k
+R2 a b 10k
+C1 a out 100n IC=0
+C2 b 0 10n IC=0
+X1 b out out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.tran 10u 5m uic
+.end

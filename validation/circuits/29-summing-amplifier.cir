@@ -1,0 +1,12 @@
+* Adds three voltages with different weights: out = -(V1 + 2 V2 + 5 V3).
+V1 a 0 1
+V2 b 0 -2
+V3 c 0 0.5
+R1 a n 10k
+R2 b n 5k
+R3 c n 2k
+RF n out 10k
+X1 0 n out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.op
+.end

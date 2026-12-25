@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import OPTIONS, ngspice_version
+from ngspice_deck import current_name, for_ngspice
 
 HERE = Path(__file__).resolve().parent
 
@@ -32,9 +33,9 @@ def read_raw(path):
 def run(circuit, version):
     text = circuit.read_text()
     command = re.search(r"(?im)^\.(ac\s.*)$", text).group(1)
-    body = re.sub(r"(?im)^\.(end|ac.*)\s*$", "", text)
-    # Without diodes or transistors no operating point is needed.
-    linear = not re.search(r"(?im)^[dq]", text)
+    body = for_ngspice(re.sub(r"(?im)^\.(end|ac.*)\s*$", "", text))
+    # Without diodes, transistors or op-amps no operating point is needed.
+    linear = not re.search(r"(?im)^[dqx]", text)
     options = OPTIONS + (" noopac" if linear else "")
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(
@@ -47,8 +48,8 @@ def run(circuit, version):
     frequencies = [f for f, _ in answer.pop("frequency")]
     voltages, currents = {}, {}
     for name, values in answer.items():
-        if match := re.fullmatch(r"i\((\w+)\)|(\w+)#branch", name):
-            currents[match[1] or match[2]] = values
+        if part := current_name(name):
+            currents[part] = values
         else:
             voltages[re.sub(r"^v\((\w+)\)$", r"\1", name)] = values
     if "all" in voltages:

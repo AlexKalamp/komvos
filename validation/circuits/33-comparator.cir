@@ -1,0 +1,16 @@
+* Three comparators read a voltage against a ladder, as in a flash converter.
+V1 top 0 4
+VIN in 0 2.3
+R1 top c 1k
+R2 c b 1k
+R3 b a 1k
+R4 a 0 1k
+X1 in a o1 logic
+X2 in b o2 logic
+X3 in c o3 logic
+R5 o1 0 10k
+R6 o2 0 10k
+R7 o3 0 10k
+.model logic OPAMP(GAIN=100k LOW=0 HIGH=5)
+.op
+.end

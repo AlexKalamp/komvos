@@ -1,0 +1,9 @@
+* Inverting amplifier with a gain of 10 that falls above 159 Hz.
+V1 in 0 AC 1
+R1 in n 10k
+R2 n out 100k
+C1 n out 10n
+X1 0 n out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.ac dec 10 1 1meg
+.end

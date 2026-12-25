@@ -13,6 +13,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ngspice_deck import current_name, for_ngspice
+
 HERE = Path(__file__).resolve().parent
 # Diodes and transistors are solved by iteration, and ngspice stops within 0.1% by
 # default. Make it stop far later, so that its own error is small next to the
@@ -41,7 +43,7 @@ def run(circuit, version):
     with tempfile.TemporaryDirectory() as folder:
         # ngspice takes the first line as a title, so add one, and replace
         # ".end" with commands that save the answer at full precision.
-        body = re.sub(r"(?im)^\.end\s*$", "", text)
+        body = for_ngspice(re.sub(r"(?im)^\.end\s*$", "", text))
         deck = Path(folder, "deck.cir")
         deck.write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\nset filetype=ascii\nop\nwrite out.raw\nquit\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", deck.name], cwd=folder, capture_output=True, text=True, timeout=30)
@@ -51,8 +53,8 @@ def run(circuit, version):
         answer = read_raw(raw)
     volts, amps = {}, {}
     for name, value in answer.items():
-        if match := re.fullmatch(r"i\((\w+)\)|(\w+)#branch", name):
-            amps[match[1] or match[2]] = value
+        if part := current_name(name):
+            amps[part] = value
         else:
             volts[re.sub(r"^v\((\w+)\)$", r"\1", name)] = value
     # With a single result vector, ngspice also writes a copy of it called "all".

@@ -1,0 +1,11 @@
+* An op-amp and a capacitor behave as a 1 H coil, which resonates with C2.
+V1 in 0 AC 1
+R1 in a 10k
+C2 a 0 1u
+R2 a out 100
+C1 a p 100n
+R3 p 0 100k
+X1 p out out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.ac dec 20 10 10k
+.end

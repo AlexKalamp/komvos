@@ -1,0 +1,10 @@
+* Second-order low-pass filter without a coil.
+V1 in 0 AC 1
+R1 in a 10k
+R2 a b 10k
+C1 a out 22n
+C2 b 0 11n
+X1 b out out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.ac dec 10 10 100k
+.end

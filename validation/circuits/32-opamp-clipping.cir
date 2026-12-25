@@ -1,0 +1,9 @@
+* Asked for 11 V, but this op-amp can only reach 5 V.
+V1 in 0 1
+R1 n 0 1k
+R2 n out 10k
+X1 in n out single
+RL out 0 1k
+.model single OPAMP(GAIN=200k LOW=0 HIGH=5)
+.op
+.end
