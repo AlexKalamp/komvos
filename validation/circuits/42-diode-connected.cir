@@ -1,0 +1,6 @@
+* Gate tied to drain: two in series make a voltage from a current
+I1 0 a 1m
+M1 a a b b MX
+M2 b b 0 0 MX
+.model MX NMOS(VTO=0.7 KP=500u)
+.end

@@ -1,0 +1,8 @@
+* Channel-length modulation makes the copy a little larger than the original
+V1 vdd 0 10
+R1 vdd g 8.2k
+R2 vdd d 2k
+M1 g g 0 0 MX
+M2 d g 0 0 MX
+.model MX NMOS(VTO=1 KP=1m LAMBDA=0.03)
+.end

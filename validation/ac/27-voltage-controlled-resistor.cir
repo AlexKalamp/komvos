@@ -1,0 +1,9 @@
+* In the linear region with no DC current, the channel is a resistor of 1 / (KP (VGS - VTO))
+V1 in 0 AC 1
+V2 g 0 3
+M1 in g out out MX
+C1 out 0 100n
+R1 out 0 100k
+.model MX NMOS(VTO=1 KP=1m)
+.ac dec 10 10 1meg
+.end

@@ -1,0 +1,9 @@
+* NMOS and PMOS side by side pass 3 V almost unchanged
+V1 vdd 0 5
+V2 in 0 3
+M1 in vdd out out MN
+M2 out 0 in in MP
+R1 out 0 10k
+.model MN NMOS(VTO=1 KP=500u)
+.model MP PMOS(VTO=-1 KP=200u)
+.end

@@ -1,0 +1,11 @@
+* Low-side switch with a coil and a flyback diode
+V1 vdd 0 12
+V2 in 0 PULSE(0 10 1m 1u 1u 4m 10m)
+R1 vdd a 60
+L1 a d 50m
+D1 d vdd DX
+M1 d in 0 0 MX
+.model DX D(IS=1n N=1.8)
+.model MX NMOS(VTO=3 KP=500m)
+.tran 50u 20m uic
+.end

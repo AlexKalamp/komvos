@@ -136,6 +136,19 @@ def sallen_key_step(t):
     return {"in": 1.0, "a": va, "b": out, "out": out}, {"V1": -i1, "R1": i1, "R2": i2, "C1": i1 - i2, "C2": i2, "X1": i1 - i2}
 
 
+def mosfet_discharge(t):
+    # Over the threshold by 3 V. Constant current down to 3 V, then dv/dt = -(KP / C) (3 v - v^2 / 2).
+    over, rate = 3.0, 2e-3 / 1e-6
+    corner = (10 - over) / (rate * over * over / 2)
+    if t < corner:
+        v, i = 10 - rate * over * over / 2 * t, 2e-3 * over * over / 2
+    else:
+        fall = exp(-rate * over * (t - corner))
+        v = 2 * over * fall / (1 + fall)
+        i = 2e-3 * (over * v - v * v / 2)
+    return {"g": 5.0, "d": v}, {"V1": 0.0, "C1": -i, "M1": i}
+
+
 EXACT = {
     "01-rc-charging": rc_charging,
     "02-rl-rise": rl_rise,
@@ -151,5 +164,6 @@ EXACT = {
     "24-schmitt-trigger": schmitt_trigger,
     "25-relaxation-oscillator": relaxation_oscillator,
     "27-sallen-key-step": sallen_key_step,
-    # 09, 10 and the diodes and transistors have no formula here: compared with ngspice only.
+    "28-mosfet-discharge": mosfet_discharge,
+    # 09, 10 and the other diodes and transistors have no formula here: compared with ngspice only.
 }

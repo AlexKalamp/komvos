@@ -1,0 +1,7 @@
+* The body is not joined to the source, which our model cannot do
+V1 vdd 0 5
+R1 vdd g 1k
+R2 s 0 1k
+M1 vdd g s 0 MX
+.model MX NMOS(VTO=1 KP=1m)
+.end

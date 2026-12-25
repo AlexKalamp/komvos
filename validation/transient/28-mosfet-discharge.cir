@@ -1,0 +1,7 @@
+* A MOSFET empties a capacitor: a straight line first, then a curve
+V1 g 0 5
+C1 d 0 1u IC=10
+M1 d g 0 0 MX
+.model MX NMOS(VTO=2 KP=2m)
+.tran 50u 5m uic
+.end

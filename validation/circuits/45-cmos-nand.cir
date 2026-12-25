@@ -1,0 +1,12 @@
+* One input high and one low, so the output is high. The node between M1 and M2 is held by leaks
+V1 vdd 0 5
+V2 a 0 5
+V3 b 0 0
+M1 out a x x MN
+M2 x b 0 0 MN
+M3 out a vdd vdd MP
+M4 out b vdd vdd MP
+R1 out 0 100k
+.model MN NMOS(VTO=1 KP=200u)
+.model MP PMOS(VTO=-1 KP=100u)
+.end

@@ -1,0 +1,7 @@
+* The load sits below the MOSFET, at high voltage
+V1 vdd 0 48
+V2 g 0 24
+R1 s 0 100
+M1 vdd g s s MX
+.model MX NMOS(VTO=3 KP=2 LAMBDA=0.005)
+.end

@@ -1,0 +1,8 @@
+* Both transistors on, a little off the middle of the steep part
+V1 vdd 0 5
+V2 in 0 2.45
+M1 out in 0 0 MN
+M2 out in vdd vdd MP
+.model MN NMOS(VTO=1 KP=200u LAMBDA=0.02)
+.model MP PMOS(VTO=-1 KP=200u LAMBDA=0.02)
+.end

@@ -1,0 +1,13 @@
+* The amplifier of transient/31, as a frequency response
+V1 vdd 0 12
+V2 in 0 AC 1
+C1 in g 100n
+R1 vdd g 1meg
+R2 g 0 500k
+R3 vdd d 4.7k
+R4 s 0 1k
+C2 s 0 100u
+M1 d g s s MX
+.model MX NMOS(VTO=1.5 KP=2m LAMBDA=0.02)
+.ac dec 10 100m 1meg
+.end

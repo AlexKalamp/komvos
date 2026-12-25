@@ -1,0 +1,12 @@
+* A PMOS switch at 50 kHz turns 12 V into a lower voltage
+V1 vdd 0 12
+V2 g 0 PULSE(12 0 0 100n 100n 8u 20u)
+M1 x g vdd vdd PX
+D1 0 x DX
+L1 x out 100u
+C1 out 0 10u
+R1 out 0 10
+.model PX PMOS(VTO=-3 KP=1)
+.model DX D(IS=1n N=1.5)
+.tran 1u 400u uic
+.end

@@ -1,0 +1,12 @@
+* Two stacked transistors: high gain, and little signal between them
+V1 vdd 0 15
+V2 in 0 DC 2 AC 1
+V3 bias 0 6
+R1 vdd out 10k
+C1 out 0 100p
+C2 x 0 100p
+M1 x in 0 0 MX
+M2 out bias x x MX
+.model MX NMOS(VTO=1 KP=2m LAMBDA=0.02)
+.ac dec 10 1k 100meg
+.end

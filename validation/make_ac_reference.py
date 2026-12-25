@@ -35,7 +35,7 @@ def run(circuit, version):
     command = re.search(r"(?im)^\.(ac\s.*)$", text).group(1)
     body = for_ngspice(re.sub(r"(?im)^\.(end|ac.*)\s*$", "", text))
     # Without diodes, transistors or op-amps no operating point is needed.
-    linear = not re.search(r"(?im)^[dqx]", text)
+    linear = not re.search(r"(?im)^[dmqx]", text)
     options = OPTIONS + (" noopac" if linear else "")
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(

@@ -1,0 +1,7 @@
+* Drain below source: the channel conducts both ways, and the terminals swap roles
+V1 a 0 -3
+V2 g 0 4
+R1 a d 500
+M1 d g 0 0 MX
+.model MX NMOS(VTO=2 KP=5m LAMBDA=0.05)
+.end

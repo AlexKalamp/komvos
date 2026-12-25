@@ -201,6 +201,50 @@ def saturated_opamp(f):
     return {"in": 1, "n": n, "out": 0}, {"V1": -i, "R1": i, "R2": n / 1e4, "C1": n * s * 1e-9, "X1": n / 1e4}
 
 
+def square_law(balance, vto, kp, modulation):
+    """Finds the bias of a saturated MOSFET, then its two slopes there: per volt at the
+    gate and per volt at the drain. balance gives (vgs, vds) for a drain current."""
+    low, high = D(0), D(1)
+    for _ in range(130):
+        i = (low + high) / 2
+        vgs, vds = balance(i)
+        over = max(vgs - D(vto), D(0))
+        low, high = (i, high) if D(kp) / 2 * over**2 * (1 + D(modulation) * vds) + D("1e-12") * vds > i else (low, i)
+    vgs, vds = balance(low)
+    over = vgs - D(vto)
+    assert vds > over > 0  # saturated, as assumed
+    return float(D(kp) * over * (1 + D(modulation) * vds)), float(D(kp) / 2 * over**2 * D(modulation) + D("1e-12"))
+
+
+def common_source(f):
+    s = 2j * pi * f
+    gm, gd = square_law(lambda i: (4 - 1000 * i, 12 - 5700 * i), "1.5", "2e-3", "0.02")
+    rg, rd, ys = 1e6 / 3, 4.7e3, 1 / 1e3 + s * 100e-6
+    ig = 1 / (rg + 1 / (s * 100e-9))
+    g = ig * rg
+    # id = gm (g - vs) + gd (d - vs), vs = id / ys, d = -id rd
+    i = gm * g / (1 + (gm + gd) / ys + gd * rd)
+    vs, d = i / ys, -i * rd
+    volts = {"vdd": 0, "in": 1, "g": g, "d": d, "s": vs}
+    amps = {"V1": g / 1e6 + d / rd, "V2": -ig, "C1": ig, "R1": -g / 1e6, "R2": g / 5e5, "R3": i, "R4": vs / 1e3, "C2": vs * s * 100e-6}
+    return volts, amps
+
+
+def source_follower(f):
+    s = 2j * pi * f
+    gm, gd = square_law(lambda i: (6 - 1000 * i, 12 - 1000 * i), 2, "10e-3", "0.01")
+    y = 1 / 1e3 + s * 10e-9
+    out = gm / (gm + gd + y)
+    return {"vdd": 0, "g": 1, "s": out}, {"V1": -out * y, "V2": 0, "R1": out / 1e3, "C1": out * s * 10e-9}
+
+
+def controlled_resistor(f):
+    s = 2j * pi * f
+    on, y = 1e-3 * 2 + 1e-12, 1 / 1e5 + s * 100e-9
+    out = on / (on + y)
+    return {"in": 1, "g": 0, "out": out}, {"V1": -out * y, "V2": 0, "C1": out * s * 100e-9, "R1": out / 1e5}
+
+
 EXACT = {
     "01-rc-low-pass": rc_low_pass,
     "02-rc-high-pass": rc_high_pass,
@@ -220,4 +264,7 @@ EXACT = {
     "20-state-variable-filter": state_variable,
     "21-gyrator": gyrator,
     "22-saturated-opamp": saturated_opamp,
+    "23-common-source": common_source,
+    "24-source-follower": source_follower,
+    "27-voltage-controlled-resistor": controlled_resistor,
 }

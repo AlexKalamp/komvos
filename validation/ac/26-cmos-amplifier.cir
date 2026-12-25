@@ -1,0 +1,12 @@
+* An inverter held in the steep part by a resistor from output to input
+V1 vdd 0 5
+V2 in 0 AC 1
+C1 in a 100n
+R1 a out 1meg
+C2 out 0 10p
+M1 out a 0 0 MN
+M2 out a vdd vdd MP
+.model MN NMOS(VTO=1 KP=200u LAMBDA=0.02)
+.model MP PMOS(VTO=-0.8 KP=100u LAMBDA=0.03)
+.ac dec 10 1 100meg
+.end

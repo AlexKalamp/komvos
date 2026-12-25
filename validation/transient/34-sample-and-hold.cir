@@ -1,0 +1,8 @@
+* While the gate is high the capacitor follows the sine, up and down, through the same MOSFET
+V1 in 0 SIN(0 2 1k)
+V2 g 0 PULSE(-5 8 20u 1u 1u 30u 100u)
+M1 in g out out MX
+C1 out 0 10n
+.model MX NMOS(VTO=1 KP=5m)
+.tran 5u 2m uic
+.end

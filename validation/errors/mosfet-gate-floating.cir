@@ -1,0 +1,7 @@
+* Nothing sets the voltage of the gate
+V1 vdd 0 5
+R1 vdd d 1k
+C1 g 0 1n
+M1 d g 0 0 MX
+.model MX NMOS(VTO=1 KP=1m)
+.end

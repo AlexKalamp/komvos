@@ -1,9 +1,13 @@
 """Writes our netlists the way ngspice wants them.
 
-Everything but op-amps is the same in both. ngspice has no op-amp of its own, so
+Everything but op-amps and one MOSFET setting is the same in both. ngspice has no op-amp of its own, so
 each OPAMP model becomes a subcircuit holding one voltage source that follows
 the formula in solver/src/devices.hpp. The output's current is then the current
 of that source, with the same sign as ours: positive into the output.
+
+A MOSFET in ngspice contains a diode between body and drain. Ours does not, so
+its saturation current is set to zero. What is left of it is the 1e-12 S leak,
+which ours has too.
 """
 
 import re
@@ -24,6 +28,7 @@ def for_ngspice(text):
         return (f".subckt {match[1]} p n out\n"
                 f"B1 out 0 V = {middle!r} + {half!r} * tanh({numbers['gain'] / half!r} * (V(p) - V(n)))\n.ends")
 
+    text = re.sub(r"(?im)^(\.model\s+\w+\s+[NP]MOS\s*\([^)]*)\)", r"\1 IS=0)", text)
     return re.sub(r"(?im)^\.model\s+(\w+)\s+OPAMP\s*\(([^)]*)\)\s*$", subcircuit, text)
 
 

@@ -1,0 +1,10 @@
+* An op-amp drives the gate until 1 V stands across R1
+V1 vdd 0 12
+V2 ref 0 1
+X1 ref s g ideal
+M1 d g s s MX
+R1 s 0 100
+R2 vdd d 470
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.model MX NMOS(VTO=2.5 KP=100m LAMBDA=0.01)
+.end

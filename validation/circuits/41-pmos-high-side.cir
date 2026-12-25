@@ -1,0 +1,7 @@
+* A PMOS switch between the supply and the load, gate pulled low
+V1 vdd 0 9
+V2 g 0 3
+R1 d 0 220
+M1 d g vdd vdd PX
+.model PX PMOS(VTO=-2 KP=10m LAMBDA=0.01)
+.end

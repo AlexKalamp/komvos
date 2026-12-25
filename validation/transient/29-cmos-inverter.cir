@@ -1,0 +1,10 @@
+* An inverter with a capacitor on its output
+V1 vdd 0 5
+V2 in 0 PULSE(0 5 100n 10n 10n 400n 1u)
+M1 out in 0 0 MN
+M2 out in vdd vdd MP
+C1 out 0 10p
+.model MN NMOS(VTO=1 KP=500u LAMBDA=0.02)
+.model MP PMOS(VTO=-1 KP=200u LAMBDA=0.02)
+.tran 20n 3u
+.end

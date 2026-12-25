@@ -4,7 +4,7 @@ Uses fractions, so there is no rounding. Each entry returns (node voltages,
 voltage-source and op-amp currents). Currents follow the SPICE sign: positive into the
 source's + end, or into an op-amp's output. These formulas do not use the solver's method (MNA).
 
-A diode or op-amp circuit has no formula, but by hand it comes down to one equation in one
+A diode, MOSFET or op-amp circuit rarely has a formula, but by hand it comes down to one equation in one
 unknown. That is solved here by bisection with 40 digits: no Newton iteration
 and no linearisation, unlike the solver.
 """
@@ -211,6 +211,97 @@ def negative_resistance():
     return {"in": D(1), "a": a, "n": n, "out": out}, {"V1": -(1 - a) / 1000, "X1": (a + n - 2 * out) / 1000}
 
 
+def nmos(vgs, vds, vto, kp, modulation=0):
+    """The square law: current into the drain, with the 1e-12 S leak from drain to source."""
+    if vds < 0:
+        return -nmos(vgs - vds, -vds, vto, kp, modulation)
+    over = max(vgs - D(vto), D(0))
+    channel = over * over / 2 if vds >= over else (over - vds / 2) * vds
+    return D(kp) * channel * (1 + D(modulation) * vds) + D("1e-12") * vds
+
+
+def pmos(vgs, vds, vto, kp, modulation=0):
+    return -nmos(-vgs, -vds, -D(vto), kp, modulation)
+
+
+def loaded_drain(supply, gate, ohms, *model):
+    """Source at ground, resistor from the drain to V1."""
+    supply = D(supply)
+    d = root(lambda d: nmos(D(gate), d, *model) - (supply - d) / ohms, min(supply, 0), max(supply, 0))
+    return d, (supply - d) / ohms
+
+
+def nmos_switch():
+    d, i = loaded_drain(12, 5, 1000, 2, "20e-3")
+    return {"vdd": D(12), "g": D(5), "d": d}, {"V1": -i, "V2": D(0)}
+
+
+def nmos_off():
+    d = 12 / (1 + D("1e-6"))
+    return {"vdd": D(12), "g": D("1.5"), "d": d}, {"V1": D("-1e-12") * d, "V2": D(0)}
+
+
+def nmos_amplifier():
+    def drain(s):  # the current in R4 also flows in R3
+        return 12 - D(4700) * s / 1000
+
+    s = root(lambda s: s / 1000 - nmos(4 - s, drain(s) - s, "1.5", "2e-3", "0.02"), 0, 2)
+    return {"vdd": D(12), "g": D(4), "d": drain(s), "s": s}, {"V1": -s / 1000 - D(8) / 1000000}
+
+
+def pmos_high_side():
+    d = root(lambda d: d / 220 + pmos(D(-6), d - 9, -2, "10e-3", "0.01"), 0, 9)
+    return {"vdd": D(9), "g": D(3), "d": d}, {"V1": -d / 220, "V2": D(0)}
+
+
+def diode_connected():
+    v = root(lambda v: nmos(v, v, "0.7", "500e-6") - D("1e-3"), 0, 10)
+    return {"a": 2 * v, "b": v}, {}
+
+
+def current_mirror():
+    model = (1, "1e-3", "0.03")
+    g = root(lambda g: nmos(g, g, *model) - (10 - g) / 8200, 0, 10)
+    d = root(lambda d: nmos(g, d, *model) - (10 - d) / 2000, 0, 10)
+    return {"vdd": D(10), "g": g, "d": d}, {"V1": -(10 - g) / 8200 - (10 - d) / 2000}
+
+
+def cmos_inverter():
+    def lower(out):
+        return nmos(D("2.45"), out, 1, "200e-6", "0.02")
+
+    out = root(lambda out: lower(out) + pmos(D("2.45") - 5, out - 5, -1, "200e-6", "0.02"), 0, 5)
+    return {"vdd": D(5), "in": D("2.45"), "out": out}, {"V1": -lower(out), "V2": D(0)}
+
+
+def nmos_backwards():
+    d, i = loaded_drain(-3, 4, 500, 2, "5e-3", "0.05")
+    return {"a": D(-3), "g": D(4), "d": d}, {"V1": -i, "V2": D(0)}
+
+
+def source_follower():
+    s = root(lambda s: s / 100 - nmos(24 - s, 48 - s, 3, 2, "0.005"), 0, 24)
+    return {"vdd": D(48), "g": D(24), "s": s}, {"V1": -s / 100, "V2": D(0)}
+
+
+def current_sink():
+    # Unknown: the source voltage s, a hair below 1 V. The op-amp's curve gives the gate.
+    def drain(s):
+        return 12 - D(470) * s / 100
+
+    s = root(lambda s: s / 100 - nmos(opamp(1 - s) - s, drain(s) - s, "2.5", "100e-3", "0.01"), 0, 1)
+    volts = {"vdd": D(12), "ref": D(1), "s": s, "g": opamp(1 - s), "d": drain(s)}
+    return volts, {"V1": -s / 100, "V2": D(0), "X1": D(0)}
+
+
+def depletion_limiter():
+    def current(s):
+        return s / 47
+
+    s = root(lambda s: current(s) - nmos(-s, 20 - 100 * current(s) - s, -2, "3e-3", "0.01"), 0, 2)
+    return {"in": D(20), "d": 20 - 100 * current(s), "s": s}, {"V1": -current(s)}
+
+
 EXACT = {
     "01-divider": divider,
     "02-parallel-resistors": parallel_resistors,
@@ -238,6 +329,17 @@ EXACT = {
     "34-precision-diode": precision_diode,
     "36-schmitt-trigger": schmitt_trigger,
     "37-negative-resistance": negative_resistance,
-    # 11-resistor-grid, 31-instrumentation-amplifier and the transistors have no formula here: compared with
+    "38-nmos-switch": nmos_switch,
+    "39-nmos-off": nmos_off,
+    "40-nmos-amplifier": nmos_amplifier,
+    "41-pmos-high-side": pmos_high_side,
+    "42-diode-connected": diode_connected,
+    "43-current-mirror": current_mirror,
+    "44-cmos-inverter": cmos_inverter,
+    "46-nmos-backwards": nmos_backwards,
+    "47-source-follower": source_follower,
+    "50-current-sink": current_sink,
+    "51-depletion-limiter": depletion_limiter,
+    # 11-resistor-grid, 31-instrumentation-amplifier, 45, 48, 49 and the NPN transistors have no formula here: compared with
     # ngspice only. Tests in solver/tests check the transistor equations.
 }

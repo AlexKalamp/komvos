@@ -1,0 +1,15 @@
+* Three inverters in a ring. The starting voltages set it going
+V1 vdd 0 5
+M1 b a 0 0 MN
+M2 b a vdd vdd MP
+M3 c b 0 0 MN
+M4 c b vdd vdd MP
+M5 a c 0 0 MN
+M6 a c vdd vdd MP
+C1 a 0 1n IC=5
+C2 b 0 1n IC=0
+C3 c 0 1n IC=3
+.model MN NMOS(VTO=1 KP=200u LAMBDA=0.01)
+.model MP PMOS(VTO=-1 KP=200u LAMBDA=0.01)
+.tran 1u 60u uic
+.end

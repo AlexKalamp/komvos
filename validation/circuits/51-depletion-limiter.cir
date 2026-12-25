@@ -1,0 +1,7 @@
+* A negative threshold: it conducts with gate and source joined, and limits the current
+V1 in 0 20
+R1 in d 100
+R2 s 0 47
+M1 d 0 s s MX
+.model MX NMOS(VTO=-2 KP=3m LAMBDA=0.01)
+.end

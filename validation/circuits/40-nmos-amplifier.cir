@@ -1,0 +1,9 @@
+* Bias point of a common-source amplifier: saturation, with channel-length modulation
+V1 vdd 0 12
+R1 vdd g 1meg
+R2 g 0 500k
+R3 vdd d 4.7k
+R4 s 0 1k
+M1 d g s s MX
+.model MX NMOS(VTO=1.5 KP=2m LAMBDA=0.02)
+.end

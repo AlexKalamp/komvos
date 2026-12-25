@@ -1,0 +1,7 @@
+* A MOSFET as a closed switch: linear region
+V1 vdd 0 12
+V2 g 0 5
+R1 vdd d 1k
+M1 d g 0 0 MX
+.model MX NMOS(VTO=2 KP=20m)
+.end
