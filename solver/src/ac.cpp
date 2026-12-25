@@ -7,6 +7,7 @@
 #include <numbers>
 #include <utility>
 
+#include "capture.hpp"
 #include "devices.hpp"
 #include "komvos/topology.hpp"
 #include "small_signal.hpp"
@@ -56,11 +57,11 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
     }
     const Devices devices(circuit_);
     if (devices.empty()) return true;  // the DC solution would change nothing
-    DcResult dc = solve_dc(circuit_, settings);
+    Capture working;  // has the nodes inside parts too
+    DcResult dc = solve_dc(circuit_, settings, &working);
     diagnostics = std::move(dc.diagnostics);
     if (dc.status == Status::Failed) return false;
-    std::vector<double> volts{0.0};
-    for (const NodeVoltage& v : dc.voltages) volts.push_back(v.volts);
+    const std::vector<double>& volts = working.solution.volts;
     Terms terms = plain_.dc_terms();
     devices.linearise(devices.voltages(volts), terms);
     curve_slopes_ = std::move(terms.slope);
@@ -91,6 +92,12 @@ std::vector<ComplexTransistorLine> SmallSignal::transistors(double frequency) co
     return out;
 }
 
+std::vector<Complex> SmallSignal::mutual(double frequency) const {
+    std::vector<Complex> out;
+    for (const Coupling& c : circuit_.couplings) out.emplace_back(0.0, 2.0 * std::numbers::pi * frequency * c.mutual);
+    return out;
+}
+
 std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branches) const {
     const double w = 2.0 * std::numbers::pi * frequency;
     std::vector<Complex> out;
@@ -98,6 +105,7 @@ std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branch
         const Part& p = circuit_.parts[k];
         switch (p.kind) {
             case PartKind::Resistor: out.emplace_back(1.0 / p.value); break;
+            case PartKind::Switch: out.emplace_back(p.value); break;
             case PartKind::Capacitor: out.push_back(capacitor_branches ? Complex(0.0, -1.0 / (w * p.value)) : Complex(0.0, w * p.value)); break;
             case PartKind::Inductor: out.emplace_back(0.0, w * p.value); break;
             case PartKind::Diode: out.emplace_back(curve_slopes_[k], w * diode_capacitances_[k]); break;
@@ -127,7 +135,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     const std::size_t size = mna.size(), voltages = circuit_.nodes.size() - 1;
     const std::vector<Complex> slope = slopes(frequency, capacitor_branches);
     const std::vector<ComplexTransistorLine> lines = transistors(frequency);
-    const ComplexSparseMatrix a = mna.ac_matrix(slope, lines);
+    const ComplexSparseMatrix a = mna.ac_matrix(slope, lines, mutual(frequency));
     std::vector<Complex> b(size);
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
@@ -340,8 +348,9 @@ AcResult solve_ac(const Circuit& circuit, const AcSettings& settings) {
         samples = std::move(done);
     }
 
-    result.nodes.assign(circuit.nodes.begin() + 1, circuit.nodes.end());
-    for (const CurrentName& c : current_names(circuit)) {
+    const Shown shown(circuit);
+    result.nodes = shown.node_names;
+    for (const CurrentName& c : shown.current_names) {
         result.parts.push_back(c.part);
         result.kinds.push_back(c.kind);
     }
@@ -349,8 +358,8 @@ AcResult solve_ac(const Circuit& circuit, const AcSettings& settings) {
     result.currents.resize(result.parts.size());
     for (const Sample& s : samples) {
         result.frequencies.push_back(s.frequency);
-        for (std::size_t n = 0; n < result.nodes.size(); ++n) result.voltages[n].push_back(s.point.volts[n + 1]);
-        for (std::size_t k = 0; k < result.parts.size(); ++k) result.currents[k].push_back(s.point.amperes[k]);
+        for (std::size_t n = 0; n < result.nodes.size(); ++n) result.voltages[n].push_back(s.point.volts[shown.nodes[n]]);
+        for (std::size_t k = 0; k < result.parts.size(); ++k) result.currents[k].push_back(s.point.amperes[shown.currents[k]]);
         result.kcl_error = std::max(result.kcl_error, s.point.kcl_error);
         result.estimated_error = std::max(result.estimated_error, s.point.estimated_error);
     }

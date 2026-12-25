@@ -39,6 +39,7 @@ const char* to_string(Code code) {
         case Code::DuplicateName: return "duplicate-name";
         case Code::Unsupported: return "unsupported";
         case Code::UnknownModel: return "unknown-model";
+        case Code::UnknownPart: return "unknown-part";
         case Code::EmptyCircuit: return "empty-circuit";
         case Code::NoGround: return "no-ground";
         case Code::FloatingNode: return "floating-node";
@@ -135,10 +136,10 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
                     "estimated rounding error " + number(result.estimated_error) +
                         " is too large; the part values are too far apart for a reliable answer");
 
-    for (NodeId node = 1; node < circuit.nodes.size(); ++node)
-        result.voltages.push_back({circuit.nodes[node], solution.volts[node]});
-    const auto names = current_names(circuit);
-    for (std::size_t k = 0; k < names.size(); ++k) result.currents.push_back({names[k].part, names[k].kind, solution.amperes[k]});
+    const Shown shown(circuit);
+    for (std::size_t n = 0; n < shown.nodes.size(); ++n) result.voltages.push_back({shown.node_names[n], solution.volts[shown.nodes[n]]});
+    for (std::size_t k = 0; k < shown.currents.size(); ++k)
+        result.currents.push_back({shown.current_names[k].part, shown.current_names[k].kind, solution.amperes[shown.currents[k]]});
     if (capture) {
         capture->terms = newton.terms;
         capture->solution = solution;

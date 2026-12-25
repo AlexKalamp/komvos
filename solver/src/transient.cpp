@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "capture.hpp"
+#include "coils.hpp"
 #include "komvos/lu.hpp"
 #include "komvos/topology.hpp"
 #include "mna.hpp"
@@ -18,7 +19,8 @@ namespace {
 // Each capacitor and inductor remembers one number, its state: the voltage of
 // a capacitor or the current of an inductor. Both obey the same rule,
 //   capacitor:  dv/dt = i / C        inductor:  di/dt = v / L
-// so one description serves for both. A junction or MOSFET gate that holds charge
+// so one description serves for both. Coils on one core share theirs: v = L di/dt with a matrix L, see
+// CoilGroup. A junction or MOSFET gate that holds charge
 // remembers that charge, whose rate of change is simply its current: dq/dt = i.
 struct Memory {
     std::size_t part;     // index in Circuit::parts; for a charge, of its voltage in Devices
@@ -65,7 +67,7 @@ class Simulation {
 public:
     Simulation(const Circuit& circuit, const TransientSettings& settings, Capture* capture)
         : capture_(capture), circuit_(circuit), settings_(settings), mna_(circuit, has_curves(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
-          newton_(circuit, mna_, settings.checks), nonlinear_(!newton_.devices().empty()), lu_(settings.checks.linear) {
+          newton_(circuit, mna_, settings.checks), shown_(circuit), cores_(coupled_coils(circuit)), nonlinear_(!newton_.devices().empty()), lu_(settings.checks.linear) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
             if (p.kind == PartKind::Capacitor || p.kind == PartKind::Inductor)
@@ -83,8 +85,8 @@ public:
             else expected = std::max(expected, std::abs(p.initial.value_or(0.0)));
             if (p.kind == PartKind::OpAmp) expected_voltage_ = std::max({expected_voltage_, std::abs(p.model.low), std::abs(p.model.high)});
         }
-        result_.nodes.assign(circuit.nodes.begin() + 1, circuit.nodes.end());
-        for (const CurrentName& c : current_names(circuit)) {
+        result_.nodes = shown_.node_names;
+        for (const CurrentName& c : shown_.current_names) {
             result_.parts.push_back(c.part);
             result_.kinds.push_back(c.kind);
         }
@@ -92,7 +94,7 @@ public:
         result_.currents.resize(result_.parts.size());
         if (capture_) newton_.record = &capture_->iterations;
         volts_across_.assign(circuit.parts.size(), 0.0);
-        current_peaks_.assign(result_.parts.size(), 0.0);
+        current_peaks_.assign(current_names(circuit).size(), 0.0);
     }
 
     TransientResult run() {
@@ -107,12 +109,13 @@ public:
             return fail({Code::Inaccurate, ""});
         }
         if (settings_.start == Start::SteadyState) {
-            DcResult dc = solve_dc(circuit_, settings_.checks);
+            Capture working;  // has the nodes inside parts too
+            DcResult dc = solve_dc(circuit_, settings_.checks, &working);
             if (dc.status == Status::Failed) {
                 result_.diagnostics = std::move(dc.diagnostics);
                 return fail({Code::Inaccurate, ""});
             }
-            start_from(dc);
+            start_from(dc, working.solution);
             for (Diagnostic& d : dc.diagnostics)
                 if (d.code == Code::SeveralStates) result_.diagnostics.push_back(std::move(d));
         } else if (auto failure = start_from_initial_conditions()) {
@@ -189,8 +192,23 @@ private:
             terms_.start[m.part] = m.state;
             terms_.offset[m.part] = trapezoidal ? -m.value * m.rate : 0.0;
         }
-        for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
-            if (is_source(circuit_.parts[k])) terms_.offset[k] = value_at(circuit_.parts[k].waveform, time);
+        for (std::size_t c = 0; c < circuit_.couplings.size(); ++c) {
+            // The same line again, now with what each coil adds to the voltage of the other.
+            const Coupling& pair = circuit_.couplings[c];
+            terms_.mutual[c] = (trapezoidal ? 2.0 : 1.0) * pair.mutual / h;
+            if (!trapezoidal) continue;
+            terms_.offset[pair.first] -= pair.mutual * memories_[memory_of(pair.second)].rate;
+            terms_.offset[pair.second] -= pair.mutual * memories_[memory_of(pair.first)].rate;
+        }
+        bool flipped = false;
+        for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
+            const Part& p = circuit_.parts[k];
+            if (is_source(p)) terms_.offset[k] = value_at(p.waveform, time);
+            if (!p.flips_at) continue;
+            const double ohms = time > *p.flips_at ? p.flipped_value : p.value;
+            flipped |= ohms != terms_.slope[k];
+            terms_.slope[k] = ohms;
+        }
 
         if (nonlinear_) {
             // Start from the junction voltages of the last accepted time. At the
@@ -211,8 +229,8 @@ private:
             return finish_step(time, newton_.matrix, newton_.lu, newton_.right_side, newton_.change, newton_.terms, trial);
         }
 
-        // The matrix depends only on the step size and method, so reuse it.
-        const bool refactor = !lu_.ready() || h != factored_step_ || method != factored_method_;
+        // The matrix depends only on the step size, the method and the switches, so reuse it.
+        const bool refactor = !lu_.ready() || flipped || h != factored_step_ || method != factored_method_;
         if (refactor) {
             matrix_ = mna_.matrix(terms_);
             lu_.factor(matrix_);
@@ -275,7 +293,19 @@ private:
             const Part& p = circuit_.parts[m.part];
             next_.rates.push_back((m.kind == Memory::Capacitor ? solution_.amperes[mna_.first_current(m.part)] : solution_.volts[p.a] - solution_.volts[p.b]) / m.value);
         }
+        for (const CoilGroup& core : cores_) {
+            std::vector<double> volts;
+            for (std::size_t k : core.coils) volts.push_back(solution_.volts[circuit_.parts[k].a] - solution_.volts[circuit_.parts[k].b]);
+            const std::vector<double> rates = core.rates(std::move(volts));
+            for (std::size_t i = 0; i < rates.size(); ++i) next_.rates[memory_of(core.coils[i])] = rates[i];
+        }
         return std::nullopt;
+    }
+
+    // Where the memory of a capacitor or coil is.
+    std::size_t memory_of(std::size_t part) const {
+        const auto it = std::find_if(memories_.begin(), memories_.end(), [&](const Memory& m) { return m.kind != Memory::Charge && m.part == part; });
+        return static_cast<std::size_t>(it - memories_.begin());
     }
 
     void note_states() {
@@ -361,16 +391,13 @@ private:
             for (std::size_t k = 0; k < current_peaks_.size(); ++k)
                 current_peaks_[k] = std::max(current_peaks_[k], std::abs(solution_.amperes[k]));
         }
-        for (std::size_t n = 0; n < result_.voltages.size(); ++n) result_.voltages[n].push_back(solution_.volts[n + 1]);
-        for (std::size_t k = 0; k < result_.currents.size(); ++k) result_.currents[k].push_back(solution_.amperes[k]);
+        for (std::size_t n = 0; n < result_.voltages.size(); ++n) result_.voltages[n].push_back(solution_.volts[shown_.nodes[n]]);
+        for (std::size_t k = 0; k < result_.currents.size(); ++k) result_.currents[k].push_back(solution_.amperes[shown_.currents[k]]);
         return std::nullopt;
     }
 
-    void start_from(const DcResult& dc) {
-        solution_.volts = {0.0};
-        for (const auto& v : dc.voltages) solution_.volts.push_back(v.volts);
-        solution_.amperes.clear();
-        for (const auto& c : dc.currents) solution_.amperes.push_back(c.amperes);
+    void start_from(const DcResult& dc, const Solution& solution) {
+        solution_ = solution;
         largest_voltage_ = largest_magnitude(solution_.volts);
         largest_current_ = largest_magnitude(solution_.amperes);
         result_.kcl_error = dc.kcl_error;
@@ -426,9 +453,11 @@ private:
         // Avoid a sliver of a step just before the end.
         const double gap = 1e-12 * settings_.stop;
         double next = settings_.stop;
-        for (const Part& p : circuit_.parts)
+        for (const Part& p : circuit_.parts) {
             if (is_source(p))
                 if (const auto corner = next_corner(p.waveform, time, gap)) next = std::min(next, *corner);
+            if (p.flips_at && *p.flips_at > time + gap) next = std::min(next, *p.flips_at);
+        }
         return next > settings_.stop - gap ? settings_.stop : next;
     }
 
@@ -458,6 +487,45 @@ private:
             if (auto failure = accept(time)) return failure;
         }
         return std::nullopt;
+    }
+
+    // A switch that flips starts the circuit anew: only capacitor voltages and the flux in the
+    // coils go on as they were. As at time zero, take backward Euler steps that are too short to
+    // change anything else. The first absorbs what jumps, such as the current of a coil that is cut off. More
+    // follow until the voltages stay as they are, since a coil in series with an open switch turns
+    // even a nanoampere that is left into a thousand volts. The last gives clean currents. Does
+    // nothing if no switch flips now.
+    MaybeFailure flip_switches(double& time) {
+        const double gap = 1e-12 * settings_.stop;
+        if (std::none_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& p) { return p.flips_at && std::abs(*p.flips_at - time) <= gap; }))
+            return std::nullopt;
+        const double h = instant(time), volts = largest_voltage_, amperes = largest_current_;
+        bool settling = true;
+        std::vector<double> before;  // node voltages
+        constexpr int most = 30;
+        for (int step = 0; step <= most; ++step) {
+            const bool trial = settling && step < most;
+            auto failure = solve_step(time + h, h, Method::BackwardEuler, trial);
+            // Far from the last solution the tangents may not lead anywhere.
+            if (failure && failure->code == Code::NoConvergence) failure = solve_step(time + h, h, Method::BackwardEuler, trial, true);
+            if (failure) return failure;
+            time += h;
+            if (!trial) break;
+            if (step == 0) note_instant_changes(time - h, h);
+            double change = before.empty() ? INFINITY : 0.0;
+            for (std::size_t n = 0; n < before.size(); ++n) change = std::max(change, std::abs(solution_.volts[n] - before[n]));
+            settling = !(change <= 1e-6 * volts);
+            before = solution_.volts;
+            guess_ = mna_.next_guess(solution_);
+            for (std::size_t m = 0; m < memories_.size(); ++m) {
+                memories_[m].state = next_.states[m];
+                memories_[m].rate = next_.rates[m];
+            }
+            history_ = {history_.back()};  // see charging()
+            largest_voltage_ = volts;  // the spike has no meaningful height
+            largest_current_ = amperes;
+        }
+        return accept(time);
     }
 
     // The error allowed in a charge. What matters is the voltage or current that goes with it. Where
@@ -559,28 +627,44 @@ private:
         for (std::size_t i = 0; i < signals.size(); ++i) signal_peaks_[i] = std::max(signal_peaks_[i], std::abs(signals[i]));
     }
 
+    // How much the step just solved changed each state. What cannot jump in coupled coils is the flux through
+    // each, but the current may move from one to another, as in a flyback converter. So count the
+    // current that would explain the change of flux.
+    std::vector<double> state_jumps() const {
+        std::vector<double> jumps;
+        for (std::size_t i = 0; i < memories_.size(); ++i) jumps.push_back(std::abs(next_.states[i] - memories_[i].state));
+        for (const CoilGroup& core : cores_) {
+            std::vector<double> amperes;
+            for (std::size_t k : core.coils) amperes.push_back(next_.states[memory_of(k)] - memories_[memory_of(k)].state);
+            const std::vector<double> flux = core.flux(amperes);
+            for (std::size_t i = 0; i < flux.size(); ++i) jumps[memory_of(core.coils[i])] = std::abs(flux[i]) / circuit_.parts[core.coils[i]].value;
+        }
+        return jumps;
+    }
+
     // A capacitor voltage or coil current that changes in no time at all needs a
     // huge current or voltage. Junctions can do that, since they conduct without
-    // limit forwards and block almost perfectly backwards, and so can op-amps. Backward Euler finds
+    // limit forwards and block almost perfectly backwards, and so can switches and op-amps. Backward Euler finds
     // where the change ends, since the way there is soon forgotten, but the
     // spike itself has no meaningful height. Say so, once per part.
     void note_instant_changes(double time, double h) {
+        const std::vector<double> jumps = state_jumps();
         // A capacitor that shares a little of its charge with the junctions around it, which start
         // empty, is no cause for alarm.
         double shared = 0.0;
         for (std::size_t i = 0; i < memories_.size(); ++i)
-            if (memories_[i].kind == Memory::Charge) shared += std::abs(next_.states[i] - memories_[i].state);
+            if (memories_[i].kind == Memory::Charge) shared += jumps[i];
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Memory& m = memories_[i];
             if (m.kind == Memory::Charge) continue;  // too small to matter
             const bool capacitor = m.kind == Memory::Capacitor;
             const double size = std::max(peaks_.empty() ? std::abs(m.state) : peaks_[i], 1e-3 * (capacitor ? largest_voltage_ : largest_current_));
             const double dust = capacitor ? dust_scale : 1e-9;
-            if (std::abs(next_.states[i] - m.state) <= std::max(0.01 * size, dust)) continue;
-            if (capacitor && std::abs(next_.states[i] - m.state) * m.value <= 1.01 * shared) continue;
+            if (jumps[i] <= std::max(0.01 * size, dust)) continue;
+            if (capacitor && jumps[i] * m.value <= 1.01 * shared) continue;
             const Part& p = circuit_.parts[m.part];
             // Nor is a coil that only does what the sources ask of it.
-            if (!capacitor && std::abs(next_.states[i] - m.state) * m.value <= 10.0 * expected_voltage_ * h) continue;
+            if (!capacitor && jumps[i] * m.value <= 10.0 * expected_voltage_ * h) continue;
             // Straight across a source or an op-amp's output is different: it simply takes that voltage.
             const bool across_source = std::any_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& s) {
                 const auto [from, to] = current_path(s);
@@ -593,7 +677,7 @@ private:
             result_.diagnostics.push_back(
                 {Severity::Warning, Code::Unrealistic,
                  capacitor ? p.name + " charges or discharges instantly at " + at(time) +
-                                   ", because no resistance limits its current through a diode, transistor or op-amp; add a resistor in series"
+                                   ", because no resistance limits its current through a diode, transistor, switch or op-amp; add a resistor in series"
                              : "the current of " + p.name + " is cut off instantly at " + at(time) +
                                    ", which would make a large voltage spike; give it another path, such as a diode across the coil",
                  p.line, {p.name}, {}});
@@ -650,7 +734,8 @@ private:
         bool after_corner = true;
         bool ringing = false;
         int jumps_in_a_row = 0;
-        if (auto failure = find_rates_after_corner(0.0)) return failure;
+        if (auto failure = flip_switches(time)) return failure;
+        if (auto failure = find_rates_after_corner(time)) return failure;
         while (time < stop && !captured_) {
             const double left = target - time;
             h = std::min(h, max_step);
@@ -713,6 +798,7 @@ private:
             h *= std::clamp(factor, 0.3, terms_.charging.empty() ? 3.0 : 2.0);
             after_corner = false;
             if (lands && time < stop) {
+                if (auto failure = flip_switches(time)) return failure;
                 target = corner_after(time);
                 after_corner = true;
                 if (auto failure = find_rates_after_corner(time)) return failure;
@@ -740,6 +826,8 @@ private:
     Point next_;                  // the step being tried
     Solution solution_;
     Newton newton_;
+    const Shown shown_;
+    const std::vector<CoilGroup> cores_;  // the coupled coils
     const bool nonlinear_;
     SparseMatrix matrix_;  // this and lu_: linear circuits only
     Factors lu_;
@@ -779,6 +867,14 @@ double settling_time(const Circuit& circuit) {
         std::vector<double> out(n, 0.0);
         for (std::size_t i = 0; i < n; ++i)
             for (std::size_t k = a.begin(i); k < a.end(i); ++k) out[i] -= (with_storage.value(k) - a.value(k)) * y[a.column(k)];
+        // Not for coils: Mna divides their rows by a large slope. Theirs is v - L di/dt = 0.
+        for (std::size_t k = 0; k < circuit.parts.size(); ++k)
+            if (circuit.parts[k].kind == PartKind::Inductor) out[*mna.branch_row(k)] = circuit.parts[k].value * y[*mna.branch_row(k)];
+        for (const Coupling& c : circuit.couplings) {
+            const std::size_t first = *mna.branch_row(c.first), second = *mna.branch_row(c.second);
+            out[first] += c.mutual * y[second];
+            out[second] += c.mutual * y[first];
+        }
         return lu.solve(out);
     };
     const auto dot = [](const std::vector<double>& p, const std::vector<double>& q) {

@@ -40,6 +40,8 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::OpAmp: return "opamp";
         case komvos::PartKind::Nmos: return "nmos";
         case komvos::PartKind::Pmos: return "pmos";
+        case komvos::PartKind::Pnp: return "pnp";
+        case komvos::PartKind::Switch: return "switch";
     }
     return "?";
 }
@@ -89,6 +91,7 @@ komvos::TransientSettings transient_settings(const komvos::ParseResult& parsed, 
         settings.stop = stop == 0.0 ? komvos::suggest_stop_time(parsed.circuit) : stop;
         settings.start = steady ? komvos::Start::SteadyState : komvos::Start::InitialConditions;
     }
+    settings.max_points = 200'000;    // a few seconds
     settings.max_values = 5'000'000;  // 40 MB, copied once on its way to the page
     return settings;
 }

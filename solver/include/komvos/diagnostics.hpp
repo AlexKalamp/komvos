@@ -15,6 +15,7 @@ enum class Code {
     DuplicateName,
     Unsupported,
     UnknownModel,
+    UnknownPart,
     EmptyCircuit,
     // Checking the circuit
     NoGround,

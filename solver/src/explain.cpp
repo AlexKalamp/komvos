@@ -17,9 +17,9 @@ std::vector<Equations::Unknown> unknowns(const Circuit& circuit, const Mna& mna)
     return out;
 }
 
-void add_matrix(Equations& out, const Circuit& circuit, const Mna& mna, const std::vector<Complex>& slope,
-                const std::vector<ComplexTransistorLine>& transistors) {
-    for (const Mna::Entry& e : mna.entries(slope, transistors)) out.entries.push_back({circuit.parts[e.part].name, e.row, e.col, e.value});
+void add_matrix(Equations& out, const Mna& mna, const std::vector<Complex>& slope,
+                const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) {
+    for (const Mna::Entry& e : mna.entries(slope, transistors, mutual)) out.entries.push_back({e.part, e.row, e.col, e.value});
 }
 
 // The known side, one part at a time. A line i = slope (v - start) + offset has
@@ -44,7 +44,12 @@ void add_known(Equations& out, const Circuit& circuit, const Mna& mna, const Ter
             leaves(p.c, -collector - base);
             continue;
         }
-        const double known = terms.offset[k] - terms.slope[k] * terms.start[k];
+        double known = terms.offset[k] - terms.slope[k] * terms.start[k];
+        for (std::size_t c = 0; c < circuit.couplings.size(); ++c) {
+            const Coupling& pair = circuit.couplings[c];
+            if (pair.first == k) known -= terms.mutual[c] * terms.start[pair.second];
+            if (pair.second == k) known -= terms.mutual[c] * terms.start[pair.first];
+        }
         if (const auto row = mna.branch_row(k)) {
             add(*row, known);
         } else {
@@ -64,7 +69,7 @@ Equations from_capture(const Circuit& circuit, const Capture& capture, Status st
     std::vector<ComplexTransistorLine> transistors;
     for (const TransistorLine& t : capture.terms.transistors)
         transistors.push_back({t.vbe, t.vbc, t.collector, t.base, t.collector_vbe, t.collector_vbc, t.base_vbe, t.base_vbc});
-    add_matrix(out, circuit, mna, {capture.terms.slope.begin(), capture.terms.slope.end()}, transistors);
+    add_matrix(out, mna, {capture.terms.slope.begin(), capture.terms.slope.end()}, transistors, {capture.terms.mutual.begin(), capture.terms.mutual.end()});
     add_known(out, circuit, mna, capture.terms);
     out.solution.assign(capture.solution.volts.begin() + 1, capture.solution.volts.end());
     for (std::size_t k = 0; k < circuit.parts.size(); ++k)
@@ -105,7 +110,7 @@ Equations explain_ac(const Circuit& circuit, double frequency, const DcSettings&
     out.status = out.diagnostics.empty() ? Status::Solved : Status::Warning;
     const Mna& mna = signal.mna(point->capacitor_branches);
     out.unknowns = unknowns(circuit, mna);
-    add_matrix(out, circuit, mna, signal.slopes(frequency, point->capacitor_branches), signal.transistors(frequency));
+    add_matrix(out, mna, signal.slopes(frequency, point->capacitor_branches), signal.transistors(frequency), signal.mutual(frequency));
     for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
         const Part& p = circuit.parts[k];
         if (!is_source(p) || p.ac_amplitude == 0.0) continue;

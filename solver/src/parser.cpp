@@ -4,6 +4,7 @@
 #include <optional>
 #include <utility>
 
+#include "coils.hpp"
 #include "komvos/netlist.hpp"
 #include "komvos/value.hpp"
 
@@ -64,6 +65,8 @@ public:
             error(Code::EmptyCircuit, "the circuit has no parts");
         }
         attach_models();
+        attach_couplings();
+        add_series_resistance();
         std::stable_sort(result_.errors.begin(), result_.errors.end(),
                          [](const Diagnostic& p, const Diagnostic& q) { return p.line < q.line; });
         return std::move(result_);
@@ -123,7 +126,7 @@ private:
 
     // .model name type(key=value key=value), where the brackets are optional.
     void read_model(std::string_view line) {
-        const std::string form = "expected '.model name D(IS=value N=value ...)', '.model name NPN(IS=value BF=value BR=value ...)', '.model name NMOS(VTO=value KP=value LAMBDA=value ...)', the same with PMOS, or '.model name OPAMP(GAIN=value LOW=value HIGH=value)'";
+        const std::string form = "expected '.model name D(IS=value N=value ...)', '.model name NPN(IS=value BF=value BR=value ...)', '.model name NMOS(VTO=value KP=value LAMBDA=value ...)', the same with PNP or PMOS, or '.model name OPAMP(GAIN=value LOW=value HIGH=value)'";
         const auto words = split(line);
         if (words.size() < 2 || !is_name(words[1])) return error(Code::Syntax, ".model: " + form);
         const std::string name(words[1]);
@@ -146,10 +149,10 @@ private:
         const auto tokens = split(text);
         if (tokens.size() < 3) return error(Code::Syntax, "model " + name + ": " + form);
         const std::string type = lower(tokens[2]);
-        const bool diode = type == "d", transistor = type == "npn", opamp = type == "opamp", mosfet = type == "nmos" || type == "pmos";
+        const bool diode = type == "d", transistor = type == "npn" || type == "pnp", opamp = type == "opamp", mosfet = type == "nmos" || type == "pmos";
         if (!diode && !transistor && !opamp && !mosfet)
-            return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D, NPN, NMOS, PMOS and OPAMP are");
-        model.kind = diode ? PartKind::Diode : transistor ? PartKind::Npn : opamp ? PartKind::OpAmp : type == "nmos" ? PartKind::Nmos : PartKind::Pmos;
+            return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D, NPN, PNP, NMOS, PMOS and OPAMP are");
+        model.kind = diode ? PartKind::Diode : type == "npn" ? PartKind::Npn : type == "pnp" ? PartKind::Pnp : opamp ? PartKind::OpAmp : type == "nmos" ? PartKind::Nmos : PartKind::Pmos;
         Model& v = model.values;
         if (transistor) {
             v.saturation = 1e-16;
@@ -163,6 +166,8 @@ private:
         };
         const std::vector<Parameter> parameters =
             diode ? std::vector<Parameter>{{"IS", &v.saturation, Allowed::Positive}, {"N", &v.emission, Allowed::Positive},
+                                           {"RS", &model.resistance, Allowed::NotNegative}, {"BV", &v.breakdown, Allowed::Positive},
+                                           {"IBV", &v.breakdown_current, Allowed::Positive},
                                            {"TT", &v.transit, Allowed::NotNegative}, {"CJO", &v.junction.capacitance, Allowed::NotNegative},
                                            {"VJ", &v.junction.potential, Allowed::Positive}, {"M", &v.junction.grading, Allowed::Grading}}
             : transistor ? std::vector<Parameter>{{"IS", &v.saturation, Allowed::Positive}, {"BF", &v.forward_gain, Allowed::Positive},
@@ -202,19 +207,124 @@ private:
     void attach_models() {
         for (const auto& [index, model] : wanted_models_) {
             Part& part = result_.circuit.parts[index];
-            const char* wanted = part.kind == PartKind::Diode ? "a diode (D)" : part.kind == PartKind::Npn ? "a transistor (NPN)" : part.kind == PartKind::OpAmp ? "an op-amp (OPAMP)" : "a MOSFET (NMOS or PMOS)";
+            const char* wanted = part.kind == PartKind::Diode ? "a diode (D)" : is_bipolar(part) ? "a transistor (NPN or PNP)" : part.kind == PartKind::OpAmp ? "an op-amp (OPAMP)" : "a MOSFET (NMOS or PMOS)";
             const auto it = models_.find(lower(model));
             line_ = part.line;
-            // Only the model says which kind of MOSFET this is.
+            // Only the model says which kind of MOSFET or bipolar transistor this is.
             if (is_mosfet(part) && it != models_.end() && it->second.kind == PartKind::Pmos) part.kind = PartKind::Pmos;
+            if (is_bipolar(part) && it != models_.end() && it->second.kind == PartKind::Pnp) part.kind = PartKind::Pnp;
             if (it == models_.end())
                 error(Code::UnknownModel, part.name + ": there is no .model line for " + quoted(model), {part.name});
             else if (it->second.kind && *it->second.kind != part.kind)
                 error(Code::UnknownModel, part.name + ": " + quoted(model) + " is not " + wanted + " model",
                       {part.name});
-            else
+            else {
                 part.model = it->second.values;
+                if (it->second.resistance > 0.0) series_.push_back({index, it->second.resistance});
+            }
         }
+    }
+
+    // Also after the last line, because the coils may come after their coupling.
+    void attach_couplings() {
+        Circuit& circuit = result_.circuit;
+        const auto fits = result_.errors.size();
+        for (const WantedCoupling& w : wanted_couplings_) {
+            line_ = w.line;
+            const auto find = [&](const std::string& coil) -> std::optional<std::size_t> {
+                for (std::size_t k = 0; k < circuit.parts.size(); ++k)
+                    if (circuit.parts[k].kind == PartKind::Inductor && lower(circuit.parts[k].name) == lower(coil)) return k;
+                error(Code::UnknownPart, w.name + ": there is no coil " + quoted(coil), {w.name});
+                return std::nullopt;
+            };
+            const auto first = find(w.first), second = find(w.second);
+            if (!first || !second) continue;
+            const auto same = std::find_if(circuit.couplings.begin(), circuit.couplings.end(), [&](const Coupling& c) {
+                return std::minmax(c.first, c.second) == std::minmax(*first, *second);
+            });
+            if (same != circuit.couplings.end()) {
+                error(Code::DuplicateName, w.name + ": " + w.first + " and " + w.second + " are already coupled on line " + std::to_string(same->line), {w.name});
+                continue;
+            }
+            const double mutual = w.strength * std::sqrt(circuit.parts[*first].value) * std::sqrt(circuit.parts[*second].value);
+            circuit.couplings.push_back({w.name, *first, *second, mutual, w.line});
+        }
+        if (result_.errors.size() != fits) return;
+        for (const auto& group : coupled_coils(circuit)) {
+            if (group.possible()) continue;
+            std::vector<std::string> names;
+            std::string list;
+            for (const Coupling& c : circuit.couplings)
+                if (std::find(group.coils.begin(), group.coils.end(), c.first) != group.coils.end()) {
+                    list += (names.empty() ? "" : ", ") + c.name;
+                    names.push_back(c.name);
+                    line_ = c.line;
+                }
+            error(Code::InvalidValue, "the couplings " + list + " contradict each other: two coils that are both close to a third must be close to "
+                                      "each other as well; couple every pair", std::move(names));
+        }
+    }
+
+    // Puts a resistor inside each part that has one. New parts go last, so that indices stay valid.
+    void add_series_resistance() {
+        Circuit& circuit = result_.circuit;
+        for (const auto& [index, ohms] : series_) {
+            Part resistor;
+            resistor.name = circuit.parts[index].name + ".rs";
+            resistor.line = circuit.parts[index].line;
+            resistor.value = ohms;
+            resistor.a = circuit.nodes.size();
+            resistor.b = circuit.parts[index].b;
+            circuit.nodes.push_back(resistor.name);
+            circuit.parts[index].b = resistor.a;
+            circuit.parts.push_back(std::move(resistor));
+        }
+    }
+
+    void read_coupling(const std::string& name, const std::vector<std::string_view>& tokens) {
+        if (tokens.size() != 4) return error(Code::Syntax, name + ": expected '" + name + " coil coil coupling', as in K1 L1 L2 0.98", {name});
+        const auto strength = parse_value(tokens[3]);
+        if (!strength) return bad_value(name, tokens[3]);
+        if (!(*strength > 0.0 && *strength < 1.0))
+            return error(Code::InvalidValue, name + ": the coupling must be above 0 and below 1; a good transformer has about 0.99", {name});
+        if (lower(tokens[1]) == lower(tokens[2])) return error(Code::InvalidValue, name + ": a coil cannot be coupled to itself", {name});
+        wanted_couplings_.push_back({name, std::string(tokens[1]), std::string(tokens[2]), *strength, line_});
+    }
+
+    // What follows the nodes of a switch.
+    bool read_switch(const std::string& name, const std::vector<std::string_view>& tokens, Part& out) {
+        const std::string position = lower(tokens[3]);
+        bool good = position == "open" || position == "closed";
+        std::optional<double> at, on, off;
+        for (std::size_t i = 4; i < tokens.size() && good; ++i) {
+            const std::size_t equals = tokens[i].find('=');
+            const std::string key = lower(tokens[i].substr(0, equals));
+            std::optional<double>* const target = key == "at" ? &at : key == "ron" ? &on : key == "roff" ? &off : nullptr;
+            good = target && !*target && equals != std::string_view::npos;
+            if (!good) break;
+            *target = parse_value(tokens[i].substr(equals + 1));
+            if (!*target) {
+                bad_value(name, tokens[i].substr(equals + 1));
+                return false;
+            }
+        }
+        if (!good) {
+            error(Code::Syntax, name + ": expected '" + name + " node node OPEN|CLOSED [AT=seconds] [RON=ohms] [ROFF=ohms]'", {name});
+            return false;
+        }
+        const double closed = on.value_or(10e-3), open = off.value_or(1e12);
+        std::string problem;
+        if (at && *at < 0.0) problem = "the time at which it flips cannot be negative";
+        else if (!(closed > 0.0) || !std::isfinite(1.0 / closed)) problem = "the resistance when closed must be greater than zero";
+        else if (!(open > closed)) problem = "the resistance when open must be larger than when closed";
+        if (!problem.empty()) {
+            error(Code::InvalidValue, name + ": " + problem, {name});
+            return false;
+        }
+        out.value = position == "open" ? open : closed;
+        out.flipped_value = position == "open" ? closed : open;
+        out.flips_at = at;
+        return true;
     }
 
     void read_part(const std::vector<std::string_view>& tokens, std::string_view line) {
@@ -230,22 +340,28 @@ private:
             case 'q': part.kind = PartKind::Npn; break;
             case 'm': part.kind = PartKind::Nmos; break;  // or PMOS: see attach_models
             case 'x': part.kind = PartKind::OpAmp; break;
+            case 's': part.kind = PartKind::Switch; break;
+            case 'k': break;  // a coupling: see below
             default:
-                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M or X");
+                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M, X, S or K");
         }
         if (name.size() < 2 || !is_name(name))
             return error(Code::Syntax, quoted(name) + " is not a valid part name: use a letter for the type, then "
                                        "letters, digits or '_', as in R1");
         if (const auto [it, added] = part_lines_.emplace(lower(name), line_); !added)
             return error(Code::DuplicateName, name + " is already used on line " + std::to_string(it->second), {name});
+        if (lower(name).front() == 'k') return read_coupling(name, tokens);
 
         const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
         const bool stores = part.kind == PartKind::Capacitor || part.kind == PartKind::Inductor;
+        const bool coil = part.kind == PartKind::Inductor, flips = part.kind == PartKind::Switch;
         const bool diode = part.kind == PartKind::Diode, transistor = part.kind == PartKind::Npn, opamp = part.kind == PartKind::OpAmp, mosfet = is_mosfet(part);
         const std::string form = diode        ? name + " anode cathode model"
                                  : transistor ? name + " collector base emitter model"
                                  : mosfet     ? name + " drain gate source [body] model"
                                  : opamp      ? name + " in+ in- out model"
+                                 : flips      ? name + " node node OPEN|CLOSED [AT=seconds]"
+                                 : coil       ? name + " node node value [IC=value] [RS=value]"
                                               : name + " node node " + (source ? "[DC] value [AC amplitude [degrees]]" : stores ? "value [IC=value]" : "value");
         const std::size_t nodes = transistor || opamp || mosfet ? 3 : 2;
         if (tokens.size() < nodes + 2) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
@@ -264,6 +380,8 @@ private:
             if (with_body && !same_node(tokens[3], tokens[4]))
                 return error(Code::Unsupported, name + ": the body must be joined to the source, so write the same node for both", {name});
             wanted_models_.push_back({result_.circuit.parts.size(), std::string(tokens.back())});
+        } else if (flips) {
+            if (!read_switch(name, tokens, part)) return;
         } else if (source) {
             const std::size_t rest = static_cast<std::size_t>(tokens[3].data() - line.data());
             std::string_view waveform = line.substr(rest);
@@ -275,7 +393,7 @@ private:
             if (ac == tokens.begin() + 3) part.waveform = Dc{0.0};
             else if (!read_waveform(name, waveform, form, part.waveform)) return;
         } else {
-            if (tokens.size() > (stores ? 5u : 4u)) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
+            if (tokens.size() > (coil ? 6u : stores ? 5u : 4u)) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
             const auto value = parse_value(tokens[3]);
             if (!value) return bad_value(name, tokens[3]);
             // The second test catches values so small that 1/value overflows.
@@ -286,12 +404,18 @@ private:
                 return error(Code::InvalidValue, name + ": " + quantity + " must be greater than zero", {name});
             }
             part.value = *value;
-            if (tokens.size() == 5) {
-                if (!lower(tokens[4]).starts_with("ic="))
+            std::optional<double> resistance;
+            for (std::size_t i = 4; i < tokens.size(); ++i) {
+                const std::string key = lower(tokens[i].substr(0, 3));
+                auto& target = key == "rs=" ? resistance : part.initial;
+                if ((key != "ic=" && !(coil && key == "rs=")) || target)
                     return error(Code::Syntax, name + ": expected '" + form + "'", {name});
-                part.initial = parse_value(tokens[4].substr(3));
-                if (!part.initial) return bad_value(name, tokens[4].substr(3));
+                target = parse_value(tokens[i].substr(3));
+                if (!target) return bad_value(name, tokens[i].substr(3));
             }
+            if (resistance && (*resistance < 0.0 || (*resistance > 0.0 && !std::isfinite(1.0 / *resistance))))
+                return error(Code::InvalidValue, name + ": the resistance cannot be negative", {name});
+            if (resistance && *resistance > 0.0) series_.push_back({result_.circuit.parts.size(), *resistance});
         }
 
         part.name = name;
@@ -403,6 +527,7 @@ private:
     struct NamedModel {
         std::optional<PartKind> kind;  // empty if its line has an error of its own
         Model values;
+        double resistance = 0.0;  // RS of a diode, in ohms
         int line = 0;
     };
     std::map<std::string, NamedModel> models_;
@@ -411,6 +536,17 @@ private:
         std::string model;
     };
     std::vector<WantedModel> wanted_models_;
+    struct WantedCoupling {
+        std::string name, first, second;
+        double strength;
+        int line;
+    };
+    std::vector<WantedCoupling> wanted_couplings_;
+    struct Series {
+        std::size_t part;  // index in Circuit::parts
+        double ohms;
+    };
+    std::vector<Series> series_;
     int line_ = 0;
 };
 

@@ -72,6 +72,7 @@ struct PartCurrent {
 struct DcResult {
     Status status = Status::Failed;
     std::vector<Diagnostic> diagnostics;
+    // Without what the parser added inside a part: see is_internal.
     std::vector<NodeVoltage> voltages;  // every node except ground
     std::vector<PartCurrent> currents;  // every part, in netlist order
     std::size_t unknowns = 0;

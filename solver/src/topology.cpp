@@ -28,6 +28,11 @@ private:
     std::vector<std::size_t> parent_;
 };
 
+// Leaves out nodes and resistors inside a part, which nobody drew.
+void add_name(std::vector<std::string>& names, const std::string& name) {
+    if (!is_internal(name)) names.push_back(name);
+}
+
 std::string list(const std::vector<std::string>& names) {
     constexpr std::size_t shown = 8;
     std::string out;
@@ -56,16 +61,20 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
         bool has_current_source = false;
         bool has_capacitor = false;
         bool has_opamp = false;
+        bool has_winding = false;  // of a transformer
         bool has_gate = false;  // of a MOSFET that is not itself part of the island
     };
     std::map<std::size_t, Island> islands;  // by group
     for (NodeId n = 1; n < circuit.nodes.size(); ++n)
-        if (groups.find(n) != groups.find(ground)) islands[groups.find(n)].nodes.push_back(circuit.nodes[n]);
+        if (groups.find(n) != groups.find(ground)) add_name(islands[groups.find(n)].nodes, circuit.nodes[n]);
     for (const Part& p : circuit.parts) {
         const auto add = [&](std::size_t group) {
             const auto it = islands.find(group);
             if (it == islands.end()) return;
-            it->second.parts.push_back(p.name);
+            add_name(it->second.parts, p.name);
+            it->second.has_winding |= std::any_of(circuit.couplings.begin(), circuit.couplings.end(), [&](const Coupling& c) {
+                return &p == &circuit.parts[c.first] || &p == &circuit.parts[c.second];
+            });
             it->second.has_current_source |= p.kind == PartKind::CurrentSource;
             it->second.has_capacitor |= !joins(p) && p.kind == PartKind::Capacitor;
             it->second.has_opamp |= p.kind == PartKind::OpAmp;
@@ -86,6 +95,8 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
                        ? ", because the gate of a MOSFET carries no current; connect it to something that sets its voltage"
                    : island.has_capacitor
                        ? " for steady current, which capacitors block; add a resistor to ground"
+                   : island.has_winding
+                       ? ", because a transformer passes no current from one side to the other; both sides of a transformer need a ground"
                    : island.has_opamp
                        ? ", because the inputs of an op-amp carry no current; connect them to something that sets their voltage"
                        : "; connect them to the rest of the circuit";

@@ -353,7 +353,7 @@ def switch_values():
 
 
 def transformer_dc():
-    return {"in": F(5), "p": F(10, 102), "s": F(0)}, {"V1": F(-5, 102)}
+    return {"in": F(5), "p": F(10, 102), "s": F(0)}, {"V1": F(-5, 102), "L1": F(5, 102), "L2": F(0)}
 
 
 EXACT = {

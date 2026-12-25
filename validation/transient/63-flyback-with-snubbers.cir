@@ -1,0 +1,23 @@
+* The same converter with a resistor and capacitor across the MOSFET and the diode D1, as real ones have,
+* to damp the ringing. Added after 60-flyback-converter turned out to ring for ever, and before Komvos ran it.
+* Shorter, because ngspice gives up at 116 us.
+V1 vin 0 12
+V2 g 0 PULSE(0 10 0 50n 50n 4u 10u)
+L1 vin d 50u RS=50m
+L2 0 s 50u RS=50m
+K1 L1 L2 0.98
+M1 d g 0 0 MX
+D2 d c DX
+C2 c 0 10n
+R2 c vin 2.2k
+D1 s out DX
+C1 out 0 10u
+R1 out 0 50
+R3 d x 100
+C3 x 0 1n
+R4 s y 100
+C4 y out 470p
+.model MX NMOS(VTO=3 KP=5 CGS=500p CGD=30p)
+.model DX D(IS=100n N=1.1 RS=20m CJO=200p VJ=0.5 M=0.4)
+.tran 200n 50u uic
+.end

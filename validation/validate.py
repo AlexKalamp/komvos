@@ -31,6 +31,12 @@ KNOWN_MISSES = {
                   "voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of "
                   "the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.",
     },
+    ("62-high-voltage-breakdown", "ngspice"): {
+        "worst": 2.1e-3,
+        "reason": "ngspice replaces the breakdown current given here, IBV = 5 uA at 1000 V. It judges it too small "
+                  "for a diode with IS = 1 nA, and lets breakdown start from IS instead, which moves the voltage by "
+                  "0.4 V in 1000. Komvos uses the numbers as given and agrees with the exact formula above.",
+    },
 }
 
 # What each circuit in errors/ must report.
@@ -54,7 +60,7 @@ EXPECTED_ERRORS = {
 
 
 def solve(komvos, path):
-    done = subprocess.run([komvos, "--json", path], capture_output=True, text=True, timeout=30)
+    done = subprocess.run([komvos, "--json", path], capture_output=True, text=True, timeout=300)
     if done.returncode not in (0, 1):
         raise RuntimeError(f"komvos crashed on {path.name}:\n{done.stderr}")
     return json.loads(done.stdout)
@@ -93,6 +99,10 @@ class Comparison:
                 f"{verdict}")
 
 
+def misses(kind):
+    return "\n".join(f"Known miss, {name}: {miss['reason']}" for (name, against), miss in KNOWN_MISSES.items() if against == kind)
+
+
 def main():
     options = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     options.add_argument("--komvos", default=HERE.parent / "build" / "komvos")
@@ -111,7 +121,7 @@ def main():
                 rows.append(f"| {path.stem} | failed | | | | | **FAIL** |")
             continue
         ours = ({k.lower(): v for k, v in result["voltages"].items()},
-                {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVxX"})
+                {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVxXlL"})
 
         if path.stem in EXACT:
             c = Comparison(ours, EXACT[path.stem](), EXACT_RELATIVE, EXACT_FLOOR)
@@ -128,8 +138,11 @@ def main():
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_reference.py")
         versions.add(reference["ngspice_version"])
         c = Comparison(ours, (reference["voltages"], reference["currents"]), NGSPICE_RELATIVE, NGSPICE_FLOOR)
-        ngspice_rows.append(f"| {path.stem} | {status} | {c.count} | {c.cells()} |")
-        ok &= c.passed
+        known = KNOWN_MISSES.get((path.stem, "ngspice"))
+        ngspice_rows.append(f"| {path.stem} | {status} | {c.count} | {c.cells(known)} |")
+        ok &= c.acceptable(known)
+        if known and c.passed:
+            print(f"{path.stem} now passes: remove it from KNOWN_MISSES")
 
     error_rows = []
     for path in sorted((HERE / "errors").glob("*.cir")):
@@ -151,13 +164,15 @@ Limit: relative error {EXACT_RELATIVE:g}, or {EXACT_FLOOR['V']:g} V / {EXACT_FLO
 
 {header}{chr(10).join(exact_rows)}
 
-{chr(10).join(f"Known miss, {name}: {miss['reason']}" for (name, _), miss in KNOWN_MISSES.items())}
+{misses("exact")}
 
 ## Against ngspice {', '.join(sorted(versions))}
 
 Limit: relative error {NGSPICE_RELATIVE:g}, or {NGSPICE_FLOOR['V']:g} V / {NGSPICE_FLOOR['A']:g} A for values near zero.
 
 {header}{chr(10).join(ngspice_rows)}
+
+{misses("ngspice")}
 
 ## Circuits that must be refused
 

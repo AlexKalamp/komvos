@@ -187,8 +187,8 @@ TEST_CASE("model lines: every mistake is reported clearly") {
     CHECK(codes("D1 a 0 DX\n") == Codes{Code::UnknownModel});
     CHECK(codes("D1 a 0 QX\n" + models) == Codes{Code::UnknownModel});
     CHECK(codes("Q1 a b 0 DX\n" + models) == Codes{Code::UnknownModel});
-    CHECK(codes("D1 a 0 DX\n.model DX D(RS=1)\n") == Codes{Code::Unsupported});
-    CHECK(codes("Q1 a b 0 P\n.model P PNP(BF=10)\n") == Codes{Code::Unsupported});
+    CHECK(codes("D1 a 0 DX\n.model DX D(EG=1)\n") == Codes{Code::Unsupported});
+    CHECK(codes("Q1 a b 0 P\n.model P NJF(BETA=10)\n") == Codes{Code::Unsupported});
     CHECK(codes("D1 a 0 DX\n.model DX D(IS=0)\n") == Codes{Code::InvalidValue});
     CHECK(codes("D1 a 0 DX\n.model DX D(IS=abc)\n") == Codes{Code::InvalidValue});
     CHECK(codes("D1 a 0 DX\n.model DX D(IS)\n") == Codes{Code::Syntax});

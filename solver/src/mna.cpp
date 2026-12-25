@@ -38,6 +38,22 @@ std::vector<CurrentName> current_names(const Circuit& circuit) {
     return names;
 }
 
+Shown::Shown(const Circuit& circuit) {
+    for (NodeId n = 1; n < circuit.nodes.size(); ++n) {
+        if (is_internal(circuit.nodes[n])) continue;
+        node_names.push_back(circuit.nodes[n]);
+        nodes.push_back(n);
+    }
+    std::size_t current = 0;
+    const std::vector<CurrentName> all = komvos::current_names(circuit);
+    for (const Part& p : circuit.parts)
+        for (std::size_t i = 0; i < (is_transistor(p) ? 3u : 1u); ++i, ++current) {
+            if (is_internal(p.name)) continue;
+            current_names.push_back(all[current]);
+            currents.push_back(current);
+        }
+}
+
 std::vector<double> volts_across(const Circuit& circuit, const std::vector<double>& node_volts) {
     std::vector<double> out;
     for (const Part& p : circuit.parts) {
@@ -69,7 +85,7 @@ std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const std:
             out.push_back({Severity::Warning, Code::Unrealistic,
                            p.name + " would carry " + text + " A, because nothing limits its current; add a resistor in series",
                            p.line, {p.name}, {}});
-        } else if (volts[k] > most_volts) {
+        } else if (volts[k] > most_volts && p.model.breakdown == 0.0) {
             std::snprintf(text, sizeof text, "%.0f", volts[k]);
             out.push_back({Severity::Warning, Code::Unrealistic,
                            p.name + " would have " + text + " V across it, where a real one breaks down; "
@@ -95,7 +111,8 @@ Mna::Mna(const Circuit& circuit, bool capacitor_branches)
     const std::vector<double> any(circuit.parts.size(), 1.0);
     const std::vector<TransistorLine> lines(static_cast<std::size_t>(
         std::count_if(circuit.parts.begin(), circuit.parts.end(), [](const Part& p) { return is_transistor(p); })));
-    stamp(any, lines, true, [&](std::size_t, std::size_t row, std::size_t col, double) { columns[row].push_back(col); });
+    const std::vector<double> mutual(circuit.couplings.size(), 1.0);
+    stamp(any, lines, mutual, true, [&](std::size_t, std::size_t row, std::size_t col, double) { columns[row].push_back(col); });
     Pattern pattern{size_, {0}, {}};
     for (auto& row : columns) {
         std::sort(row.begin(), row.end());
@@ -108,15 +125,16 @@ Mna::Mna(const Circuit& circuit, bool capacitor_branches)
         const auto last = pattern.column.begin() + static_cast<std::ptrdiff_t>(pattern.row_start[row + 1]);
         return static_cast<std::size_t>(std::lower_bound(first, last, col) - pattern.column.begin());
     };
-    stamp(any, lines, true, [&](std::size_t, std::size_t row, std::size_t col, double) { places_.push_back(place(row, col)); });
+    stamp(any, lines, mutual, true, [&](std::size_t, std::size_t row, std::size_t col, double) { places_.push_back(place(row, col)); });
     for (std::size_t i = 0; i < voltages_; ++i) diagonal_.push_back(place(i, i));
     pattern_ = std::make_shared<const Pattern>(std::move(pattern));
 }
 
 Terms Mna::dc_terms() const {
     Terms terms;
+    terms.mutual.assign(circuit_.couplings.size(), 0.0);
     for (const Part& p : circuit_.parts) {
-        terms.slope.push_back(p.kind == PartKind::Resistor ? 1.0 / p.value : 0.0);
+        terms.slope.push_back(p.kind == PartKind::Resistor ? 1.0 / p.value : p.kind == PartKind::Switch ? p.value : 0.0);
         terms.start.push_back(0.0);
         terms.offset.push_back(is_source(p) ? value_at(p.waveform, 0.0) : 0.0);
     }
@@ -124,7 +142,7 @@ Terms Mna::dc_terms() const {
 }
 
 template <class T, class Add>
-void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, bool scaled, Add&& add_entry) const {
+void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<T>& mutual, bool scaled, Add&& add_entry) const {
     // Ground has no row or column: its voltage is 0 by definition and its
     // current balance follows from all the others.
     std::size_t transistor = 0;
@@ -176,27 +194,34 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<
             add(p.b, p.a, -slope[k]);
         }
     }
+    for (std::size_t c = 0; c < circuit_.couplings.size(); ++c) {
+        const Coupling& coupling = circuit_.couplings[c];
+        const std::size_t first = branch_row_[coupling.first], second = branch_row_[coupling.second];
+        add_entry(circuit_.parts.size() + c, first, second, -mutual[c] * (scaled ? row_scale(slope[coupling.first]) : 1.0));
+        add_entry(circuit_.parts.size() + c, second, first, -mutual[c] * (scaled ? row_scale(slope[coupling.second]) : 1.0));
+    }
 }
 
 SparseMatrix Mna::matrix(const Terms& terms) const {
     SparseMatrix a(pattern_);
     auto place = places_.begin();
-    stamp(terms.slope, terms.transistors, true, [&](std::size_t, std::size_t, std::size_t, double value) { a.value(*place++) += value; });
+    stamp(terms.slope, terms.transistors, terms.mutual, true, [&](std::size_t, std::size_t, std::size_t, double value) { a.value(*place++) += value; });
     for (std::size_t k : diagonal_) a.value(k) += terms.shunt;
     return a;
 }
 
-ComplexSparseMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const {
+ComplexSparseMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const {
     ComplexSparseMatrix a(pattern_);
     auto place = places_.begin();
-    stamp(slope, transistors, true, [&](std::size_t, std::size_t, std::size_t, Complex value) { a.value(*place++) += value; });
+    stamp(slope, transistors, mutual, true, [&](std::size_t, std::size_t, std::size_t, Complex value) { a.value(*place++) += value; });
     return a;
 }
 
-std::vector<Mna::Entry> Mna::entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const {
+std::vector<Mna::Entry> Mna::entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const {
     std::vector<Entry> out;
-    stamp(slope, transistors, false, [&](std::size_t part, std::size_t row, std::size_t col, Complex value) {
-        if (value != 0.0) out.push_back({part, row, col, value});
+    stamp(slope, transistors, mutual, false, [&](std::size_t part, std::size_t row, std::size_t col, Complex value) {
+        const std::size_t parts = circuit_.parts.size();
+        if (value != 0.0) out.push_back({part < parts ? circuit_.parts[part].name : circuit_.couplings[part - parts].name, row, col, value});
     });
     return out;
 }
@@ -249,6 +274,15 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
         const auto [from, to] = current_path(p);
         leave(from, leaving, size);
         leave(to, -leaving, size);
+    }
+    for (std::size_t c = 0; c < circuit_.couplings.size(); ++c) {
+        const auto add = [&](std::size_t coil, std::size_t other) {
+            const double drop = terms.mutual[c] * (guess[branch_row_[other]] - terms.start[other]) * row_scale(terms.slope[coil]);
+            b.values[branch_row_[coil]] += drop;
+            b.size[branch_row_[coil]] += std::abs(drop);
+        };
+        add(circuit_.couplings[c].first, circuit_.couplings[c].second);
+        add(circuit_.couplings[c].second, circuit_.couplings[c].first);
     }
     if (terms.shunt > 0.0)
         for (std::size_t i = 0; i < voltages_; ++i) b.values[i] -= terms.shunt * (guess[i] - (terms.shunt_to.empty() ? 0.0 : terms.shunt_to[i]));

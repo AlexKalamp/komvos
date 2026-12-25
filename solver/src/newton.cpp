@@ -35,11 +35,15 @@ bool Newton::solve(const Terms& base, const std::vector<double>& guess, const st
     iterations = 0;
     if (settings_.only == Help::None && converge(base, guess, from)) return true;
     if (!solution.volts.empty()) asked_ = solution.volts;
-    if (devices_.empty() || !help || !settings_.help) return false;
+    if (devices_.empty()) return false;
     const auto may_try = [this](Help h) { return settings_.only == Help::None || settings_.only == h; };
-    return (may_try(Help::GminStepping) && step_gmin(base, guess)) ||
-           (may_try(Help::SourceStepping) && step_sources(base, guess)) ||
-           (may_try(Help::Settling) && settle(base, guess));
+    if (help && settings_.help &&
+        ((may_try(Help::GminStepping) && step_gmin(base, guess)) || (may_try(Help::SourceStepping) && step_sources(base, guess)) ||
+         (may_try(Help::Settling) && settle(base, guess))))
+        return true;
+    // Volts too many across a junction can overflow the numbers. The junction is what the user can change.
+    if (!asked_.empty() && !devices_.overdriven(asked_).empty()) failure = Code::NoConvergence;
+    return false;
 }
 
 bool Newton::solve_by_settling(const Terms& base, const std::vector<double>& guess) {

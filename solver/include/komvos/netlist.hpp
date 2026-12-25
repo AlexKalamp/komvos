@@ -10,7 +10,7 @@
 
 namespace komvos {
 
-enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos };
+enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch };
 
 // Index into Circuit::nodes. Ground is always node 0.
 using NodeId = std::size_t;
@@ -31,6 +31,9 @@ struct Depletion {
 struct Model {
     double saturation = 1e-14;   // IS, in amperes; 1e-16 by default for a transistor
     double emission = 1.0;       // N; diodes only
+    // Backwards, a diode breaks down: at -BV it carries IBV, and more beyond. Zener diodes are made for this.
+    double breakdown = 0.0;           // BV, in volts; 0 means that it never does
+    double breakdown_current = 1e-3;  // IBV, in amperes
     double forward_gain = 100.0; // BF; transistors only
     double reverse_gain = 1.0;   // BR; transistors only
     double gain = 1e6;           // GAIN, in volts per volt; op-amps only, as are the output's limits:
@@ -58,6 +61,7 @@ struct Model {
 // A diode's a is its anode, so its current is positive when it conducts.
 // A transistor has a = collector, b = base, c = emitter, and three currents,
 // each positive INTO its terminal, so they add up to zero.
+// This holds for NPN and PNP alike, so a conducting PNP has a negative collector current.
 // A MOSFET likewise has a = drain, b = gate, c = source. Its gate only carries the current that
 // charges it.
 // Its body is joined to the source.
@@ -70,7 +74,11 @@ struct Part {
     NodeId a = ground;   // first node in the netlist ("+" for a voltage source)
     NodeId b = ground;   // second node ("-" for a voltage source)
     NodeId c = ground;   // transistors and op-amps only
-    double value = 0.0;  // ohm, farad or henry; resistors, capacitors and inductors only
+    double value = 0.0;  // ohm, farad or henry; resistors, capacitors, inductors and switches only
+    // Switches only: a switch is a resistor of "value" ohms that may change to another once, at this time in
+    // a transient analysis. DC and AC take the starting position.
+    std::optional<double> flips_at;  // seconds
+    double flipped_value = 0.0;      // ohms
     Waveform waveform;   // sources only
     // Sources only: size and phase of the sine used in AC analysis, which has
     // nothing to do with the waveform. The phase is in degrees.
@@ -84,7 +92,8 @@ struct Part {
 
 inline bool is_mosfet(const Part& p) { return p.kind == PartKind::Nmos || p.kind == PartKind::Pmos; }
 // Parts with three terminals and a current into each.
-inline bool is_transistor(const Part& p) { return p.kind == PartKind::Npn || is_mosfet(p); }
+inline bool is_bipolar(const Part& p) { return p.kind == PartKind::Npn || p.kind == PartKind::Pnp; }
+inline bool is_transistor(const Part& p) { return is_bipolar(p) || is_mosfet(p); }
 
 // The nodes a part is connected to: two, or three for a transistor or op-amp.
 inline std::vector<NodeId> terminals(const Part& p) {
@@ -102,10 +111,25 @@ inline CurrentPath current_path(const Part& p) {
     return {p.a, p.b};
 }
 
+// Two coils on one core. A changing current in either makes a voltage in the other:
+//   v1 = L1 di1/dt + M di2/dt,   v2 = M di1/dt + L2 di2/dt,   M = k sqrt(L1 L2)
+// with the signs of Part, so the dot of a transformer is at the first node of each coil.
+struct Coupling {
+    std::string name;
+    std::size_t first, second;  // the inductors, as indices in Circuit::parts
+    double mutual;              // M, in henries
+    int line = 0;
+};
+
 struct Circuit {
     std::vector<std::string> nodes{"0"};
     std::vector<Part> parts;
+    std::vector<Coupling> couplings;
 };
+
+// The series resistance of a diode or coil D1 is a resistor "D1.rs" behind a node of the same name. Names
+// in a netlist cannot have a dot, so this tells what the user did not draw. It is left out of results.
+inline bool is_internal(const std::string& name) { return name.find('.') != name.npos; }
 
 // .tran step stop [uic]
 struct TranCommand {
@@ -134,7 +158,10 @@ struct ParseResult {
 // Netlist format, one part per line, ignoring upper/lower case:
 //   Rname node node ohms
 //   Cname node node farads [IC=volts]
-//   Lname node node henries [IC=amperes]
+//   Lname node node henries [IC=amperes] [RS=ohms]
+//   Kname Lname Lname number                  (coupling, between 0 and 1)
+//   Sname node node OPEN|CLOSED [AT=seconds] [RON=ohms] [ROFF=ohms]
+//                                             (a switch, flipped at that time; 10 mohm and 1 Tohm by default)
 //   Vname plus minus source
 //   Iname from to source
 //   Dname anode cathode model
@@ -147,9 +174,9 @@ struct ParseResult {
 //   PULSE(low high delay rise fall width period)
 // with or without "AC amplitude [degrees]" after it. "AC ..." alone means 0 at DC,
 // Models, which may come before or after the parts that use them, are
-//   .model name D(IS=amperes N=number TT=seconds CJO=farads VJ=volts M=number)
+//   .model name D(IS=amperes N=number RS=ohms BV=volts IBV=amperes TT=seconds CJO=farads VJ=volts M=number)
 //   .model name NPN(IS=amperes BF=number BR=number TF=seconds TR=seconds
-//                   CJE=farads VJE=volts MJE=number CJC=farads VJC=volts MJC=number)
+//                   CJE=farads VJE=volts MJE=number CJC=farads VJC=volts MJC=number), or PNP
 //   .model name NMOS(VTO=volts KP=amperes/volt^2 LAMBDA=1/volts CGS=farads CGD=farads), or PMOS
 //   .model name OPAMP(GAIN=number LOW=volts HIGH=volts)
 // Other model parameters are refused rather than ignored.
@@ -158,7 +185,8 @@ struct ParseResult {
 // ".ac dec|oct|lin points start stop" for a frequency sweep, ".op" is
 // accepted, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
 // channel width.  Unlike SPICE, the first line is NOT a
-// title: it is read like any other. Pulse edges must take some time. SPICE has no
+// title: it is read like any other. Pulse edges must take some time. SPICE writes a
+// switch differently, with nodes that control it, and its coils have no RS. It has no
 // OPAMP model; there, X calls a subcircuit, which can be written to do the same.
 ParseResult parse_netlist(std::string_view text);
 

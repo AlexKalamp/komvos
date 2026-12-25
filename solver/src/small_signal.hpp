@@ -14,6 +14,7 @@ namespace komvos {
 //   resistor, diode, transistor, op-amp:  the slope of its curve at the DC solution
 //   the charge of a junction or gate:  j w C on top, with C the slope of its charge there
 //   capacitor:  i = (j w C) v      inductor:  v = (j w L) i      w = 2 pi f
+//   coupling:   v1 = ... + (j w M) i2, and the same for the other coil
 //   source:     its AC value, which is zero for a plain DC supply
 class SmallSignal {
 public:
@@ -47,6 +48,9 @@ public:
 
     // The slopes of every transistor, in netlist order, with j w C for its charge.
     std::vector<ComplexTransistorLine> transistors(double frequency) const;
+
+    // And j w M of every coupling.
+    std::vector<Complex> mutual(double frequency) const;
 
 private:
     std::optional<Point> solve(double frequency, const DcSettings& settings, bool capacitor_branches);

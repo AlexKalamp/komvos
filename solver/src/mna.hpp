@@ -17,7 +17,7 @@ namespace komvos {
 // What each part does during one solution, as a straight line. Entries are in
 // netlist order. With v = V(a) - V(b) and i flowing from a to b:
 //   resistor, capacitor (*), current source, diode:  i = slope * (v - start) + offset
-//   inductor, voltage source:                    v = slope * (i - start) + offset
+//   inductor, switch, voltage source:            v = slope * (i - start) + offset
 //   op-amp:                                 V(c) = slope * (v - start) + offset
 // (*) or the second form: see Mna.
 // start is where a capacitor or inductor was at the previous time. It is kept
@@ -54,6 +54,9 @@ struct Terms {
     std::vector<double> start;
     std::vector<double> offset;
     std::vector<TransistorLine> transistors;  // one per transistor, in netlist order
+    // One per coupling: what the current of either coil adds to the voltage of the other, in
+    // ohms, on top of the lines above. For coils 1 and 2:  v1 = ... + mutual * (i2 - start2)
+    std::vector<double> mutual;
     // Only used on the way to a solution: a conductance from every node, in
     // siemens, to ground or to a fixed voltage per unknown node.
     double shunt = 0.0;
@@ -74,14 +77,17 @@ struct Solution {
 };
 
 // Modified Nodal Analysis: A x = b. The unknowns x are the voltage of every
-// node but ground, then the current of every voltage source, inductor and op-amp output.
+// node but ground, then the current of every voltage source, inductor, switch and op-amp output.
 //   Node row:    sum of currents leaving the node through its parts = 0, with
 //                the known part of each current moved to b.
 //   Branch row:  V(a) - V(b) - slope * (i - start) = offset, divided by |slope|
 //                when that is above 1. A short time step makes an inductor's
 //                slope huge, and elimination would then lose digits elsewhere.
+//                A switch is a resistor that has such a row, because a closed one has so little
+//                resistance that its current would drown in the rounding of two almost equal voltages.
 //                For an op-amp:  V(c) - slope * (V(a) - V(b) - start) = offset,
 //                divided in the same way because of its huge gain.
+//                For coupled coils, mutual * (i - start) of the others is added to the drop.
 // We solve for the change from a guess: A * change = b - A * guess. The guess is
 // zero for DC and the previous time in a transient, where the change is small
 // and so is the rounding in it.
@@ -107,15 +113,16 @@ public:
 
     // The same equations for AC, where voltages and currents are complex and a
     // capacitor or inductor is also a straight line, with an imaginary slope.
-    ComplexSparseMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const;
+    ComplexSparseMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const;
 
     // What each part adds to the matrix, one by one, for showing to people.
     // Here branch rows are not divided by their slope.
     struct Entry {
-        std::size_t part, row, col;
+        std::string part;  // or coupling
+        std::size_t row, col;
         Complex value;
     };
-    std::vector<Entry> entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors) const;
+    std::vector<Entry> entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const;
 
     // The unknown that is the current of this part, if it has one.
     std::optional<std::size_t> branch_row(std::size_t part) const {
@@ -166,12 +173,13 @@ public:
     Rounding rounding(const Factors& lu, const std::vector<double>& equation_bound, const Solution& solution) const;
 
 private:
-    // Calls add(part, row, column, value) for everything that the parts put in the matrix.
+    // Calls add(part, row, column, value) for everything that the parts put in the matrix. Couplings
+    // come after the parts, and are numbered on from them.
     template <class T, class Add>
-    void stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, bool scaled, Add&& add) const;
+    void stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<T>& mutual, bool scaled, Add&& add) const;
 
     bool has_branch(const Part& p) const {
-        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::OpAmp || (capacitor_branches_ && p.kind == PartKind::Capacitor);
+        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::Switch || p.kind == PartKind::OpAmp || (capacitor_branches_ && p.kind == PartKind::Capacitor);
     }
 
     const Circuit& circuit_;
@@ -199,8 +207,18 @@ struct CurrentName {
 // What each entry of Solution::amperes is called.
 std::vector<CurrentName> current_names(const Circuit& circuit);
 
+// What a result shows: every node but ground and every current, except for those that the
+// parser added inside a part. See is_internal.
+struct Shown {
+    explicit Shown(const Circuit& circuit);
+    std::vector<std::string> node_names;
+    std::vector<NodeId> nodes;  // places in Solution::volts
+    std::vector<CurrentName> current_names;
+    std::vector<std::size_t> currents;  // places in Solution::amperes
+};
+
 // Warnings for diodes and transistors with a current or voltage that no real one
-// could survive. The equations have a solution there, so it is still shown.
+// could survive, other than a diode that is told where it breaks down. The equations have a solution there, so it is still shown.
 //   amperes: largest magnitudes, laid out as in Solution
 //   volts:   largest magnitude between any two terminals, by part
 std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const std::vector<double>& amperes,

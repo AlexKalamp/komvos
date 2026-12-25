@@ -30,7 +30,7 @@ endif()
 
 add_library(komvos_solver STATIC
   src/value.cpp src/parser.cpp src/topology.cpp src/lu.cpp src/sparse.cpp src/waveform.cpp
-  src/mna.cpp src/devices.cpp src/newton.cpp src/dc.cpp src/transient.cpp src/ac.cpp src/explain.cpp)
+  src/coils.cpp src/mna.cpp src/devices.cpp src/newton.cpp src/dc.cpp src/transient.cpp src/ac.cpp src/explain.cpp)
 target_include_directories(komvos_solver PUBLIC include)
 target_link_libraries(komvos_solver PRIVATE komvos_options)
 
@@ -81,7 +81,7 @@ if(KOMVOS_TESTS)
   add_executable(komvos_tests
     tests/test_value.cpp tests/test_parser.cpp tests/test_topology.cpp
     tests/test_lu.cpp tests/test_sparse.cpp tests/test_dc.cpp tests/test_waveform.cpp tests/test_transient.cpp
-    tests/test_nonlinear.cpp tests/test_opamp.cpp tests/test_mosfet.cpp tests/test_charge.cpp tests/test_ac.cpp tests/test_explain.cpp)
+    tests/test_nonlinear.cpp tests/test_opamp.cpp tests/test_mosfet.cpp tests/test_charge.cpp tests/test_parts.cpp tests/test_ac.cpp tests/test_explain.cpp)
   target_link_libraries(komvos_tests PRIVATE komvos_solver komvos_options Catch2::Catch2WithMain)
   catch_discover_tests(komvos_tests)
 

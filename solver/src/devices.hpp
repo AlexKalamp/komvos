@@ -29,13 +29,16 @@ inline constexpr double dust_scale = 1e-6;  // volts
 // a node held by gmin alone by less than 1 uV.
 inline constexpr double negligible_current = 1e-18;  // amperes
 
-// Diodes and NPN transistors: every current is a sum of junction currents,
+// Diodes, NPN and PNP transistors: every current is a sum of junction currents,
 //   I(v) = IS (exp(v / (N Vt)) - 1).
-//   Diode:  i = I(v) + gmin v
+//   Diode:  i = I(v) + gmin v, and with a breakdown voltage also
+//           -IBV (exp(-(BV + v) / (N Vt)) - exp(-BV / (N Vt))), which is -IBV at v = -BV and zero at 0 V
 //   Transistor (Ebers-Moll, transport form), with F = I(vbe) and R = I(vbc):
 //     ic = F - R - R / BR - gmin vbc
 //     ib = F / BF + R / BR + gmin vbe + gmin vbc
 //     ie = -(ic + ib)
+//   A PNP is the mirror image: turn the sign of every voltage and current. Its junctions are
+//   counted from emitter and collector to base, so that here too a positive voltage conducts.
 // MOSFET (square law, SPICE level 1), with x = vgs - VTO and y = vgd - VTO, each zero if negative:
 //     id = KP / 2 (x^2 - y^2) (1 + LAMBDA |vds|) + gmin vds,   ig = 0,   is = -id
 //   With y = 0 this is saturation, KP / 2 (vgs - VTO)^2. Otherwise x^2 - y^2 is
@@ -66,7 +69,7 @@ public:
 
     // The voltages that the curves depend on, in netlist order: one per diode
     // (anode to cathode), two per transistor (base to emitter, base to
-    // collector; gate to source, gate to drain), one per op-amp (in+ to in-).
+    // collector, for a PNP the other way round; gate to source, gate to drain), one per op-amp (in+ to in-).
     std::vector<double> voltages(const std::vector<double>& node_volts) const;
     // Where to begin when nothing is known: diodes and base-emitter junctions
     // at the knee of their curve, op-amps in the middle of theirs, MOSFETs just saturated.
@@ -133,6 +136,7 @@ private:
         bool starts_on = false;
         double transit = 0.0;  // charge: see Model. A gate has a capacitance that never changes
         Depletion depletion{};
+        double breakdown = 0.0, breakdown_knee = 0.0;  // volts, counted backwards: BV, and the knee beyond it
     };
     const Circuit& circuit_;
     std::vector<Control> controls_;

@@ -205,7 +205,7 @@ TEST_CASE("mistakes in charge parameters are explained") {
     CHECK_THAT(first_error("V1 a 0 1\nD1 a 0 X\n.model X D(TT=-1n)\n"), ContainsSubstring("TT cannot be negative"));
     CHECK_THAT(first_error("V1 a 0 1\nD1 a 0 X\n.model X D(VJ=0)\n"), ContainsSubstring("VJ must be greater than zero"));
     CHECK_THAT(first_error("V1 a 0 1\nD1 a 0 X\n.model X D(M=1)\n"), ContainsSubstring("M must be from 0 to 0.9"));
-    CHECK_THAT(first_error("V1 a 0 1\nD1 a 0 X\n.model X D(BV=5)\n"), ContainsSubstring("CJO"));
+    CHECK_THAT(first_error("V1 a 0 1\nD1 a 0 X\n.model X D(EG=5)\n"), ContainsSubstring("CJO"));
     CHECK_THAT(first_error("V1 a 0 1\nQ1 a a 0 X\n.model X NPN(CJC=-1p)\n"), ContainsSubstring("CJC cannot be negative"));
     CHECK_THAT(first_error("V1 a 0 1\nM1 a a 0 0 X\n.model X NMOS(CGSO=1n)\n"), ContainsSubstring("CGS"));
     CHECK(parse_netlist("V1 a 0 1\nD1 a 0 X\n.model X D(CJ0=1p)\n").ok());

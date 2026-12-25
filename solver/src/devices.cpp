@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <utility>
 
 namespace komvos {
 namespace {
@@ -19,9 +20,38 @@ TransistorCurrents transistor(const Model& m, double vbe, double vbc) {
             f / m.forward_gain + r / m.reverse_gain + junction_gmin * (vbe + vbc)};
 }
 
-double diode(const Model& m, double v) {
-    return m.saturation * std::expm1(v / (m.emission * thermal_voltage)) + junction_gmin * v;
+struct DiodeCurrent {
+    double amperes, slope;  // and its slope, in siemens
+};
+
+DiodeCurrent diode(const Model& m, double v) {
+    const double scale = m.emission * thermal_voltage;
+    DiodeCurrent out{m.saturation * std::expm1(v / scale) + junction_gmin * v, m.saturation / scale * std::exp(v / scale) + junction_gmin};
+    if (m.breakdown > 0.0) {
+        const double back = m.breakdown_current * std::exp(-(m.breakdown + v) / scale);
+        out.amperes -= back - m.breakdown_current * std::exp(-m.breakdown / scale);
+        out.slope += back / scale;
+    }
+    return out;
 }
+
+// See Devices: the sign that turns a PNP into an NPN.
+double mirror(const Part& p) { return p.kind == PartKind::Pnp ? -1.0 : 1.0; }
+
+// The rule used in SPICE since the 1970s (Nagel). Above the knee, a tangent
+// overshoots wildly: it asks for a voltage at which the real current would be
+// astronomical. Take the voltage where the CURVE gives the current that the
+// tangent predicted, which grows with the logarithm instead.
+bool limit_junction(double at, double& wanted, double knee, double scale) {
+    const double step = wanted - at;
+    if (!(wanted > knee && std::abs(step) > 2.0 * scale)) return false;
+    if (at > 0.0) wanted = step > -scale ? at + scale * std::log1p(step / scale) : knee;
+    else wanted = scale * std::log(std::max(wanted / scale, 1.0));
+    return true;
+}
+
+// The voltage at which an exponential curve bends most.
+double knee_of(double saturation, double scale) { return std::max(0.0, scale * std::log(scale / (std::numbers::sqrt2 * saturation))); }
 
 // With both voltages counted from the source or drain up to the gate.
 struct DrainCurrent {
@@ -107,16 +137,19 @@ bool limit_gate(double at, double& wanted) {
 
 Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
     const auto add = [this](std::size_t k, NodeId plus, NodeId minus, double saturation, double scale, bool starts_on, double transit, const Depletion& depletion) {
-        const double knee = std::max(0.0, scale * std::log(scale / (std::numbers::sqrt2 * saturation)));
-        controls_.push_back({circuit_.parts[k].name, k, Curve::Junction, plus, minus, scale, saturation, knee, starts_on, transit, depletion});
+        controls_.push_back({circuit_.parts[k].name, k, Curve::Junction, plus, minus, scale, saturation, knee_of(saturation, scale), starts_on, transit, depletion});
     };
     for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
         const Part& p = circuit.parts[k];
         if (p.kind == PartKind::Diode) {
             add(k, p.a, p.b, p.model.saturation, p.model.emission * thermal_voltage, true, p.model.transit, p.model.junction);
-        } else if (p.kind == PartKind::Npn) {
-            add(k, p.b, p.c, p.model.saturation, thermal_voltage, true, p.model.transit, p.model.junction);
-            add(k, p.b, p.a, p.model.saturation, thermal_voltage, false, p.model.reverse_transit, p.model.collector_junction);
+            controls_.back().breakdown = p.model.breakdown;
+            controls_.back().breakdown_knee = knee_of(p.model.breakdown_current, p.model.emission * thermal_voltage);
+        } else if (is_bipolar(p)) {
+            const auto [be, eb] = p.kind == PartKind::Pnp ? std::pair(p.c, p.b) : std::pair(p.b, p.c);
+            const auto [bc, cb] = p.kind == PartKind::Pnp ? std::pair(p.a, p.b) : std::pair(p.b, p.a);
+            add(k, be, eb, p.model.saturation, thermal_voltage, true, p.model.transit, p.model.junction);
+            add(k, bc, cb, p.model.saturation, thermal_voltage, false, p.model.reverse_transit, p.model.collector_junction);
         } else if (is_mosfet(p)) {
             const double sign = p.kind == PartKind::Pmos ? -1.0 : 1.0;
             controls_.push_back({p.name, k, Curve::Gate, p.b, p.c, sign, 0.0, p.model.threshold, true, 0.0, {p.model.gate_source}});
@@ -135,9 +168,11 @@ std::vector<double> Devices::voltages(const std::vector<double>& node_volts) con
 
 std::vector<std::string> Devices::overdriven(const std::vector<double>& node_volts) const {
     std::vector<std::string> out;
-    for (const Control& j : controls_)
-        if (j.kind == Curve::Junction && node_volts[j.plus] - node_volts[j.minus] > 2.0 * std::max(1.0, j.scale / thermal_voltage) && (out.empty() || out.back() != j.part))
-            out.push_back(j.part);
+    for (const Control& j : controls_) {
+        if (j.kind != Curve::Junction) continue;
+        const double v = node_volts[j.plus] - node_volts[j.minus], beyond = j.breakdown > 0.0 ? std::max(v, -v - j.breakdown) : v;
+        if (beyond > 2.0 * std::max(1.0, j.scale / thermal_voltage) && (out.empty() || out.back() != j.part)) out.push_back(j.part);
+    }
     return out;
 }
 
@@ -214,12 +249,12 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         if (p.kind == PartKind::Diode) {
-            const Control& junction = controls_[j];
             const double v = at[j];
             const ChargingCurrent q = charging(j++, v, terms);
-            terms.slope[k] = junction.saturation / junction.scale * std::exp(v / junction.scale) + junction_gmin + q.slope;
+            const DiodeCurrent still = diode(p.model, v);
+            terms.slope[k] = still.slope + q.slope;
             terms.start[k] = v;
-            terms.offset[k] = diode(p.model, v) + q.amperes;
+            terms.offset[k] = still.amperes + q.amperes;
         } else if (is_transistor(p)) {
             const Model& m = p.model;
             const double vbe = at[j], vbc = at[j + 1];
@@ -244,6 +279,8 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
             t.base_vbc += bc.slope;
             t.collector -= bc.amperes;
             t.collector_vbc -= bc.slope;
+            // Turning the sign of voltages and currents leaves the slopes as they are.
+            if (p.kind == PartKind::Pnp) t = {-t.vbe, -t.vbc, -t.collector, -t.base, t.collector_vbe, t.collector_vbc, t.base_vbe, t.base_vbc};
             terms.transistors.push_back(t);
         } else if (p.kind == PartKind::OpAmp) {
             const double v = at[j++];
@@ -254,10 +291,6 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
     }
 }
 
-// The rule used in SPICE since the 1970s (Nagel). Above the knee, a tangent
-// overshoots wildly: it asks for a voltage at which the real current would be
-// astronomical. Take the voltage where the CURVE gives the current that the
-// tangent predicted, which grows with the logarithm instead.
 bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned) const {
     bool held_back = false;
     for (std::size_t i = 0; i < controls_.size(); ++i) {
@@ -276,10 +309,12 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, 
             held_back = true;
             continue;
         }
-        const double step = wanted[i] - at[i];
-        if (!(wanted[i] > j.knee && std::abs(step) > 2.0 * j.scale)) continue;
-        if (at[i] > 0.0) wanted[i] = step > -j.scale ? at[i] + j.scale * std::log1p(step / j.scale) : j.knee;
-        else wanted[i] = j.scale * std::log(std::max(wanted[i] / j.scale, 1.0));
+        if (limit_junction(at[i], wanted[i], j.knee, j.scale)) held_back = true;
+        if (j.breakdown == 0.0) continue;
+        // Breakdown is the same exponential curve, seen from -BV backwards.
+        double back = -(wanted[i] + j.breakdown);
+        if (!limit_junction(-(at[i] + j.breakdown), back, j.breakdown_knee, j.scale)) continue;
+        wanted[i] = -(back + j.breakdown);
         held_back = true;
     }
     return held_back;
@@ -316,10 +351,10 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             const double v = volts[p.a] - volts[p.b];
             const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j]);
             const ChargingCurrent c = charging(j++, v, terms);
-            compare(diode(p.model, v) + c.amperes, solution.amperes[first], terms.slope[k] * size + p.model.saturation + c.rounding, p.a, p.b);
+            compare(diode(p.model, v).amperes + c.amperes, solution.amperes[first], terms.slope[k] * size + p.model.saturation + c.rounding, p.a, p.b);
         } else if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[q++];
-            const double vbe = volts[p.b] - volts[p.c], vbc = volts[p.b] - volts[p.a];
+            const double sign = mirror(p), vbe = sign * (volts[p.b] - volts[p.c]), vbc = sign * (volts[p.b] - volts[p.a]);
             const ChargingCurrent be = charging(j, vbe, terms), bc = charging(j + 1, vbc, terms);
             const TransistorCurrents still = is_mosfet(p) ? TransistorCurrents{mosfet(p, vbe, vbc).amperes, 0.0} : transistor(p.model, vbe, vbc);
             const double threshold = is_mosfet(p) ? std::abs(p.model.threshold) : 0.0;
@@ -327,8 +362,8 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             const double c = threshold + std::abs(volts[p.b]) + std::abs(volts[p.a]) + std::abs(at[j + 1]);
             j += 2;
             const double saturation = is_mosfet(p) ? 0.0 : p.model.saturation * (1.0 + 1.0 / p.model.reverse_gain);
-            compare(still.collector - bc.amperes, solution.amperes[first], std::abs(t.collector_vbe) * e + std::abs(t.collector_vbc) * c + saturation + bc.rounding, p.a, p.c);
-            compare(still.base + be.amperes + bc.amperes, solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation + be.rounding + bc.rounding, p.b, p.c);
+            compare(sign * (still.collector - bc.amperes), solution.amperes[first], std::abs(t.collector_vbe) * e + std::abs(t.collector_vbc) * c + saturation + bc.rounding, p.a, p.c);
+            compare(sign * (still.base + be.amperes + bc.amperes), solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation + be.rounding + bc.rounding, p.b, p.c);
         } else if (p.kind == PartKind::OpAmp) {
             // In volts, at the output. See Mna for the equation and its scale.
             const double real = opamp_output(p, volts[p.a] - volts[p.b], terms), missing = real - volts[p.c];
