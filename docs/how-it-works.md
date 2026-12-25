@@ -358,9 +358,8 @@ only a few iterations. Two things were new:
 ### What the model leaves out
 
 - The temperature is always 27 °C, the SPICE default.
-- **Junctions store no charge.** A real diode or transistor needs time to switch off, and
-  loses gain at high frequency. Here both are instant, so do not trust it for fast
-  switching or radio frequencies.
+- **At this point junctions stored no charge,** so they switched instantly. This was added later: see
+  [the last section](#after-version-1-charge).
 - No breakdown: a real diode conducts backwards at some voltage and this one never does.
   Above 1 kV or 10 kA the site says that a real part would not survive.
 - Every junction has a tiny leak of 10^-12 S, as in SPICE. It keeps a blocked diode from
@@ -481,8 +480,8 @@ chosen step. This uses a second worker, so looking at the maths never interrupts
   loops.
 - **The equations on the page:** a test multiplies every example's table by its answers and
   checks that it gives the known side.
-- **Not covered:** junctions store no charge in our model. A real transistor loses gain at
-  high frequency and this one never does.
+- **Not covered then:** junctions stored no charge, so a transistor never lost gain at high
+  frequency. It does [now](#after-version-1-charge).
 
 ### Main trade-offs
 
@@ -730,7 +729,7 @@ current reversed.
 
 - **No diode between source and drain.** A real MOSFET always has one, and it matters with coils, motors and bridges.
   Draw one beside it if you need it.
-- **No charge at the gate.** Real ones need time and current to switch, so here they switch too well.
+- **The gate's charge** was missing at first and was added [next](#after-version-1-charge).
 - **No current below the threshold**, and no separate body pin. Modern chips need a far more detailed model.
 
 ### Main trade-offs
@@ -741,3 +740,72 @@ current reversed.
 | Three pins | Simple drawings | No body effect |
 | No hidden diode | What you see is what is solved | You must remember to draw it |
 | Show one state of a latch | Never an answer that no real circuit has | You must choose the state with an input or starting values |
+
+## After version 1: charge
+
+Until now a diode or transistor switched in no time. Real ones hold charge that has to be brought in
+and taken out, and that is what limits how fast a circuit can be. Now they do here too.
+
+### The model
+
+It is the standard one, the same as in SPICE. A junction holds charge for two reasons:
+
+- **Stored carriers.** A conducting diode is full of charge: `storage time * current`. Until it is gone the
+  diode keeps conducting, even backwards. This is why a diode is slow to turn off.
+- **The junction itself** acts as a small capacitor, `C = CJO / (1 - v/VJ)^M`. A larger reverse voltage pulls
+  its plates apart, so it shrinks. Radios are tuned with this. Near `VJ` the formula would give infinity, so from half of `VJ`
+  on it continues as a straight line, as in SPICE.
+
+An NPN is two such junctions. A MOSFET gets two plain capacitors at its gate, one to the source and one to the drain.
+
+### Three things to see on the site
+
+- **Transistor that is slow to turn off.** Its input drops at 1.1 µs, but the collector takes 136 ns
+  to get half way up. The base is full of charge that can only leave through its resistor. With 47 pF
+  across that resistor it takes 4 ns.
+- **The Miller plateau.** A power MOSFET's gate voltage stops rising while the drain falls, because all the gate
+  current goes into the gate-drain capacitance. Chargers and motor drives lose much of their heat there.
+- **The cascode.** An amplifier that stops at about 400 kHz reaches about 5 MHz when a second transistor holds
+  the first one's collector still. The gain stays the same.
+
+### What was new for the solver
+
+- **A different time step for charge.** Capacitors use the trapezoidal method, which preserves a ringing
+  circuit but can also preserve a false swing for ever. A junction can settle a thousand times faster than the
+  step, and one test circuit then needed over 200,000 steps. Charge therefore uses *BDF2*, or Gear's method: it
+  puts a parabola through the last two charges and the new one. False swings die out.
+- **Smaller errors allowed.** Switching magnifies small mistakes in charge. A boost converter was almost 2% from
+  ngspice at first, and came closer as the steps shrank, so the steps were the cause and not the equations. Circuits
+  with charge now have a tolerance ten times stricter. They take more steps.
+- **A false alarm removed.** A circuit in which no current flows could get a warning about rounding. The check now
+  compares with the tiny leaks that every junction has.
+
+### Can it be trusted?
+
+- **22 new circuits**, chosen before the solver could run them: 14 transient and 8 AC. All agree with ngspice.
+  The worst is an amplifier at 5 MHz, 0.31% of its range away. 7 also agree with an exact formula.
+- One of them, a ring oscillator, was changed before our solver ever ran it: ngspice showed that its start was
+  impossible, with a current of 45 A.
+- **200 random circuits over time:** 199 compared, all within 1% (the worst 0.96%, half of them within 0.01%). ngspice
+  did not finish the other one. **200 random AC circuits:** the worst is 2 parts in a million away.
+
+### Old circuits do not change
+
+A part without these numbers stores nothing, exactly as before. Saved drawings, shared links and the older examples
+give the same results. All 123 older test netlists were run through the solver from before and after the change: every voltage and
+current is identical, to the last digit. Only newly placed parts get typical values, close to a 1N4148, 2N3904 and 2N7000.
+
+### What it does not do
+
+- A MOSFET's gate capacitances are constant. In a real one they change several times over with the voltage.
+- No series resistance and no breakdown. A real transistor's base resistance also slows it down.
+- The gate-drain capacitance is the only link between the two sides of a MOSFET. A real one also has a drain-source capacitance.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Standard SPICE model | Can be checked against ngspice, and numbers from data sheets fit | Four to seven numbers per part |
+| BDF2 for charge, trapezoidal for the rest | No false ringing in junctions, and none of the damping in filters | Two methods to explain and test |
+| Tolerance ten times stricter with charge | Switching converters agree with ngspice | More steps: up to a second for the longest test circuit |
+| Old drawings store none | Nothing that was shared changes | A new part and an old one can behave differently |

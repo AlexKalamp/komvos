@@ -18,19 +18,20 @@ it is and how fast.
 
 After the first visit it also works without a connection, and can be installed as an app.
 
-**Current state: version 1 is complete. An ideal op-amp and N and P MOSFETs have been added since.**
+**Current state: version 1 is complete. An ideal op-amp, N and P MOSFETs, and
+charge storage in diodes and transistors have been added since.**
 
 ## How accurate is it?
 
-112 circuits, chosen before their results were seen, against ngspice 47:
+134 circuits, chosen before their results were seen, against ngspice 47:
 
 | Analysis | Circuits | Worst difference | Limit |
 |---|---|---|---|
 | DC | 51 | 1 part in a million | 0.1% |
-| Transient | 34 | 0.29% of the signal's range | 1% |
-| AC | 27 | 5 parts in 10 million | 0.1% |
+| Transient | 48 | 0.31% of the signal's range | 1% |
+| AC | 35 | 5 parts in 10 million | 0.1% |
 
-73 of them also have an exact formula, with much stricter limits. One misses: a source whose
+80 of them also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Two circuits whose output jumps in no time are also allowed a tiny shift in time, as their
 table explains. Every result is listed for [DC](validation/results.md),
@@ -38,10 +39,13 @@ table explains. Every result is listed for [DC](validation/results.md),
 
 ## Limits
 
-- **Diodes and transistors store no charge**, so fast switching and high-frequency gain are
-  not realistic. They also never break down, and are always at 27 °C.
+- **Charge storage is the standard SPICE model**, so diodes and transistors take time to switch and
+  lose gain at high frequency. New parts get typical values. Drawings and links made before this was added
+  store none, until you fill in the numbers under "Charge and speed".
+- Diodes and transistors never break down, have no series resistance, and are always at 27 °C.
 - **The MOSFET is a simple one** (the square law, ngspice's level 1). It has no diode between
-  source and drain, which a real one always has. You can draw one beside it. Its body is joined to its source.
+  source and drain, which a real one always has. You can draw one beside it. Its body is joined to its source,
+  and its two gate capacitances are constant.
 - **The op-amp is ideal:** its output stays between two voltages you choose, but it has no supply
   pins, no limit on its output current and no delay. Real ones are slower and weaker.
 - ngspice was given the same ideal models. The table shows that the equations are solved
@@ -123,7 +127,7 @@ D1 out y   DX                           ; anode, cathode, model
 Q1 c b e   QX                           ; collector, base, emitter, model
 M1 d g s s MX                           ; drain, gate, source, body (must be the source), model
 X1 p n out AMP                          ; + input, - input, output, model
-.model DX D(IS=10f N=1)                 ; saturation current, emission coefficient
+.model DX D(IS=10f N=1 TT=10n CJO=4p)   ; saturation current, emission coefficient; charge: see below
 .model QX NPN(IS=10f BF=100 BR=1)       ; saturation current, forward and reverse gain
 .model MX NMOS(VTO=2 KP=0.1 LAMBDA=0.01)   ; or PMOS: threshold in volts, strength in A/V^2, 1/V
 .model AMP OPAMP(GAIN=1meg LOW=-15 HIGH=15)   ; gain, lowest and highest output in volts
@@ -139,8 +143,16 @@ X1 p n out AMP                          ; + input, - input, output, model
 - Without a `.tran` or `.ac` line you get DC, where capacitors are open and inductors are
   wires. Without `uic`, a transient starts from that DC answer.
 - Unlike SPICE, the first line is not a title.
-- Diodes and transistors are ideal models at 27 °C. They store no charge and never break
-  down, so do not rely on them for fast switching or high frequencies.
+- Charge, in any order and all optional. Without them a part stores none:
+
+  | Model | Seconds | Farads | Shape of the capacitance |
+  |---|---|---|---|
+  | `D` | `TT` storage time | `CJO` | `VJ` (1 V), `M` (0.5) |
+  | `NPN` | `TF`, `TR` forward and reverse | `CJE` base-emitter, `CJC` base-collector | `VJE`, `VJC` (0.75 V), `MJE`, `MJC` (0.33) |
+  | `NMOS`, `PMOS` | | `CGS` gate-source, `CGD` gate-drain | constant |
+
+- In ngspice `CGS` and `CGD` are not model names. `validation/ngspice_deck.py` writes them as
+  `CGSO` and `CGDO` of a MOSFET with a width of 1 m.
 - A PMOS normally has a negative `VTO`, as in SPICE. ngspice adds a small diode inside every MOSFET,
   and Komvos does not. To compare them exactly, add `IS=0` to the model in ngspice.
 - `OPAMP` is our own model. In SPICE, `X` calls a subcircuit, so another simulator needs a
@@ -160,6 +172,7 @@ python3 validation/random_circuits.py       # needs ngspice: 200 random circuits
 python3 validation/random_circuits.py --junctions   # the same with diodes and transistors
 python3 validation/random_opamps.py         # needs ngspice: 400 random op-amp circuits at DC, 200 over time
 python3 validation/random_mosfets.py        # needs ngspice: 400 random MOSFET circuits at DC, 200 over time
+python3 validation/random_charge.py         # needs ngspice: 200 random circuits that store charge over time, 200 for AC
 python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits

@@ -601,7 +601,7 @@ private:
     }
 
     // Circuits with feedback, such as a multivibrator, reach a point where the
-    // state they were in no longer exists. Without charge in the transistors they
+    // state they were in no longer exists. Where the transistors store no charge, they
     // then change over instantly. Capacitor voltages and inductor currents
     // cannot jump, so solve again an instant later with those as they are,
     // letting everything else settle to a new value.
