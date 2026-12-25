@@ -7,9 +7,9 @@ import { normalise } from "../src/circuit/drawing";
 import { EXAMPLES } from "../src/circuit/examples";
 import { sweepEnds } from "../src/circuit/file";
 import { toNetlist } from "../src/circuit/netlist";
-import { parseValue } from "../src/circuit/value";
+import { parseValue, valueProblem } from "../src/circuit/value";
 import { makeRounds, makeTable } from "../src/equations";
-import { firstVoltages, Sweep } from "../src/ui/results";
+import { firstVoltages, Recording, Sweep } from "../src/ui/results";
 import createKomvos, { type MainModule } from "../src/wasm/komvos.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -121,7 +121,7 @@ describe("validation/transient", () => {
     // different steps, so compare the waves at the same times instead.
     for (const [name, mine, theirs] of signals)
       expect(gap(actual.times, mine, expected.times, theirs), name).toBeLessThanOrEqual(WAVES * peak(theirs));
-  });
+  }, 60_000); // the native program checks its memory use, so the longest runs take seconds
 });
 
 describe("validation/ac", () => {
@@ -175,6 +175,28 @@ test("a phase that passes 180 degrees does not jump, and silence is a gap", () =
   expect(silent.charts[0]!.curves.get("V(b)")!.every(Number.isNaN)).toBe(true);
   expect(silent.reading("V(b)", 0.5)).toBe("0 V");
   expect(silent.chosen).toEqual(["V(a)"]);
+});
+
+test("the site and the solver allow the same charge", () => {
+  const letters = { D: "D1 a 0 X", Q: "Q1 a a 0 X", M: "M1 a a 0 0 X" } as const, types = { D: "D", Q: "NPN", M: "NMOS" } as const;
+  const start = { D: "IS=10f N=1", Q: "IS=10f BF=100 BR=1", M: "VTO=2 KP=100m LAMBDA=0" } as const;
+  const extras = { D: ["TT", "CJO", "VJ", "M"], Q: ["TF", "TR", "CJE", "CJC"], M: ["CGS", "CGD"] } as const;
+  for (const kind of ["D", "Q", "M"] as const)
+    for (const name of extras[kind])
+      for (const number of ["0", "0.5", "0.9", "1", "4p", "-1", "-0.1", "1e-400", "x"]) {
+        const value = `${start[kind]} ${name}=${number}`;
+        const solved = komvos.solveDc(`I1 0 a 1u\nR1 a 0 1k\n${letters[kind]}\n.model X ${types[kind]}(${value})\n`);
+        expect(valueProblem(kind, value) === undefined, value).toBe(!solved.diagnostics.some((d) => ["syntax", "invalid-value"].includes(d.code)));
+      }
+});
+
+test("a gate's current is listed only when it charges", () => {
+  const listed = (model: string) => {
+    const netlist = `V1 g 0 SIN(0 1 1k) AC 1\nV2 d 0 5\nM1 d g 0 0 X\n.model X NMOS(VTO=2 KP=1m${model})\n`;
+    return [new Recording(komvos.solveTransient(netlist, 1e-3, true)).view, new Sweep(komvos.solveAc(netlist, 1, 1e3)).view].map((v) => v.signals.includes("I(M1.g)"));
+  };
+  expect(listed("")).toEqual([false, false]);
+  expect(listed(" CGS=1n")).toEqual([true, true]);
 });
 
 test("a latch comes with a warning that it has other states", () => {

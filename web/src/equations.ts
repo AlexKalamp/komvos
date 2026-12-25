@@ -38,14 +38,15 @@ export function makeTable(e: Equations, mode: Mode): Table {
     found.set(`${row},${column}`, cell);
     cell.re += re;
     cell.im += im;
-    cell.shares.push({ part, text: complex(re, im, unit(row, column)), why: why(part, row, column, re) });
+    cell.shares.push({ part, text: complex(re, im, unit(row, column)), why: why(part, row, column, re, im) });
   });
 
-  function why(part: string, row: number, column: number, value: number): string {
+  function why(part: string, row: number, column: number, value: number, imaginary: number): string {
     const kind = part[0]!, known = column === size;
     const twice = mode === "transient" && e.trapezoidal ? "2" : "";
     if (kind === "D" || kind === "Q" || kind === "M" || (kind === "X" && known))
-      return known ? "where its straight line starts" : mode === "ac" ? "its slope at the DC answer" : "slope of its curve at this voltage";
+      return known ? "where its straight line starts" : mode !== "ac" ? "slope of its curve at this voltage"
+        : imaginary !== 0 ? "its slope and capacitance at the DC answer" : "its slope at the DC answer";
     if (known) return kind === "V" ? "its voltage" : kind === "I" ? "its current" : "what it remembers from the step before";
     if (voltage(row) && !voltage(column)) return e.entryValues[2 * e.entryParts.findIndex((p, k) =>
       p === part && e.entryRows[k] === row && e.entryColumns[k] === column)]! > 0 ? "its current leaves this node" : "its current enters this node";

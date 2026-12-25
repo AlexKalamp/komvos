@@ -418,6 +418,35 @@ const checks = {
     }
   },
 
+  async "parts that store charge"() {
+    const { page, says, example, part, reading } = await visit();
+    for (const [name, file, chosen] of [["Diode that is slow to turn off", "diode", "D1"], ["Transistor that is slow to turn off", "transistor", "Q1"],
+      ["The same, with a speed-up capacitor", "speed-up", "Q1"], ["Power MOSFET with a slow gate", "miller", "M1"],
+      ["Amplifier: how high it reaches", "bandwidth", "Q1"], ["Cascode", "cascode", "Q2"]]) {
+      await example(name);
+      await says("Currents balance at every node.");
+      await part(chosen).click();
+      if (file === "miller") {
+        assert.match(await reading("Gate current"), /A$/);
+        assert.equal(await page.locator("#legend button", { hasText: "I(M1.g)" }).count(), 1);
+      }
+      if (shots) await page.screenshot({ path: `${shots}/charge-${file}.png` });
+    }
+    // Without its charge, the diode is the simple one of before.
+    await example("Diode that is slow to turn off");
+    await part("D1").click();
+    await page.locator("#panel", { hasText: "It stores charge" }).waitFor();
+    assert.equal(await page.getByLabel("Storage time").isVisible(), false);
+    await page.getByText("Charge and speed").click();
+    await page.getByLabel("Storage time").fill("");
+    await page.getByLabel("Junction capacitance").fill("");
+    await page.locator("#panel", { hasText: "It stores no charge" }).waitFor();
+    await says("Currents balance at every node.");
+    await page.getByLabel("Grading").fill("2");
+    await page.locator("#value-note", { hasText: "Grading must be from 0 to 0.9." }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/charge-fields.png` });
+  },
+
   async "an op-amp, drawn from nothing"() {
     const { page, click, says, example, part, reading } = await visit();
     await example("Blank circuit");

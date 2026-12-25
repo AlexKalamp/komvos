@@ -46,6 +46,17 @@ const commonEmitter = (source: string, title: string, input: string): Example =>
 const commonSource = (source: string, title: string, input: string): Example =>
   amplifier(source, title, input, ["1meg", "500k", "4.7k", "1k", "100n"], "M1", "VTO=1.5 KP=2m LAMBDA=0.02");
 
+const SLOW_NPN = "IS=10f BF=100 BR=1 TF=400p TR=50n CJE=5p CJC=4p";
+
+/** A transistor switched by pulses. The values are those of V1, V2, R1 and R2.
+ *  speedUp: a capacitor across R1. */
+const pulsed = (source: string, title: string, [v1, v2, r1, r2]: readonly [string, string, string, string], transistor: string, model: string, stop: string, speedUp?: string): Example =>
+  example(source, title,
+    [part("V1", 17, 6, 1, v1), part("V2", -2, 12, 1, v2), part("R1", 3, 9, 0, r1), part("R2", 10, 3, 1, r2), part(transistor, 10, 9, 0, model),
+      part("G1", 10, 15), ...(speedUp === undefined ? [] : [part("C1", 3, 5, 0, speedUp)])],
+    [[-2, 9, -2, 10], [-2, 9, 1, 9], [5, 9, 8, 9], [10, 5, 10, 7], [10, 0, 10, 1], [10, 0, 17, 0], [17, 0, 17, 4], [17, 8, 17, 14], [10, 11, 10, 14],
+      [10, 14, 10, 15], [-2, 14, 17, 14], ...(speedUp === undefined ? [] : [[1, 5, 1, 9], [5, 5, 5, 9]] as Wire[])], stop, "steady");
+
 export const EXAMPLES: readonly Example[] = [
   example("circuits/01-divider", "Voltage divider",
     [part("V1", 0, 4, 1, "10"), part("R1", 6, 2, 1, "1k"), part("R2", 6, 6, 1, "3k"), part("G1", 6, 9)],
@@ -165,6 +176,14 @@ export const EXAMPLES: readonly Example[] = [
     [[6, 0, 38, 0], [38, 0, 38, 5], [38, 9, 38, 14], [6, 14, 38, 14], [16, 14, 16, 15], [32, 7, 32, 17], [2, 17, 32, 17], [2, 11, 2, 17],
       ...[6, 16, 26].flatMap((x): Wire[] => [[x, 0, x, 1], [x, 5, x, 9], [x, 13, x, 14], [x, 7, x + 6, 7], [x + 3, 7, x + 3, 8], [x + 3, 12, x + 3, 14],
         [x - 4, 3, x - 2, 3], [x - 4, 3, x - 4, 11], [x - 4, 11, x - 2, 11]])], "60u"),
+  example("transient/36-reverse-recovery", "Diode that is slow to turn off",
+    [part("V1", 0, 4, 1, "PULSE(10 -10 1u 10n 10n 2u 5u)"), part("R1", 5, 0, 0, "1k"), part("D1", 10, 4, 1, "IS=10f N=1 TT=200n CJO=10p VJ=0.7 M=0.4"),
+      part("G1", 5, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8], [5, 8, 5, 9]], "8u", "steady"),
+  pulsed("transient/39-transistor-storage", "Transistor that is slow to turn off", ["5", "PULSE(0 5 100n 5n 5n 1u 3u)", "4.7k", "1k"], "Q1", SLOW_NPN, "3u"),
+  pulsed("transient/40-speed-up-capacitor", "The same, with a speed-up capacitor", ["5", "PULSE(0 5 100n 5n 5n 1u 3u)", "4.7k", "1k"], "Q1", SLOW_NPN, "3u", "47p"),
+  pulsed("transient/41-miller-plateau", "Power MOSFET with a slow gate (Miller plateau)", ["24", "PULSE(0 10 500n 20n 20n 5u 12u)", "1k", "24"], "M1",
+    "VTO=3 KP=2 LAMBDA=0.01 CGS=800p CGD=150p", "12u"),
   commonSource("transient/31-common-source", "Amplifier with a MOSFET", "SIN(0 100m 1k)"),
   example("transient/32-relay-driver", "Coil switched by a MOSFET",
     [part("V1", 24, 9, 1, "12"), part("V2", 2, 15, 1, "PULSE(0 10 1m 1u 1u 4m 10m)"), part("R1", 10, 3, 1, "60"), part("L1", 10, 8, 1, "50m"),
@@ -203,6 +222,20 @@ export const EXAMPLES: readonly Example[] = [
       [18, 2, 18, 4], [18, 2, 22, 2], [22, 5, 25, 5], [0, 11, 0, 12], [0, 12, 16, 12], [16, 11, 16, 12], [7, 12, 7, 13]]), "10", "100k"),
   sweep(commonEmitter("ac/13-common-emitter", "Amplifier: gain against frequency", "0 AC 1"), "100m", "1meg"),
   sweep(commonSource("ac/23-common-source", "Gain of the MOSFET amplifier", "0 AC 1"), "100m", "1meg"),
+  sweep(example("ac/31-common-emitter-bandwidth", "Amplifier: how high it reaches",
+    [part("V1", 26, 8, 1, "12"), part("V2", -9, 11, 1, "0 AC 1"), part("R5", -4, 9, 0, "1k"), part("C1", 3, 9, 0, "10u"), part("R1", 9, 4, 1, "47k"),
+      part("R2", 9, 13, 1, "10k"), part("R3", 14, 4, 1, "4.7k"), part("R4", 14, 14, 1, "1k"), part("C2", 20, 14, 1, "100u"), part("Q1", 14, 9, 0, SLOW_NPN),
+      part("G1", 9, 18)],
+    [[-9, 9, -6, 9], [-2, 9, 1, 9], [5, 9, 12, 9], [9, 6, 9, 9], [9, 9, 9, 11], [14, 6, 14, 7], [14, 11, 14, 12], [14, 11, 20, 11], [20, 11, 20, 12],
+      [9, 0, 9, 2], [14, 0, 14, 2], [9, 0, 26, 0], [26, 0, 26, 6], [26, 10, 26, 17], [-9, 13, -9, 17], [9, 15, 9, 17], [9, 17, 9, 18],
+      [14, 16, 14, 17], [20, 16, 20, 17], [-9, 17, 26, 17]]), "10", "1g"),
+  sweep(example("ac/32-cascode-bandwidth", "Cascode: the same gain, ten times the bandwidth",
+    [part("V1", 26, 13, 1, "12"), part("V2", -9, 20, 1, "0 AC 1"), part("V3", 10, 11, 1, "4"), part("R5", -5, 17, 0, "1k"), part("C1", 1, 17, 0, "10u"),
+      part("R1", 6, 4, 1, "47k"), part("R2", 6, 21, 1, "10k"), part("R3", 14, 3, 1, "4.7k"), part("R4", 14, 22, 1, "1k"), part("C2", 20, 22, 1, "100u"),
+      part("Q1", 14, 17, 0, SLOW_NPN), part("Q2", 14, 8, 0, SLOW_NPN), part("G1", 10, 27), part("G2", 10, 13)],
+    [[-9, 17, -9, 18], [-9, 17, -7, 17], [-3, 17, -1, 17], [3, 17, 12, 17], [6, 6, 6, 17], [6, 17, 6, 19], [6, 0, 6, 2], [6, 0, 26, 0], [14, 0, 14, 1],
+      [14, 5, 14, 6], [10, 8, 12, 8], [10, 8, 10, 9], [14, 10, 14, 15], [14, 19, 14, 20], [14, 19, 20, 19], [20, 19, 20, 20], [26, 0, 26, 11],
+      [26, 15, 26, 26], [-9, 22, -9, 26], [6, 23, 6, 26], [14, 24, 14, 26], [20, 24, 20, 26], [-9, 26, 26, 26], [10, 26, 10, 27]]), "10", "1g"),
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],
     [[0, 2, 0, 0], [0, 0, 12, 0], [6, 0, 6, 2], [12, 0, 12, 2], [0, 6, 0, 8], [0, 8, 12, 8], [6, 6, 6, 8], [6, 8, 6, 9],

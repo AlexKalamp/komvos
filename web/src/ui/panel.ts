@@ -1,7 +1,7 @@
 // The side panel: the selected part's values and readings.
 import { type Part, isMosfet } from "../circuit/drawing";
 import {
-  type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem,
+  type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
 } from "../circuit/value";
 import { engineering, plain } from "../format";
 import { type PartReading, flowWords, mosfetState, opampState, powerWords, transistorState } from "./results";
@@ -16,6 +16,20 @@ export function make<K extends keyof HTMLElementTagNameMap>(
 
 const SHAPES: Record<Shape, string> = { dc: "Constant", sin: "Sine wave", pulse: "Pulses" };
 
+/** Says what a part's model leaves out. */
+function modelNote(part: Part): string {
+  const charge = storesCharge(part.kind, part.value);
+  if (part.kind === "D" || part.kind === "Q")
+    return charge ? "The standard model at 27 °C. It stores charge, so it needs time to switch."
+      : "An ideal model at 27 °C. It stores no charge, so it switches faster than a real one.";
+  if (isMosfet(part.kind))
+    return `A simple model (the square law). ${charge ? "Its gate must be charged before it switches. In a real one those capacitances change with the voltage."
+      : "It stores no charge, so it switches faster than a real one."} A real one also has a diode between source and drain. It is left out here, but you can draw one beside it.`;
+  if (part.kind === "X")
+    return "An ideal model: no supply pins, no current into the inputs, no limit on the output current, and no delay. A real one is slower.";
+  return "";
+}
+
 export interface PanelEvents {
   value(name: string, change: (value: string) => string): void;
   valueDone(): void;
@@ -28,6 +42,11 @@ export class Panel {
   #inputs: { field: Field; input: HTMLInputElement }[] = [];
   #note = make("p", { id: "value-note" });
   #readings = make("dl");
+  /** The numbers of its charge, folded away so that the readings stay in view.
+   *  Once opened they stay open, for the next part too. */
+  #charge = make("details", {}, make("summary", { textContent: "Charge and speed" }), make("div"));
+  /** What the model leaves out. */
+  #model = make("p", { className: "quiet" });
 
   constructor(readonly root: HTMLElement, readonly events: PanelEvents) {}
 
@@ -63,6 +82,8 @@ export class Panel {
       this.#inputs.forEach(({ input }, i) => { input.value = spec?.texts[i] ?? ""; });
       this.#explain(part.kind, 0);
     }
+    this.#model.textContent = modelNote(part);
+    this.#model.hidden = this.#model.textContent === "";
     const rows: [string, string][] = [];
     if (reading) {
       const words = flowWords(part, reading), { phase } = reading;
@@ -70,7 +91,7 @@ export class Panel {
       if (when) rows.push(["Readings", when]);
       if (reading.base) {
         const { volts, amperes } = reading.base;
-        if (!phase) rows.push(["State", transistorState(reading, parseValue(spec?.texts[1] ?? "") ?? 0)]);
+        if (!phase) rows.push(["State", transistorState(reading, (spec?.texts ?? []).map((text) => parseValue(text) ?? 0))]);
         rows.push(["Collector current", engineering(reading.amperes, "A")], ["Base current", engineering(amperes, "A")]);
         rows.push(["Base to emitter", engineering(volts, "V")], ["Collector to emitter", engineering(reading.volts, "V")]);
       } else if (reading.gate !== undefined) {
@@ -78,6 +99,8 @@ export class Panel {
         const way = phase || reading.amperes === 0 ? "" : reading.amperes > 0 ? ", drain to source" : ", source to drain";
         rows.push([`Current${way}`, engineering(Math.abs(reading.amperes), "A")]);
         rows.push(["Gate to source", engineering(reading.gate, "V")], ["Drain to source", engineering(reading.volts, "V")]);
+        // Only its charge lets a gate carry current.
+        if (reading.gateCurrent) rows.push(["Gate current", engineering(reading.gateCurrent, "A")]);
       } else if (reading.between !== undefined) {
         const [, low = 0, high = 0] = (spec?.texts ?? []).map((text) => parseValue(text) ?? 0);
         if (!phase) rows.push(["State", opampState(reading, low, high)]);
@@ -113,9 +136,11 @@ export class Panel {
         });
         this.root.append(make("label", { htmlFor: "shape", textContent: "Shape" }), select);
       }
+      const charge = this.#charge.querySelector("div")!;
+      charge.replaceChildren();
       fieldsOf(part.kind, shape).forEach((field, i) => {
         const id = i === 0 ? "value" : `value-${i}`;
-        const input = make("input", { id, type: "text", autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: field.optional ? "0" : "" });
+        const input = make("input", { id, type: "text", autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: field.optional ? field.empty ?? "0" : "" });
         const label = make("label", { htmlFor: id, textContent: field.label });
         // Kept in the form even when hidden, so that other edits do not lose it.
         input.hidden = label.hidden = field.ac === true && !ac;
@@ -131,15 +156,10 @@ export class Panel {
           if (e.key === "Enter" || e.key === "Escape") input.blur();
         });
         this.#inputs.push({ field, input });
-        this.root.append(label, input);
+        (field.charge ? charge : this.root).append(label, input);
       });
-      this.root.append(this.#note, this.#readings);
-      if (part.kind === "D" || part.kind === "Q")
-        this.root.append(make("p", { className: "quiet", textContent: "An ideal model at 27 °C. It stores no charge, so it switches faster than a real one." }));
-      if (isMosfet(part.kind))
-        this.root.append(make("p", { className: "quiet", textContent: "A simple model (the square law). It stores no charge, so it switches faster than a real one. A real one also has a diode between source and drain. It is left out here, but you can draw one beside it." }));
-      if (part.kind === "X")
-        this.root.append(make("p", { className: "quiet", textContent: "An ideal model: no supply pins, no current into the inputs, no limit on the output current, and no delay. A real one is slower." }));
+      if (charge.hasChildNodes()) this.root.append(this.#charge);
+      this.root.append(this.#note, this.#readings, this.#model);
       buttons.append(this.#button("Rotate", () => this.events.rotate()));
     }
     buttons.append(this.#button("Delete", () => this.events.remove()));

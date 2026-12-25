@@ -2,16 +2,18 @@
 import { type Drawing, type Kind, type Part, type Point, type Wire, ends, key, letterOf, meetings, normalise, onWire, pins, same } from "./drawing";
 import { route } from "./route";
 
+/** The charge of new diodes and transistors is that of common small parts, such as
+ *  the 1N4148, 2N3904 and 2N7000. */
 export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   R: { value: "1k", rot: 0 },
   C: { value: "1u", rot: 1 },
   L: { value: "1m", rot: 0 },
   V: { value: "5", rot: 1 }, // + at the top
   I: { value: "1m", rot: 3 }, // arrow pointing up
-  D: { value: "IS=10f N=1", rot: 0 },
-  Q: { value: "IS=10f BF=100 BR=1", rot: 0 },
-  M: { value: "VTO=2 KP=100m LAMBDA=0", rot: 0 },
-  P: { value: "VTO=-2 KP=100m LAMBDA=0", rot: 0 },
+  D: { value: "IS=10f N=1 TT=10n CJO=4p", rot: 0 },
+  Q: { value: "IS=10f BF=100 BR=1 TF=400p TR=250n CJE=4.5p CJC=3.6p", rot: 0 },
+  M: { value: "VTO=2 KP=100m LAMBDA=0 CGS=50p CGD=5p", rot: 0 },
+  P: { value: "VTO=-2 KP=100m LAMBDA=0 CGS=50p CGD=5p", rot: 0 },
   X: { value: "GAIN=1meg LOW=-15 HIGH=15", rot: 0 },
   G: { value: "", rot: 0 },
 };

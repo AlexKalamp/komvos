@@ -18,6 +18,8 @@ export interface PartReading {
   /** Only for a MOSFET: the gate's voltage minus the source's. The numbers above
    *  are then those from drain to source, and the current into the drain. */
   readonly gate?: number;
+  /** Only for a MOSFET: the current into the gate, which charges it. */
+  readonly gateCurrent?: number;
   /** Only for an op-amp: the + input's voltage minus the - input's. The numbers
    *  above are then the output's voltage, and the current into the output. */
   readonly between?: number;
@@ -73,9 +75,10 @@ export function dcMoment(result: DcResult): Moment {
   };
 }
 
-/** A MOSFET's gate current is always zero, and its source current is its drain
- *  current reversed. Both stay in the CSV file but would crowd the plot's list. */
-const worthListing = (id: string): boolean => !/^I\(M\w*\.[gs]\)$/i.test(id);
+/** A MOSFET's source current is the sum of the other two, and its gate current is
+ *  zero unless it stores charge. They stay in the CSV file but would crowd the
+ *  plot's list. */
+const worthListing = (id: string, silent: boolean): boolean => !/^I\(M\w*\.s\)$/i.test(id) && !(silent && /^I\(M\w*\.g\)$/i.test(id));
 
 /** The voltages to plot at first: up to four, op-amp outputs before others. */
 export function firstVoltages(all: readonly string[], netlist: string): string[] {
@@ -106,8 +109,10 @@ export class Recording implements Played {
     // The colour scale covers the whole run, so a colour means the same
     // voltage at every moment.
     const [low, high] = range(result.voltages);
-    this.#low = Math.min(0, low);
-    this.#high = Math.max(0, high);
+    // A nanovolt below zero, from a small charge still settling, is no end for a scale.
+    const small = 1e-6 * Math.max(-low, high);
+    this.#low = low < -small ? low : 0;
+    this.#high = high > small ? high : 0;
     this.#noise = { V: result.voltageError, A: result.currentError }; // as for DC
     this.view = this.#makeView();
   }
@@ -124,7 +129,7 @@ export class Recording implements Played {
     const voltages = firstVoltages(signals.filter((s) => s.unit === "V").map((s) => s.id), this.netlist);
     const current = signals.find((s) => /^I\([CL]/.test(s.id)) ?? signals.find((s) => s.unit === "A");
     return {
-      positions: times, charts: [chart("V"), chart("A")], signals: signals.map((s) => s.id).filter(worthListing), rest: end, axis: "Time",
+      positions: times, charts: [chart("V"), chart("A")], signals: signals.map((s) => s.id).filter((id) => worthListing(id, byId.get(id)!.peak === 0)), rest: end, axis: "Time",
       // The current of one capacitor or inductor is the interesting one.
       chosen: [...voltages, ...(current ? [current.id] : [])],
       describe: (t) => engineering(t, "s", 4),
@@ -224,7 +229,7 @@ export class Sweep implements Played {
     });
     const [low, high] = [positions[0]!, positions[n - 1]!];
     return {
-      positions, signals: [...ids.V, ...ids.A].filter(worthListing), rest: (low + high) / 2, axis: "Frequency",
+      positions, signals: [...ids.V, ...ids.A].filter((id) => worthListing(id, size.get(id)!.every(Number.isNaN))), rest: (low + high) / 2, axis: "Frequency",
       charts: [decibels("V"), decibels("A"),
         { title: "Phase", curves: phase, label: (v) => plain(v, "°"), ticks: angleTicks, flat: { below: 1e-3, room: 10 }, depth: Infinity }],
       chosen: firstVoltages(ids.V.filter((id) => !size.get(id)!.every(Number.isNaN)), this.netlist),
@@ -339,7 +344,7 @@ export class Readings {
       return {
         volts: volts.size, amperes: current.size, flow: [0, 0], phase: { volts: volts.degrees, amperes: current.degrees },
         ...(transistor && { base: { volts: ac.across(net(all[1]!), net(b)).size, amperes: ac.through(`${part.name}.b`).size } }),
-        ...(mosfet && { gate: ac.across(net(all[1]!), net(b)).size }),
+        ...(mosfet && { gate: ac.across(net(all[1]!), net(b)).size, gateCurrent: ac.through(`${part.name}.g`).size }),
       };
     }
     const at = (p: typeof a) => this.netVolts(this.nets.at.get(key(p))) ?? 0;
@@ -347,7 +352,7 @@ export class Readings {
     return {
       volts: at(a) - at(b), amperes, flow: [sign * Math.sign(b[0] - a[0]), sign * Math.sign(b[1] - a[1])],
       ...(transistor && { base: { volts: at(all[1]!) - at(b), amperes: this.moment.amperes.get(`${part.name}.b`) ?? 0 } }),
-      ...(mosfet && { gate: at(all[1]!) - at(b) }),
+      ...(mosfet && { gate: at(all[1]!) - at(b), gateCurrent: this.moment.amperes.get(`${part.name}.g`) ?? 0 }),
     };
   }
 
@@ -376,9 +381,16 @@ export function flowWords(part: Part, reading: PartReading): string {
   return dx > 0 ? "left to right" : dx < 0 ? "right to left" : dy > 0 ? "downwards" : "upwards";
 }
 
-/** What a transistor is doing, in the words of a textbook. */
-export function transistorState(reading: PartReading, forwardGain: number): string {
-  const ic = reading.amperes, ib = reading.base!.amperes;
+const THERMAL_VOLTAGE = 0.025865; // at 27 °C, as in the solver
+
+/** What a transistor is doing, in the words of a textbook. It is judged by the
+ *  currents its voltages would cause if they stayed: while its charge moves, the
+ *  currents in its wires say something else. numbers: its IS, BF and BR. */
+export function transistorState(reading: PartReading, numbers: readonly number[]): string {
+  const [saturation = 0, forwardGain = 1, reverseGain = 1] = numbers;
+  const vbe = reading.base!.volts, across = (volts: number) => saturation * Math.expm1(volts / THERMAL_VOLTAGE);
+  const forward = across(vbe), reverse = across(vbe - reading.volts);
+  const ib = forward / forwardGain + reverse / reverseGain, ic = forward - reverse - reverse / reverseGain;
   if (Math.abs(ic) + Math.abs(ib) < 1e-6) return "off";
   if (ic < 0) return "conducting backwards";
   return ic < 0.9 * forwardGain * ib ? "saturated (fully on)" : "active (amplifying)";
@@ -402,7 +414,7 @@ export function opampState(reading: PartReading, low: number, high: number): str
 
 /** Power is positive when the part absorbs it. */
 export function powerWords(part: Part, reading: PartReading): string {
-  const watts = reading.volts * reading.amperes + (reading.base ? reading.base.volts * reading.base.amperes : 0);
+  const watts = reading.volts * reading.amperes + (reading.base ? reading.base.volts * reading.base.amperes : 0) + (reading.gate ?? 0) * (reading.gateCurrent ?? 0);
   const amount = engineering(Math.abs(watts), "W", 3);
   if (part.kind === "R" || watts === 0) return amount;
   return `${amount} ${watts < 0 ? "delivered" : "absorbed"}`;

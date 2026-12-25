@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { type Drawing, type Part, type Point, type Wire, EMPTY, key, normalise, pins } from "../src/circuit/drawing";
-import { addPart, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../src/circuit/edit";
+import { DEFAULTS, addPart, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../src/circuit/edit";
 import { EXAMPLES } from "../src/circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, sweepEnds, sweepProblem, toLink } from "../src/circuit/file";
 import { History } from "../src/circuit/history";
 import { findNets, toNetlist } from "../src/circuit/netlist";
-import { joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem } from "../src/circuit/value";
+import { joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem } from "../src/circuit/value";
 import { Readings, flowWords, mosfetState, opampState, transistorState } from "../src/ui/results";
 
 const R = (name: string, x: number, y: number, rot = 0): Part => ({ kind: "R", name, x, y, rot, value: "1k" });
@@ -221,7 +221,7 @@ describe("diodes and transistors", () => {
       `.model NPN1 NPN(${NPN})\n.model NPN2 NPN(IS=10f BF=50 BR=1)\n.model DIODE3 D(${DIODE})\n.end\n`);
   });
   test("their numbers are read, written and checked", () => {
-    expect(splitSpec("Q", NPN)!.texts).toEqual(["10f", "100", "1"]);
+    expect(splitSpec("Q", NPN)!.texts).toEqual(["10f", "100", "1", "", "", "", ""]);
     expect(joinSpec("Q", splitSpec("Q", NPN)!)).toBe(NPN);
     expect(joinSpec("D", { shape: "dc", texts: ["1n", "2"] })).toBe("IS=1n N=2");
     expect(valueProblem("D", DIODE)).toBeUndefined();
@@ -237,18 +237,59 @@ describe("diodes and transistors", () => {
 
 test("a transistor's readings and state", () => {
   const d = drawing([{ kind: "Q", name: "Q1", x: 0, y: 0, rot: 0, value: "IS=10f BF=100 BR=1" }]);
-  const read = (collector: number, base: number) => new Readings({
-    volts: new Map([["n1", 5], ["n2", 0.7], ["n3", 0.1]]), low: 0, high: 5,
+  const read = (collector: number, base: number, vce = 4.9, vbe = 0.65) => new Readings({
+    volts: new Map([["n1", 0.1 + vce], ["n2", 0.1 + vbe], ["n3", 0.1]]), low: 0, high: 5,
     amperes: new Map([["Q1.c", collector], ["Q1.b", base], ["Q1.e", -collector - base]]),
   }, findNets(d)).part(d.parts[0]!)!;
   const r = read(1e-3, 1e-5);
   expect([r.volts, r.amperes, r.base!.amperes]).toEqual([4.9, 1e-3, 1e-5]);
-  expect(r.base!.volts).toBeCloseTo(0.6, 12);
+  expect(r.base!.volts).toBeCloseTo(0.65, 12);
   expect(r.flow.map((v) => v + 0)).toEqual([0, 1]); // collector at the top, emitter at the bottom
-  expect(transistorState(r, 100)).toBe("active (amplifying)");
-  expect(transistorState(read(1e-3, 1e-4), 100)).toBe("saturated (fully on)");
-  expect(transistorState(read(1e-12, 1e-12), 100)).toBe("off");
-  expect(transistorState(read(-1e-3, 2e-3), 100)).toBe("conducting backwards");
+  const state = (r: ReturnType<typeof read>) => transistorState(r, [10e-15, 100, 1]);
+  expect(state(r)).toBe("active (amplifying)");
+  expect(state(read(1e-3, 1e-4, 0.05))).toBe("saturated (fully on)");
+  expect(state(read(1e-12, 1e-12, 5, 0.2))).toBe("off");
+  expect(state(read(-1e-3, 2e-3, -0.5, 0.1))).toBe("conducting backwards");
+  // While its charge moves, its currents alone would mislead.
+  expect(state(read(5e-3, -1e-3, 0.08, 0.7))).toBe("saturated (fully on)"); // being emptied
+  expect(state(read(-1e-5, 1e-3, 5, 0.1))).toBe("off"); // being filled
+});
+
+describe("charge", () => {
+  const OLD = { D: "IS=10f N=1", Q: "IS=10f BF=100 BR=1", M: "VTO=2 KP=100m LAMBDA=0", P: "VTO=-2 KP=100m LAMBDA=0" } as const;
+  const kinds = ["D", "Q", "M", "P"] as const;
+  test("drawings from before it load unchanged and store none", async () => {
+    for (const kind of kinds) {
+      const part: Part = { kind, name: kind === "P" ? "M1" : `${kind}1`, x: 0, y: 0, rot: 0, value: OLD[kind] };
+      expect(valueProblem(kind, part.value)).toBeUndefined();
+      expect(joinSpec(kind, splitSpec(kind, part.value)!)).toBe(part.value);
+      expect(storesCharge(kind, part.value)).toBe(false);
+      expect(parseFile(serialise(drawing([part])))).toEqual(drawing([part]));
+      expect(await fromLink(await toLink(drawing([part])))).toEqual(drawing([part]));
+    }
+  });
+  test("new parts store some, and otherwise keep the same numbers", () => {
+    for (const kind of kinds) {
+      const { value } = DEFAULTS[kind];
+      expect(valueProblem(kind, value)).toBeUndefined();
+      expect(joinSpec(kind, splitSpec(kind, value)!)).toBe(value);
+      expect(storesCharge(kind, value)).toBe(true);
+      expect(value.startsWith(`${OLD[kind]} `)).toBe(true);
+    }
+  });
+  test("each number may be left out", () => {
+    expect(splitSpec("D", "IS=10f N=1 CJO=4p M=0.4")!.texts).toEqual(["10f", "1", "", "4p", "", "0.4"]);
+    expect(joinSpec("D", { shape: "dc", texts: ["10f", "1", "", "4p", "", "0.4"] })).toBe("IS=10f N=1 CJO=4p M=0.4");
+    expect(storesCharge("D", "IS=10f N=1 TT=0 VJ=1 M=0.4")).toBe(false);
+    for (const bad of ["IS=10f N=1 CJO=4p TT=1n", "IS=10f N=1 TT=1n TT=1n", "IS=10f N=1 TT", "IS=10f N=1 TT=1=2"])
+      expect(valueProblem("D", bad), bad).toBeDefined();
+  });
+  test("bad numbers are explained", () => {
+    expect(valueProblem("D", "IS=10f N=1 TT=-1n")).toBe("Storage time cannot be negative.");
+    expect(valueProblem("D", "IS=10f N=1 CJO=1p VJ=0")).toBe("Junction potential must be greater than zero.");
+    expect(valueProblem("D", "IS=10f N=1 CJO=1p M=1")).toBe("Grading must be from 0 to 0.9.");
+    expect(valueProblem("M", "VTO=2 KP=1 LAMBDA=0 CGS=-1p")).toBe("Gate-source capacitance cannot be negative.");
+  });
 });
 
 describe("MOSFETs", () => {
