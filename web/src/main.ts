@@ -11,6 +11,7 @@ import { findNets, toNetlist } from "./circuit/netlist";
 import { parseValue, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
 import { type DcResult, type Job, isAc, isTransient } from "./protocol";
+import { offerInstall, startOffline } from "./offline";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
 import { type Explained, Maths } from "./ui/maths";
@@ -25,6 +26,8 @@ function element<T extends Element>(id: string): T {
 }
 
 const STORAGE_KEY = "komvos.circuit";
+/** What this tab shows, while it loads a new version of the site. */
+const RELOAD_KEY = "komvos.reload";
 /** Longer links break in some mail and chat programs. */
 const MAX_LINK = 8000;
 
@@ -514,7 +517,9 @@ window.addEventListener("hashchange", () => void openLink());
 
 function restore(): Drawing | undefined {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    // Tabs share the saved circuit, so it may be another tab's.
+    const saved = sessionStorage.getItem(RELOAD_KEY) ?? localStorage.getItem(STORAGE_KEY);
+    sessionStorage.removeItem(RELOAD_KEY);
     return saved === null ? undefined : parseFile(saved);
   } catch {
     return undefined;
@@ -527,3 +532,25 @@ live = history.present.parts.length > 0;
 render();
 editor.fit();
 void openLink();
+
+offerInstall(element<HTMLButtonElement>("install"));
+void startOffline({
+  ready: () => { element<HTMLElement>("offline").hidden = false; },
+  update: (load) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Load it";
+    button.addEventListener("click", () => {
+      try {
+        // A circuit from a link is still in the address, and opens from there.
+        if (!location.hash) sessionStorage.setItem(RELOAD_KEY, serialise(history.present));
+      } catch {
+        hint = "This circuit could not be kept. Download it first (Share), then close and open Komvos.";
+        return render();
+      }
+      button.disabled = true;
+      load();
+    });
+    element("update").replaceChildren("A new version is ready. Your circuit stays.", button);
+  },
+});

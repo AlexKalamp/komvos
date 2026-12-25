@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Draw a circuit and see its voltages and currents. The solver runs on your own device." />
     <link rel="icon" href="../assets/icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-apple-180.png" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#243538" />
     <title>Komvos</title>
     <script type="module" src="./src/main.ts"></script>
   </head>
@@ -33,6 +37,8 @@
       <button type="button" id="download-netlist">Download netlist for SPICE</button>
       <button type="button" id="open-file">Open a circuit file</button>
       <input id="file" type="file" accept=".json,application/json" hidden />
+      <p id="offline" class="quiet" hidden>Komvos is saved on this device and works offline.</p>
+      <button type="button" id="install" hidden>Install as an app</button>
     </div>
 
     <main>
@@ -123,6 +129,7 @@
 
       <aside id="panel" aria-label="Selection"></aside>
     </main>
+    <div id="update" role="status"></div>
     <footer id="status" role="status"></footer>
   </body>
 </html>
