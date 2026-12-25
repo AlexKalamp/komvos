@@ -13,7 +13,7 @@
 
 <section class="abstract">
 <h2>Abstract</h2>
-<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, sources, diodes, NPN transistors, MOSFETs and ideal op-amps. This report describes the method and measures it. {{n_circuits}} validation circuits, all chosen before their results were seen, agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. One circuit misses a much stricter limit against its exact formula, and is reported as such. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
+<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, transformers, switches, sources, diodes, Zener diodes, bipolar transistors, MOSFETs and ideal op-amps. This report describes the method and measures it. Of {{n_circuits}} validation circuits, all chosen before their results were seen, all but two agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. The two exceptions are explained, and so is one circuit that misses a much stricter limit against its exact formula. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
 </section>
 
 <section>
@@ -48,7 +48,8 @@
 <math display="block"><mrow><mi>i</mi><mo>=</mo><msub><mi>I</mi><mi>S</mi></msub><mrow><mo>(</mo><msup><mi>e</mi><mrow><mi>v</mi><mo>/</mo><mi>N</mi><msub><mi>V</mi><mi>T</mi></msub></mrow></msup><mo>−</mo><mn>1</mn><mo>)</mo></mrow></mrow></math>
 <p>The temperature is fixed at 27 °C. Each junction can also hold a charge, as in SPICE:</p>
 <math display="block"><mrow><mi>q</mi><mo>=</mo><msub><mi>T</mi><mi>T</mi></msub><mi>i</mi><mo>+</mo><msubsup><mo>∫</mo><mn>0</mn><mi>v</mi></msubsup><mfrac><msub><mi>C</mi><mi>J</mi></msub><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>u</mi><mo>/</mo><msub><mi>V</mi><mi>J</mi></msub><mo>)</mo></mrow><mi>M</mi></msup></mfrac><mspace width="0.15em"/><mi>d</mi><mi>u</mi></mrow></math>
-<p>The first term is the charge of the carriers that conduct, and makes a diode or saturated transistor slow to turn off. The second is the capacitance of the junction, which shrinks as the reverse voltage grows. Above <i>V<sub>J</sub></i>/2 it continues as a straight line. Together they limit the bandwidth of an amplifier. Without values for them a part switches instantly.</p>
+<p>For a Zener diode a second exponential is added, which grows below the breakdown voltage <i>−V<sub>B</sub></i>. A series resistance puts a hidden node inside the part. A PNP transistor is an NPN with every voltage and current reversed.</p>
+<p>In the formula for the charge, the first term is that of the carriers that conduct, and makes a diode or saturated transistor slow to turn off. The second term is the capacitance of the junction, which shrinks as the reverse voltage grows. Above <i>V<sub>J</sub></i>/2 it continues as a straight line. Together they limit the bandwidth of an amplifier. Without values for them a part switches instantly.</p>
 
 <h3>3.4 MOSFETs</h3>
 <p>The MOSFET follows the square law of Shichman and Hodges [7], which is level 1 in SPICE. For an NMOS, let <i>x</i> be the gate-to-source voltage less the threshold, and <i>y</i> the gate-to-drain voltage less the threshold, each replaced by zero if negative. The current from drain to source is</p>
@@ -60,7 +61,13 @@
 <math display="block"><mrow><msub><mi>v</mi><mtext>out</mtext></msub><mo>=</mo><mi>M</mi><mo>+</mo><mi>H</mi><mspace width="0.15em"/><mi>tanh</mi><mo>(</mo><mi>G</mi><mi>d</mi><mo>/</mo><mi>H</mi><mo>)</mo></mrow></math>
 <p><i>G</i> is the gain, a million unless changed, <i>M</i> the middle of the two output limits and <i>H</i> half the distance between them. The output current is one more unknown, and returns through ground. <b>There are no supply pins, no limit on that current and no delay.</b></p>
 
-<h3>3.6 Frequency response</h3>
+<h3>3.6 Transformers and switches</h3>
+<p>A transformer is a set of coupled coils. The voltage of each depends on the changing currents of all:</p>
+<math display="block"><mrow><msub><mi>v</mi><mi>j</mi></msub><mo>=</mo><munder><mo>∑</mo><mi>k</mi></munder><msub><mi>L</mi><mrow><mi>j</mi><mi>k</mi></mrow></msub><mfrac><mrow><mi>d</mi><msub><mi>i</mi><mi>k</mi></msub></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac></mrow></math>
+<p>Couplings that no real coils could have are refused: a Cholesky factorisation of <i>L</i> must succeed. When one coil is cut off, its current can jump to another. What cannot jump is the magnetic flux, so that is what the solver checks.</p>
+<p>A switch is 10 mΩ closed and 1 TΩ open, and may flip once at a chosen time. Its current is an unknown of its own. Found as the difference of two nearly equal voltages instead, it lost half its digits. After a flip the solver takes short steps of backward Euler until the voltages settle.</p>
+
+<h3>3.7 Frequency response</h3>
 <p>For AC, the solver finds the DC state, replaces every diode, transistor and op-amp by its tangent there, and solves one complex system per frequency, in which a capacitor has the admittance <i>jωC</i> and an inductor 1/<i>jωL</i>. The result holds for small signals only. Extra frequencies are added wherever a straight line between neighbours would miss the curve.</p>
 </section>
 
@@ -108,8 +115,9 @@
 <h3>6.2 Results</h3>
 <div class="table"><p class="caption"><b>Table {{tab_accuracy}}.</b> Worst error over all circuits, voltages and currents, relative to the value or, for transients, to its range. Values near zero are held to a fixed limit instead, such as 10<sup>−15</sup> A, so the worst relative error may exceed the relative limit without a miss. Appendix A lists every circuit.</p>{{table_accuracy}}</div>
 <figure>{{figure_accuracy}}<figcaption><b>Figure {{fig_accuracy}}.</b> Worst difference from ngspice for each circuit, in the order of Appendix A. Exact agreement is drawn at the left edge.</figcaption></figure>
-<p><b>The known miss.</b> The DC circuit <i>10-extreme-values</i> has a source that delivers 20 nA, which the solver finds as the difference between terms of 10 A. Neighbouring double-precision numbers near 10 V are 1.8&nbsp;×&nbsp;10<sup>−15</sup>&nbsp;V apart, which is already 9 parts in 10<sup>8</sup> of that current. The result misses the limit of 1 part in 10<sup>9</sup>. Komvos marks it with a warning, and the limit was not changed.</p>
-<p><b>Circuits with diodes and NPN transistors</b> differ from ngspice by a few parts in 10 million, far more than from their exact answers. This is about what the slightly older value of the Boltzmann constant in ngspice {{ngspice}} would cause.</p>
+<p><b>Two misses against ngspice.</b> They are left out of the worst errors in Table {{tab_accuracy}} but counted there. In <i>60-flyback-converter</i>, two coils ring at 15 MHz after every switching, with almost nothing to damp them. A tiny error in the frequency adds up over thousands of periods, until the two waveforms are out of step and differ by {{flyback_worst}} of the range. ngspice has the same difficulty: its own answers differ by up to 24% between two step sizes. The converter's output voltage agrees to 0.07%. The same converter with the damping of a real one (<i>63</i>), added afterwards but before Komvos ran it, passes. In <i>62-high-voltage-breakdown</i>, ngspice replaces the breakdown current it is given and ends 0.4 V away in 1000 V. Komvos agrees with the exact formula there.</p>
+<p><b>One miss against a formula.</b> The DC circuit <i>10-extreme-values</i> has a source that delivers 20 nA, which the solver finds as the difference between terms of 10 A. Neighbouring double-precision numbers near 10 V are 1.8&nbsp;×&nbsp;10<sup>−15</sup>&nbsp;V apart, which is already 9 parts in 10<sup>8</sup> of that current. The result misses the limit of 1 part in 10<sup>9</sup>. Komvos marks it with a warning, and the limit was not changed.</p>
+<p><b>Circuits with diodes and bipolar transistors</b> differ from ngspice by a few parts in 10 million, far more than from their exact answers. This is about what the slightly older value of the Boltzmann constant in ngspice {{ngspice}} would cause.</p>
 
 <h3>6.3 Random circuits</h3>
 <p>Hand-picked circuits show only what their author thought of. Scripts therefore also generate circuits from fixed seeds and compare them with ngspice:</p>
@@ -145,25 +153,26 @@
 <h2>8. Limitations</h2>
 <ul>
 <li><b>Charge storage is simplified.</b> The gate capacitances of a MOSFET are constant, while real ones change with the voltage. Without a base resistance, transistors reach somewhat higher frequencies than real ones.</li>
-<li><b>Ideal models.</b> There is no breakdown, no series resistance and no temperature other than 27 °C. Komvos warns about voltages and currents that no real part would survive.</li>
+<li><b>Ideal models.</b> Transistors have no breakdown and no series resistance, the core of a transformer never saturates, and there is no temperature other than 27 °C. Komvos warns about voltages and currents that no real part would survive.</li>
 <li><b>The MOSFET is a textbook one.</b> It has no diode between source and drain unless one is drawn, no current below its threshold and no body effect. It does not describe the very small transistors of modern chips.</li>
 <li><b>The op-amp is ideal.</b> Real ones need time to change their output, and can deliver only some tens of milliamperes.</li>
 <li><b>Agreement is not realism.</b> ngspice was given the same ideal models. The comparison shows that the equations are solved correctly, not that a built circuit would behave the same.</li>
 <li><b>Not every circuit can be solved</b> (Table {{tab_newton}}). Some with junctions and nothing to limit the current are refused, and so are a few tangled op-amp circuits.</li>
 <li><b>The error estimate is an estimate.</b> It covers rounding and unfinished iterations, not the error of the time steps, which is controlled step by step. A narrow AC resonance that leaves no trace at the frequencies tried first can be missed.</li>
-<li><b>Few parts.</b> There are no PNP transistors, transformers or digital parts.</li>
+<li><b>Named parts are approximate.</b> The site can fill in the numbers of 17 common parts. They are based on data sheets, and a test checks one point of each, but the models are simpler than real parts.</li>
+<li><b>No digital parts,</b> and no way to import a manufacturer's model.</li>
 <li><b>Speed was measured on one computer and one browser.</b> Safari, Firefox and real phones were not tested.</li>
 </ul>
 </section>
 
 <section>
 <h2>9. Conclusion</h2>
-<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next steps for realism would be series resistance and breakdown in the junctions, and a PNP transistor.</p>
+<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next steps would be sweeps of a part's value or tolerance, and more detailed transistor models.</p>
 </section>
 
 <section>
 <h2>Making this report</h2>
-<p>The tables, the figures and the measured results are written by scripts in <code>report/</code> of the <a href="https://github.com/alexkalamp/komvos">repository</a>, from saved measurements and validation results. The exceptions are the 2.8% in section 6.1, from an earlier stage, and the arithmetic about the known miss. The saved ngspice results can be regenerated too. Alex Kalampoukas set the direction, made the design decisions and approved each stage. The code, tests and text were written with Claude, an AI model by Anthropic.</p>
+<p>The tables, the figures and the measured results are written by scripts in <code>report/</code> of the <a href="https://github.com/alexkalamp/komvos">repository</a>, from saved measurements and validation results. The exceptions are the 2.8% in section 6.1, from an earlier stage, and the details of the three misses in section 6.2. The saved ngspice results can be regenerated too. Alex Kalampoukas set the direction, made the design decisions and approved each stage. The code, tests and text were written with Claude, an AI model by Anthropic.</p>
 </section>
 
 <section>

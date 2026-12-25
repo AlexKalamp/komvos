@@ -146,7 +146,7 @@ def accuracy(groups):
                 text(x.end, y.end - 10, f"limit {100 * limit:g}%", "end", INK)]
         for row, error in enumerate(errors, 1):
             out.append(f'<circle cx="{x(max(error, 1e-17)):.1f}" cy="{y(row):.1f}" r="3.2" fill="{BLUE}" stroke="#fff"/>')
-    return svg(640, 288, out, "Worst error against ngspice for every validation circuit. All are left of their limit.")
+    return svg(640, 288, out, "Worst error against ngspice for every validation circuit. All but two are left of their limit.")
 
 
 def speed(equations):

@@ -119,7 +119,7 @@ def main():
         reasons = [r[1] for r in results if r[0] is None]
         summary.append(f"{count} {title} circuits: {len(compared)} compared, {len(bad)} over {100 * limit:g}%, worst {100 * compared[-1]:.2g}%, "
                        f"median {100 * compared[len(compared) // 2]:.2g}%" + "".join(f", {reasons.count(r)} not compared because {r}" for r in sorted(set(reasons))))
-    print(f"Random circuits with the parts pack, against ngspice {ngspice_version()}")
+    print(f"Random circuits with PNP transistors, breakdown, switches and transformers, against ngspice {ngspice_version()}")
     print("\n".join(summary))
     return 0 if ok else 1
 

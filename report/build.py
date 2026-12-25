@@ -27,6 +27,10 @@ MOSFETS = {p.stem for p in (ROOT / "validation" / "circuits").glob("*.cir")
            if {line[0].upper() for line in p.read_text().splitlines() if line} & set("DQXM") == {"M"}}
 
 
+# Misses against ngspice that section 6.2 explains, one for DC and one for transients.
+NGSPICE_MISSES = {"DC": "62-high-voltage-breakdown", "Transient": "60-flyback-converter"}
+
+
 def data(name):
     return json.loads((HERE / "data" / f"{name}.json").read_text())
 
@@ -96,15 +100,17 @@ def accuracy():
         ngspice = section(tables, "Against ngspice")
         for row in ngspice:
             row["error"] = number(row[column])
+            row["missed"] = row["Result"] != "pass"
             row["exact"] = exact.get(row["Circuit"])
             row["exact_error"] = number(row["exact"][column]) if row["exact"] else None
         # Every result must be accounted for: a new failure must not pass unnoticed.
-        failed = [r["Circuit"] for r in ngspice if r["Result"] != "pass"]
+        failed = [r["Circuit"] for r in ngspice if r["Result"] != "pass" and r["Circuit"] != NGSPICE_MISSES.get(title)]
         missed = [name for name, r in exact.items() if r["Result"] != "pass"]
         if failed or missed != (["10-extreme-values"] if title == "DC" else []):
             sys.exit(f"{file}: unexpected results {failed + missed}; the text of the report must be revised")
         version = next(h for h in tables if h.startswith("Against ngspice")).split()[-1]
-        out.append({"title": title, "rows": ngspice, "exact_limit": limits[0], "limit": limits[1], "misses": len(missed), "version": version})
+        out.append({"title": title, "rows": ngspice, "exact_limit": limits[0], "limit": limits[1], "misses": len(missed),
+                    "ngspice_misses": sum(r["missed"] for r in ngspice), "worst": max(r["error"] for r in ngspice if not r["missed"]), "version": version})
     return out
 
 
@@ -195,8 +201,9 @@ def main():
     values = {
         "n_circuits": sum(len(a["rows"]) for a in acc), "n_dc": len(dc["rows"]), "n_transient": len(transient["rows"]), "n_ac": len(ac["rows"]),
         "ngspice": dc["version"],
-        "worst_dc": small(max(r["error"] for r in dc["rows"])), "worst_transient": share(max(r["error"] for r in transient["rows"])),
-        "worst_ac": small(max(r["error"] for r in ac["rows"])),
+        "worst_dc": small(dc["worst"]), "worst_transient": share(transient["worst"]),
+        "worst_ac": small(ac["worst"]),
+        "flyback_worst": share(next(r["error"] for r in transient["rows"] if r["missed"])),
         "largest_unknowns": max(r["native"]["unknowns"] for r in runs),
         "grid_unknowns": grid_dense["unknowns"], "grid_speedup": digits(grid_dense["median"] / grid_sparse["median"]),
         "grid_zero": share(1 - grid_sparse["stored"] / grid_dense["stored"]),
@@ -217,7 +224,7 @@ def main():
         "table_accuracy": table(
             ["Analysis", "Circuits", "With a formula", "Worst against formula", "Limit", "Misses", "Worst against ngspice", "Limit", "Misses"],
             [[a["title"], len(a["rows"]), sum(r["exact"] is not None for r in a["rows"]), small(max(r["exact_error"] or 0 for r in a["rows"])), small(a["exact_limit"]).replace("1.0 × ", ""),
-              a["misses"], small(max(r["error"] for r in a["rows"])), small(a["limit"]).replace("1.0 × ", ""), 0] for a in acc], range(1, 9)),
+              a["misses"], small(a["worst"]), small(a["limit"]).replace("1.0 × ", ""), a["ngspice_misses"]] for a in acc], range(1, 9)),
         "table_whole": table(["Circuit", "Unknowns", "Dense", "Sparse", "Times faster"],
                              [[names[c], r["dense"]["unknowns"], cell(r["dense"]), cell(r["sparse"]), f"{r['dense']['median'] / r['sparse']['median']:.1f}"] for c, r in whole.items()], range(1, 5)),
         "table_native": table(["Circuit", "Unknowns", "Native", "Browser", "Browser / native"],
@@ -225,7 +232,7 @@ def main():
         "table_circuits": "".join(f"<h3>{a['title']}</h3>" + table(
             ["Circuit", "Status", "Exact", "ngspice", "Result"],
             [[r["Circuit"], r["Status"], "no formula" if r["exact"] is None else small(r["exact_error"]), small(r["error"]),
-              "pass" if r["exact"] is None or r["exact"]["Result"] == "pass" else "<b>misses the exact limit</b>"] for r in a["rows"]], (2, 3)) for a in acc),
+              "<b>misses, see 6.2</b>" if r["missed"] else "pass" if r["exact"] is None or r["exact"]["Result"] == "pass" else "<b>misses the exact limit</b>"] for r in a["rows"]], (2, 3)) for a in acc),
         "figure_architecture": figures.architecture(), "figure_wave": figures.wave(wave), "figure_steps": figures.step_error(steps, step_names),
         "figure_accuracy": figures.accuracy([(a["title"], a["limit"], [r["error"] for r in a["rows"]]) for a in acc]), "figure_speed": figures.speed(equations),
         "picture_screen": f'<img alt="The Komvos screen" src="{embedded(HERE / "pictures" / "screen.png", "image/png")}">',

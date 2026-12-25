@@ -59,6 +59,32 @@
   { "circuit": "50-current-sink", "limited": { "status": "solved", "iterations": 3 }, "plain": { "status": "solved", "iterations": 3 }, "normal": { "status": "solved", "iterations": 3, "help": "none" }, "refused": false
   },
   { "circuit": "51-depletion-limiter", "limited": { "status": "solved", "iterations": 5 }, "plain": { "status": "solved", "iterations": 4 }, "normal": { "status": "solved", "iterations": 5, "help": "none" }, "refused": false
+  },
+  { "circuit": "52-pnp-switch", "limited": { "status": "solved", "iterations": 9 }, "plain": { "status": "failed", "iterations": 1 }, "normal": { "status": "solved", "iterations": 9, "help": "none" }, "refused": false
+  },
+  { "circuit": "53-pnp-off", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "solved", "iterations": 6 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
+  },
+  { "circuit": "54-pnp-amplifier", "limited": { "status": "solved", "iterations": 7 }, "plain": { "status": "solved", "iterations": 7 }, "normal": { "status": "solved", "iterations": 7, "help": "none" }, "refused": false
+  },
+  { "circuit": "55-pnp-mirror", "limited": { "status": "solved", "iterations": 9 }, "plain": { "status": "failed", "iterations": 1 }, "normal": { "status": "solved", "iterations": 9, "help": "none" }, "refused": false
+  },
+  { "circuit": "56-push-pull", "limited": { "status": "solved", "iterations": 7 }, "plain": { "status": "solved", "iterations": 7 }, "normal": { "status": "solved", "iterations": 7, "help": "none" }, "refused": false
+  },
+  { "circuit": "57-pnp-backwards", "limited": { "status": "solved", "iterations": 8 }, "plain": { "status": "failed", "iterations": 100 }, "normal": { "status": "solved", "iterations": 8, "help": "none" }, "refused": false
+  },
+  { "circuit": "58-zener-regulator", "limited": { "status": "solved", "iterations": 11 }, "plain": { "status": "failed", "iterations": 100 }, "normal": { "status": "solved", "iterations": 11, "help": "none" }, "refused": false
+  },
+  { "circuit": "59-zener-clamp", "limited": { "status": "solved", "iterations": 13 }, "plain": { "status": "failed", "iterations": 3 }, "normal": { "status": "solved", "iterations": 13, "help": "none" }, "refused": false
+  },
+  { "circuit": "60-zener-starved", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "solved", "iterations": 6 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
+  },
+  { "circuit": "61-zener-series-pass", "limited": { "status": "solved", "iterations": 12 }, "plain": { "status": "failed", "iterations": 5 }, "normal": { "status": "solved", "iterations": 12, "help": "none" }, "refused": false
+  },
+  { "circuit": "62-high-voltage-breakdown", "limited": { "status": "solved", "iterations": 11 }, "plain": { "status": "failed", "iterations": 4 }, "normal": { "status": "solved", "iterations": 11, "help": "none" }, "refused": false
+  },
+  { "circuit": "63-led", "limited": { "status": "solved", "iterations": 4 }, "plain": { "status": "solved", "iterations": 4 }, "normal": { "status": "solved", "iterations": 4, "help": "none" }, "refused": false
+  },
+  { "circuit": "64-diode-series-resistance", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "failed", "iterations": 100 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
   }
  ],
  "random": [
