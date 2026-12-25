@@ -1,0 +1,8 @@
+* A MOSFET's gate charges through a resistor, with its drain held at 12 V
+V1 vdd 0 12
+V2 in 0 PULSE(0 5 100n 10n 10n 4u 10u)
+R1 in g 10k
+M1 vdd g 0 0 MX
+.model MX NMOS(VTO=2 KP=100m CGS=80p CGD=20p)
+.tran 20n 8u
+.end

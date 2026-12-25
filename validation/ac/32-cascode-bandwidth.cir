@@ -1,0 +1,16 @@
+* A second transistor holds the first one's collector still, and the bandwidth grows
+V1 vcc 0 12
+V2 in 0 AC 1
+V3 b2 0 4
+R1 vcc b 47k
+R2 b 0 10k
+R3 vcc c 4.7k
+R4 e 0 1k
+R5 in s 1k
+C1 s b 10u
+C2 e 0 100u
+Q1 m b e QX
+Q2 c b2 m QX
+.model QX NPN(IS=10f BF=100 BR=1 TF=400p TR=50n CJE=5p CJC=4p)
+.ac dec 10 10 1g
+.end

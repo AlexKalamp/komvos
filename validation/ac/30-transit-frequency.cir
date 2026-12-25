@@ -1,0 +1,7 @@
+* The current gain of a transistor falls to 1 at its transit frequency
+V1 c 0 5
+I1 0 b DC 10u AC 1u
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=100 BR=1 TF=400p TR=50n CJE=5p CJC=4p)
+.ac dec 10 10k 10g
+.end

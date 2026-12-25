@@ -1,0 +1,13 @@
+* 5 V becomes more, through a coil, a MOSFET and a diode that all store something
+V1 vin 0 5
+V2 in 0 PULSE(0 8 0 50n 50n 5u 10u)
+R1 in g 20
+L1 vin x 47u
+M1 x g 0 0 MX
+D1 x out DX
+C1 out 0 4.7u
+R2 out 0 50
+.model MX NMOS(VTO=2 KP=5 CGS=500p CGD=80p)
+.model DX D(IS=100n N=1.1 TT=20n CJO=200p VJ=0.5 M=0.4)
+.tran 500n 200u uic
+.end

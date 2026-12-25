@@ -5,7 +5,9 @@ the textbook solution of the circuit's differential equation. Currents flow
 from a part's first node to its second, as in SPICE.
 """
 
-from math import atan2, atanh, cos, exp, log, pi, sin, sqrt
+from math import atan2, atanh, cos, exp, expm1, log, log1p, pi, sin, sqrt, tanh
+
+from exact import THERMAL
 
 
 def rc_charging(t):
@@ -149,6 +151,39 @@ def mosfet_discharge(t):
     return {"g": 5.0, "d": v}, {"V1": 0.0, "C1": -i, "M1.d": i, "M1.g": 0.0, "M1.s": -i}
 
 
+def diode_charge_rise(t):
+    # Charge control: dq/dt = I - q / TT, and q = TT IS (exp(v / Vt) - 1). The current that
+    # is not stored recombines. (The 1e-12 S leak is left out: 1e-9 of the current.)
+    v = float(THERMAL) * log1p(-1e-3 * expm1(-t / 1e-6) / 10e-15)
+    return {"a": v}, {"I1": 1e-3, "D1": 1e-3}
+
+
+def varactor_charging(t):
+    # C(v) = CJO / sqrt(1 + v). With u = sqrt(1 + v), the equation C(v) dv/dt = (5 - v) / R
+    # becomes 2 du / (6 - u^2) = dt / (R CJO), whose solution is a tanh.
+    k = sqrt(6)
+    u = k * tanh(k * t / (2 * 1e4 * 100e-12) + atanh(1 / k))
+    v = u * u - 1
+    i = (5 - v) / 1e4
+    return {"in": 5.0, "out": v}, {"V1": -i, "R1": i, "D1": -i}
+
+
+def gate_charging(t):
+    # The drain does not move, so both capacitances fill together: a plain RC circuit, with
+    # tau = 10k (80p + 20p). Its input is a sum of ramps.
+    tau, slope = 1e-6, 5 / 10e-9
+    v = rate = vin = 0.0
+    for start, sign in ((100e-9, 1), (110e-9, -1), (4.11e-6, -1), (4.12e-6, 1)):
+        if t > start:
+            x = t - start
+            vin += sign * slope * x
+            v += sign * slope * (x + tau * expm1(-x / tau))
+            rate -= sign * slope * expm1(-x / tau)
+    channel = 0.05 * max(0.0, v - 2) ** 2  # always saturated
+    gate, drain = 100e-12 * rate, channel - 20e-12 * rate
+    return {"vdd": 12.0, "in": vin, "g": v}, {"V1": -drain, "V2": -gate, "R1": gate, "M1.d": drain, "M1.g": gate, "M1.s": -gate - drain}
+
+
 EXACT = {
     "01-rc-charging": rc_charging,
     "02-rl-rise": rl_rise,
@@ -165,5 +200,8 @@ EXACT = {
     "25-relaxation-oscillator": relaxation_oscillator,
     "27-sallen-key-step": sallen_key_step,
     "28-mosfet-discharge": mosfet_discharge,
+    "35-diode-charge-rise": diode_charge_rise,
+    "37-varactor-charging": varactor_charging,
+    "38-gate-charging": gate_charging,
     # 09, 10 and the other diodes and transistors have no formula here: compared with ngspice only.
 }

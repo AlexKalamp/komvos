@@ -1,0 +1,7 @@
+* A blocking diode is a capacitor that shrinks as its voltage grows
+V1 in 0 5
+R1 in out 10k
+D1 0 out DX
+.model DX D(IS=10f N=1 CJO=100p VJ=1 M=0.5)
+.tran 20n 5u uic
+.end

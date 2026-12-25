@@ -1,0 +1,14 @@
+* A common-emitter amplifier at 5 MHz, where its transistor begins to lag
+V1 vcc 0 12
+V2 in 0 SIN(0 10m 5meg)
+R1 vcc b 47k
+R2 b 0 10k
+R3 vcc c 4.7k
+R4 e 0 1k
+R5 in s 1k
+C1 s b 10n
+C2 e 0 100n
+Q1 c b e QX
+.model QX NPN(IS=10f BF=100 BR=1 TF=400p TR=50n CJE=5p CJC=4p)
+.tran 10n 1u
+.end

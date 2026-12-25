@@ -1,0 +1,9 @@
+* Awkward: at 1 MHz this diode cannot turn off in time
+V1 in 0 SIN(0 10 1meg)
+R1 in a 50
+D1 a out DX
+C1 out 0 10n
+R2 out 0 1k
+.model DX D(IS=1n N=1.8 TT=200n CJO=20p VJ=0.7 M=0.4)
+.tran 10n 10u uic
+.end

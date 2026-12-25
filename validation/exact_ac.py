@@ -248,6 +248,67 @@ def controlled_resistor(f):
                                          "M1.d": out * y, "M1.g": 0, "M1.s": -out * y}
 
 
+def depletion(cjo, vj, m, v):
+    """Capacitance of a junction with v volts across it, forwards. From half of VJ on, SPICE
+    continues along the tangent, since the formula would run off to infinity."""
+    if v < vj / 2:
+        return cjo * (1 - v / vj) ** -m
+    return cjo * 0.5 ** (-1 - m) * (1 - 0.5 * (1 + m) + m * v / vj)
+
+
+def bisect(surplus, low, high):
+    """Where surplus, falling, passes zero."""
+    low, high = D(low), D(high)
+    for _ in range(130):
+        middle = (low + high) / 2
+        low, high = (middle, high) if surplus(middle) > 0 else (low, middle)
+    return low
+
+
+def varactor_tuning(f):
+    # Blocking at 3 V, less the drop of its picoampere leak.
+    s, r, l, c = 2j * pi * f, 100, 10e-6, depletion(100e-12, 1, 0.5, -3)
+    y = s * c + 1e-12
+    out = 1 / (1 + y * (r + s * l))
+    i = out * y
+    return {"in": 1, "a": 1 - i * r, "out": out}, {"V1": -i, "R1": i, "L1": i, "D1": -i}
+
+
+def diode_diffusion(f):
+    sat, gmin = D("1e-14"), D("1e-12")
+    v = bisect(lambda v: D("1e-3") - v / 10000 - sat * ((v / THERMAL).exp() - 1) - gmin * v, 0, 1)
+    slope = float(sat / THERMAL * (v / THERMAL).exp())
+    y = slope + 1e-12 + 2j * pi * f * (100e-9 * slope + depletion(10e-12, 1, 0.5, float(v)))
+    a = 1e-3 / (y + 1e-4)
+    return {"a": a}, {"I1": 1e-3, "R1": a * 1e-4, "D1": a * y}
+
+
+def transit_frequency(f):
+    # 10 uA into the base: IS / BF (exp(vbe / Vt) - 1), and the small currents of the blocking collector junction.
+    s, sat, gmin = 2j * pi * f, D("1e-14"), D("1e-12")
+    v = bisect(lambda v: D("1e-5") - sat / 100 * ((v / THERMAL).exp() - 1) + sat - gmin * (2 * v - 5), 0, 1)
+    gm = float(sat / THERMAL * (v / THERMAL).exp())
+    into_emitter = gm / 100 + 1e-12 + s * (400e-12 * gm + depletion(5e-12, 0.75, 0.33, float(v)))
+    into_collector = 1e-12 + s * depletion(4e-12, 0.75, 0.33, float(v) - 5)
+    b = 1e-6 / (into_emitter + into_collector)
+    c = b * (gm - into_collector)
+    return {"c": 0, "b": b}, {"V1": -c, "I1": 1e-6, "Q1.c": c, "Q1.b": 1e-6, "Q1.e": -c - 1e-6}
+
+
+def miller_effect(f):
+    s, rg, rd = 2j * pi * f, 10e3, 5e3
+    gm, gd = square_law(lambda i: (3 + 0 * i, 12 - 5000 * i), 2, "2e-3", 0)
+    cgs, cgd = s * 50e-12, s * 5e-12
+    # At the drain: gm g + gd d + d / rd = cgd (g - d).
+    gain = (cgd - gm) / (gd + 1 / rd + cgd)
+    into_gate = cgs + cgd * (1 - gain)
+    g = 1 / (1 + rg * into_gate)
+    d, ig = gain * g, g * into_gate
+    drain = -d / rd
+    return {"vdd": 0, "in": 1, "g": g, "d": d}, {"V1": d / rd, "V2": -ig, "R1": ig, "R2": -d / rd,
+                                               "M1.d": drain, "M1.g": ig, "M1.s": -drain - ig}
+
+
 EXACT = {
     "01-rc-low-pass": rc_low_pass,
     "02-rc-high-pass": rc_high_pass,
@@ -270,4 +331,8 @@ EXACT = {
     "23-common-source": common_source,
     "24-source-follower": source_follower,
     "27-voltage-controlled-resistor": controlled_resistor,
+    "28-varactor-tuning": varactor_tuning,
+    "29-diode-diffusion": diode_diffusion,
+    "30-transit-frequency": transit_frequency,
+    "33-miller-effect": miller_effect,
 }

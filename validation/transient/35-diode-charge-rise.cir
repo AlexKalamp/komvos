@@ -1,0 +1,6 @@
+* A steady current fills a diode with charge, which decides its voltage
+I1 0 a 1m
+D1 a 0 DX
+.model DX D(IS=10f N=1 TT=1u)
+.tran 20n 5u uic
+.end

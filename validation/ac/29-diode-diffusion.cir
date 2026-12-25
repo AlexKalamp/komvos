@@ -1,0 +1,7 @@
+* A conducting diode shorts out high frequencies with its own charge
+I1 0 a DC 1m AC 1m
+R1 a 0 10k
+D1 a 0 DX
+.model DX D(IS=10f N=1 TT=100n CJO=10p)
+.ac dec 10 1k 1g
+.end

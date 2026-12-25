@@ -1,0 +1,9 @@
+* Awkward: a saturated transistor, where both junctions hold a lot of charge
+V1 vcc 0 5
+V2 in 0 DC 5 AC 1
+R1 in b 10k
+R2 vcc c 1k
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=100 BR=1 TF=400p TR=50n CJE=5p CJC=4p)
+.ac dec 10 1k 1g
+.end

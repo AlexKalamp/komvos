@@ -1,0 +1,7 @@
+* A slow diode keeps conducting backwards until its charge is gone
+V1 in 0 PULSE(10 -10 1u 10n 10n 2u 5u)
+R1 in a 1k
+D1 a 0 DX
+.model DX D(IS=10f N=1 TT=200n CJO=10p VJ=0.7 M=0.4)
+.tran 20n 8u
+.end

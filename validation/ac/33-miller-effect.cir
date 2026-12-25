@@ -1,0 +1,9 @@
+* The small gate-to-drain capacitance of a MOSFET counts many times over
+V1 vdd 0 12
+V2 in 0 DC 3 AC 1
+R1 in g 10k
+R2 vdd d 5k
+M1 d g 0 0 MX
+.model MX NMOS(VTO=2 KP=2m CGS=50p CGD=5p)
+.ac dec 10 1k 1g
+.end

@@ -1,0 +1,9 @@
+* A saturated transistor stays on for a while after its base is switched off
+V1 vcc 0 5
+V2 in 0 PULSE(0 5 100n 5n 5n 1u 3u)
+R1 in b 4.7k
+R2 vcc c 1k
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=100 BR=1 TF=400p TR=50n CJE=5p CJC=4p)
+.tran 10n 3u
+.end

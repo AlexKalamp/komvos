@@ -1,0 +1,12 @@
+* Awkward: a coil is switched off with nothing but a small junction to take its current
+V1 vdd 0 12
+V2 in 0 PULSE(0 10 1u 20n 20n 20u 60u)
+R1 in g 100
+R2 vdd a 600
+L1 a d 1m
+M1 d g 0 0 MX
+D1 0 d DX
+.model MX NMOS(VTO=2 KP=100m CGS=50p CGD=5p)
+.model DX D(IS=1p N=1 TT=10n CJO=100p VJ=0.7 M=0.4)
+.tran 100n 60u
+.end

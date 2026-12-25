@@ -7,7 +7,9 @@ of that source, with the same sign as ours: positive into the output.
 
 A MOSFET in ngspice contains a diode between body and drain. Ours does not, so
 its saturation current is set to zero. What is left of it is the 1e-12 S leak,
-which ours has too.
+which ours has too. Our CGS and CGD are in farads. In ngspice they are CGSO and CGDO, per
+metre of channel width, so such a MOSFET is made 1 m wide and 1 m long. Its strength
+depends on width / length and stays the same.
 """
 
 import re
@@ -29,6 +31,11 @@ def for_ngspice(text):
                 f"B1 out 0 V = {middle!r} + {half!r} * tanh({numbers['gain'] / half!r} * (V(p) - V(n)))\n.ends")
 
     text = re.sub(r"(?im)^(\.model\s+\w+\s+[NP]MOS\s*\([^)]*)\)", r"\1 IS=0)", text)
+    charged = r"(?im)^(\.model\s+\w+\s+[NP]MOS\s*\([^)]*)\bCG([SD])\s*="
+    if re.search(charged, text):
+        while re.search(charged, text):
+            text = re.sub(charged, r"\1CG\2O=", text)
+        text = re.sub(r"(?im)^(M\w+(?:\s+\w+){5})\s*$", r"\1 W=1 L=1", text)
     return re.sub(r"(?im)^\.model\s+(\w+)\s+OPAMP\s*\(([^)]*)\)\s*$", subcircuit, text)
 
 

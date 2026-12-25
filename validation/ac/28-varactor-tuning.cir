@@ -1,0 +1,8 @@
+* A coil resonates with a blocking diode, whose voltage sets the frequency
+V1 in 0 DC 3 AC 1
+R1 in a 100
+L1 a out 10u
+D1 0 out DX
+.model DX D(IS=10f N=1 CJO=100p VJ=1 M=0.5)
+.ac dec 20 100k 100meg
+.end
