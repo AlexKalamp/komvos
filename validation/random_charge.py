@@ -21,11 +21,11 @@ from make_ac_reference import read_raw as read_response
 from make_reference import OPTIONS, ngspice_version
 from make_transient_reference import OPTIONS as TRANSIENT_OPTIONS
 from make_transient_reference import read_raw as read_waves
-from ngspice_deck import current_name, for_ngspice
+from ngspice_deck import current_name, for_ngspice, is_added
 from random_circuits import SAME
 from random_opamps import komvos, ngspice
 from validate import NGSPICE_FLOOR, NGSPICE_RELATIVE
-from validate_transient import FLOOR, NGSPICE_LIMIT, interpolate
+from validate_transient import FLOOR, JUMP_WINDOW, NGSPICE_LIMIT, interpolate
 
 STEPS = 50000
 SWEEP = "ac dec 7 1k 1g"
@@ -88,13 +88,19 @@ def waves(circuit, stop, steps):
     if theirs is None or theirs["time"][-1] < 0.999 * stop:
         return None, "ngspice did not finish"
     times, worst = theirs.pop("time"), (0.0, "")
+    # At the instant when a switch flips, the voltages jump. See validate_transient.py.
+    flips = [float(t) for t in re.findall(r" AT=(\S+)", circuit)]
     for name, wave in theirs.items():
+        if is_added(name):
+            continue
         part = current_name(name)
         mine = ours["currents"][part.upper()] if part else ours["voltages"][re.sub(r"^v\((\w+)\)$", r"\1", name)]
         spread, largest = max(wave) - min(wave), max(abs(max(wave)), abs(min(wave)))
         if spread <= FLOOR["A" if part else "V"]:
             continue
         for k in range(20, len(times), 53):
+            if any(abs(times[k] - flip) < JUMP_WINDOW * stop for flip in flips):
+                continue
             error = abs(interpolate(ours["times"], mine, times[k]) - wave[k])
             if error > SAME * largest:
                 worst = max(worst, (error / spread, f"{name} at {times[k]:.4g} s"))
@@ -124,6 +130,8 @@ def check_response(seed):
     theirs.pop("frequency")
     worst = (0.0, "")
     for name, wave in theirs.items():
+        if is_added(name):
+            continue
         part = current_name(name)
         mine = ours["currents"][part.upper()] if part else ours["voltages"][re.sub(r"^v\((\w+)\)$", r"\1", name)]
         for f, a, b in zip(ours["frequencies"], mine, wave):
