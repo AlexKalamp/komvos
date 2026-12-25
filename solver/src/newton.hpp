@@ -32,6 +32,10 @@ public:
     bool solve(const Terms& terms, const std::vector<double>& guess, const std::vector<double>& from, bool help);
     // The same, but only by letting the circuit settle from the guess.
     bool solve_by_settling(const Terms& terms, const std::vector<double>& guess);
+    // After solve() succeeded: if transistors hold each other in balance, as in a latch
+    // with both outputs half way, moves on to a state that lasts and returns true.
+    // The members below then describe that one.
+    bool leave_balance(const Terms& terms, const std::vector<double>& guess);
 
     Code failure = Code::NoConvergence;
     Terms terms;  // with the tangents filled in
@@ -62,6 +66,13 @@ private:
     bool converge(const Terms& base, const std::vector<double>& guess, const std::vector<double>& at);
     // Op-amps that would leave the present solution by themselves.
     std::vector<std::size_t> unstable() const;
+    // A disturbance of the node voltages that would grow by itself.
+    struct Growth {
+        std::vector<double> volts;  // its shape, by unknown node; the largest is 1
+        double shunt;               // siemens; see growing()
+    };
+    std::optional<Growth> growing();
+    bool follow(const Terms& base, const std::vector<double>& guess, const Growth& growth, int side);
     bool iterate(const Terms& base, const std::vector<double>& guess, std::vector<double> at);
     bool step_gmin(const Terms& base, const std::vector<double>& guess);
     bool step_sources(const Terms& base, const std::vector<double>& guess);
@@ -75,5 +86,8 @@ private:
     Devices devices_;
     std::vector<double> asked_;  // node voltages where plain iteration gave up
 };
+
+// The warning to give when leave_balance() returned true.
+Diagnostic several_states();
 
 }  // namespace komvos

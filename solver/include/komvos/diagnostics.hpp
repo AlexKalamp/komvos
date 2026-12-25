@@ -32,6 +32,7 @@ enum class Code {
     StepTooSmall,
     TooManySteps,
     Unrealistic,
+    SeveralStates,
 };
 
 const char* to_string(Code code);

@@ -42,6 +42,13 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 25-relaxation-oscillator | solved | 1195 | 9560 | 9.3e-05% | V(n) at 0.00552 s | pass |
 | 26-precision-rectifier | solved | 713 | | | | no formula |
 | 27-sallen-key-step | solved | 576 | 5760 | 0.0086% | I(R2) at 0.0008 s | pass |
+| 28-mosfet-discharge | solved | 127 | 889 | 0.02% | I(C1) at 0.00142 s | pass |
+| 29-cmos-inverter | solved | 1002 | | | | no formula |
+| 30-ring-oscillator | solved | 1001 | | | | no formula |
+| 31-common-source | solved | 457 | | | | no formula |
+| 32-relay-driver | solved | 684 | | | | no formula |
+| 33-buck-converter | solved | 2732 | | | | no formula |
+| 34-sample-and-hold | solved | 2412 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -77,3 +84,10 @@ own points, as on the plot.
 | 25-relaxation-oscillator | solved | 1195 | 1932 | 5.9e-15% | V(p) at 1e-08 s | pass |
 | 26-precision-rectifier | solved | 713 | 4347 | 0.039% | V(a) at 0.00199 s | pass |
 | 27-sallen-key-step | solved | 576 | 2898 | 0.0062% | V(b) at 0.00135 s | pass |
+| 28-mosfet-discharge | solved | 127 | 1449 | 0.04% | V(d) at 0.00104 s | pass |
+| 29-cmos-inverter | solved | 1002 | 2575 | 0.043% | V(out) at 5.4e-07 s | pass |
+| 30-ring-oscillator | solved | 1001 | 2415 | 0.28% | I(v1) at 5.79e-05 s | pass |
+| 31-common-source | solved | 457 | 3381 | 0.12% | V(s) at 0.0015 s | pass |
+| 32-relay-driver | solved | 684 | 3612 | 0.034% | V(d) at 0.0073 s | pass |
+| 33-buck-converter | solved | 2732 | 5348 | 0.042% | V(x) at 0.000116 s | pass |
+| 34-sample-and-hold | solved | 2412 | 3815 | 0.054% | I(v1) at 0.00112 s | pass |

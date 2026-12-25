@@ -148,11 +148,14 @@ TEST_CASE("each kind of help reaches the same answer as plain Newton") {
     }
 }
 
-TEST_CASE("a latch has several solutions; the one found satisfies the equations") {
+TEST_CASE("a latch has several solutions; the one found lasts and satisfies the equations") {
     const auto r = solve_dc("V1 vcc 0 5\nR1 vcc c1 1k\nR2 vcc c2 1k\nR3 c1 b2 10k\nR4 c2 b1 10k\n"
                             "Q1 c1 b1 0 QX\nQ2 c2 b2 0 QX\n" + models);
-    REQUIRE(r.status == Status::Solved);
+    REQUIRE(r.status == Status::Warning);
+    CHECK(has(r.diagnostics, Code::SeveralStates));
     const double b1 = volts(r, "b1"), c1 = volts(r, "c1");
+    // Not the one half way, which no real latch stays in.
+    CHECK(std::abs(c1 - volts(r, "c2")) > 4.0);
     const double f = 1e-14 * std::expm1(b1 / Vt), b = 1e-14 * std::expm1((b1 - c1) / Vt);
     CHECK_THAT(amperes(r, "Q1.c"), WithinRel(f - 2.0 * b - gmin * (b1 - c1), 1e-7));
 }

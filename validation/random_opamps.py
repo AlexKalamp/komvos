@@ -19,7 +19,7 @@ import random
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from math import expm1, tanh
 from pathlib import Path
 
@@ -169,7 +169,7 @@ def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 400
     ok, summary = True, []
     for title, check, how_many in (("DC", check_point, count), ("transient", check_waves, count // 2)):
-        with ThreadPoolExecutor(6) as pool:
+        with ProcessPoolExecutor(6) as pool:
             results = list(pool.map(check, range(how_many)))
         for verdict, problem in results:
             if problem:

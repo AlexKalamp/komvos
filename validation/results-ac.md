@@ -34,6 +34,11 @@ Limit: 1e-09 relative, or 1e-12 V / 1e-15 A for values near zero. Every voltage 
 | 20-state-variable-filter | solved | 81 | 1701 | 1.5e-15 | V(x) at 1.58e+03 Hz | pass |
 | 21-gyrator | solved | 61 | 671 | 1.7e-13 | I(X1) at 8.91e+03 Hz | pass |
 | 22-saturated-opamp | solved | 26 | 208 | 2.5e-15 | I(V1) at 158 Hz | pass |
+| 23-common-source | solved | 71 | 1136 | 1.5e-11 | I(C1) at 7.94e+05 Hz | pass |
+| 24-source-follower | solved | 51 | 510 | 5.5e-11 | I(V1) at 1e+07 Hz | pass |
+| 25-cascode | solved | 51 | | | | no formula |
+| 26-cmos-amplifier | solved | 81 | | | | no formula |
+| 27-voltage-controlled-resistor | solved | 51 | 510 | 3.2e-14 | I(V1) at 10 Hz | pass |
 
 ## Against ngspice 47
 
@@ -63,3 +68,8 @@ Limit: 0.1% relative, or 1e-06 V / 1e-09 A for values near zero.
 | 20-state-variable-filter | solved | 81 | 972 | 2.9e-09 | V(hp) at 11.2 Hz | pass |
 | 21-gyrator | solved | 61 | 366 | 3.1e-13 | I(x1) at 8.91e+03 Hz | pass |
 | 22-saturated-opamp | solved | 26 | 130 | 2.8e-15 | I(x1) at 3.98e+06 Hz | pass |
+| 23-common-source | solved | 71 | 497 | 1.9e-11 | I(v2) at 6.31e+05 Hz | pass |
+| 24-source-follower | solved | 51 | 255 | 5.5e-11 | V(s) at 1e+07 Hz | pass |
+| 25-cascode | solved | 51 | 408 | 4.5e-12 | V(x) at 3.98e+03 Hz | pass |
+| 26-cmos-amplifier | solved | 81 | 486 | 1.6e-08 | I(v2) at 1e+08 Hz | pass |
+| 27-voltage-controlled-resistor | solved | 51 | 255 | 3.7e-14 | I(v1) at 10 Hz | pass |

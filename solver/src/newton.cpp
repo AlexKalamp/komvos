@@ -169,6 +169,116 @@ bool Newton::converge(const Terms& base, const std::vector<double>& guess, const
     return false;
 }
 
+// Transistors can balance too: a latch with both outputs half way is a solution. A
+// real node holds some charge, so give every node the same capacitance C to ground
+// and see whether a small disturbance w would grow:  C dw/dt = -G w, with G the
+// tangents at the solution. A step of backward Euler, with g = C / step, is
+//     w_next = (G + g)^-1 g w.
+// If w grows as exp(s t), the step multiplies it by g / (g - s C). That is 2 or more for
+// g between s C and 2 s C, so trying every power of 2 cannot miss it. A disturbance that
+// fades is always multiplied by less than 1. Repeating the step leaves the one that
+// grows fastest. In a chain of amplifiers a disturbance grows for some steps before it
+// fades, so only believe one that keeps its shape, or nearly so if it still grows at the
+// end: two latches of almost the same speed take long to part. One that swings as it grows, as in a
+// ring oscillator, does not, and leads to no other state in any case.
+std::optional<Newton::Growth> Newton::growing() {
+    const std::size_t nodes = circuit_.nodes.size() - 1;
+    Terms helped = terms;
+    helped.shunt_to.clear();
+    Factors factors(solver_);
+    for (double shunt = 1.0; shunt > 1e-12; shunt /= 2.0) {
+        helped.shunt = shunt;
+        if (!factors.factor(mna_.matrix(helped))) continue;
+        std::vector<double> w(mna_.size(), 0.0);
+        for (std::size_t i = 0; i < nodes; ++i) w[i] = std::cos(1.0 + 2.4 * static_cast<double>(i));  // no pattern in particular
+        const std::size_t most = std::min<std::size_t>(40 + nodes, 300);
+        for (std::size_t round = 0; round < most; ++round) {
+            for (std::size_t i = 0; i < w.size(); ++i) w[i] = i < nodes ? shunt * w[i] : 0.0;
+            std::vector<double> next = factors.solve(w);
+            double both = 0.0, before = 0.0, largest = 0.0;
+            for (std::size_t i = 0; i < nodes; ++i) {
+                w[i] /= shunt;
+                both += next[i] * w[i];
+                before += w[i] * w[i];
+                if (std::abs(next[i]) > std::abs(largest)) largest = next[i];
+            }
+            const double factor = both / before;
+            if (!std::isfinite(factor) || largest == 0.0) break;
+            double changed = 0.0;
+            for (std::size_t i = 0; i < nodes; ++i) changed = std::max(changed, std::abs(next[i] - factor * w[i]));
+            for (std::size_t i = 0; i < nodes; ++i) w[i] = next[i] / largest;
+            if (changed > (round + 1 == most ? 0.3 : 1e-3) * std::abs(largest)) continue;
+            if (factor < 1.5) break;
+            w.resize(nodes);
+            return Growth{std::move(w), shunt};
+        }
+    }
+    return std::nullopt;
+}
+
+// Lets the disturbance grow, step by step, until nothing moves any more. Once the
+// movement slows down, the steps get longer.
+bool Newton::follow(const Terms& base, const std::vector<double>& guess, const Growth& growth, int side) {
+    const std::vector<double> balanced = solution.volts;
+    const double size = std::max(1.0, largest_magnitude(balanced));
+    Terms helped = base;
+    helped.shunt = growth.shunt;
+    helped.shunt_to.clear();
+    for (std::size_t i = 0; i < growth.volts.size(); ++i) helped.shunt_to.push_back(balanced[i + 1] + side * 1e-3 * size * growth.volts[i]);
+    const auto controls = [&] {
+        std::vector<double> volts{0.0};
+        volts.insert(volts.end(), helped.shunt_to.begin(), helped.shunt_to.end());
+        return devices_.voltages(volts);
+    };
+    double last_moved = 0.0;
+    for (int step = 0; step < 300; ++step) {
+        if (!iterate(helped, guess, controls())) {
+            helped.shunt *= 4.0;
+            if (helped.shunt > 1e9) return false;
+            continue;
+        }
+        double moved = 0.0, away = 0.0;
+        for (std::size_t i = 0; i < helped.shunt_to.size(); ++i) {
+            moved = std::max(moved, std::abs(solution.volts[i + 1] - helped.shunt_to[i]));
+            away = std::max(away, std::abs(solution.volts[i + 1] - balanced[i + 1]));
+        }
+        helped.shunt_to.assign(solution.volts.begin() + 1, solution.volts.end());
+        if (moved <= 1e-6 * size) return away > 1e-2 * size && converge(base, guess, controls());
+        if (away > 1e-2 * size && moved < last_moved) helped.shunt /= 2.0;
+        last_moved = moved;
+    }
+    return false;
+}
+
+bool Newton::leave_balance(const Terms& base, const std::vector<double>& guess) {
+    // It takes two to hold each other.
+    const auto active = std::count_if(circuit_.parts.begin(), circuit_.parts.end(), [](const Part& p) { return is_transistor(p) || p.kind == PartKind::OpAmp; });
+    if (active < 2 || std::none_of(circuit_.parts.begin(), circuit_.parts.end(), is_transistor)) return false;
+    const Help help = used;
+    bool moved = false;
+    // Each round frees at least one pair. If nothing else lasts either, keep what we have.
+    for (std::ptrdiff_t round = 0; round < active; ++round) {
+        const auto growth = growing();
+        if (!growth) break;
+        const std::vector<double> balanced = solution.volts;
+        const auto restore = [&] { return iterate(base, guess, devices_.voltages(balanced)); };
+        if (follow(base, guess, *growth, +1) || (restore() && follow(base, guess, *growth, -1))) {
+            moved = true;
+            continue;
+        }
+        restore();
+        break;
+    }
+    used = help;
+    return moved;
+}
+
+Diagnostic several_states() {
+    return {Severity::Warning, Code::SeveralStates,
+            "this circuit can rest in more than one state, as a latch does, and this is one of them; "
+            "to choose one, give it an input or starting values", 0, {}, {}};
+}
+
 // A resistor from every node to ground makes any circuit easy. Start with
 // 100 ohm, then raise it in steps, each starting from the last solution, and
 // finally take it away.

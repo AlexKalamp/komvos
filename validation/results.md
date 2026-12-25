@@ -46,6 +46,20 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 35-voltage-regulator | solved | | | | | no formula |
 | 36-schmitt-trigger | solved | 5 | 0.0e+00 V | 1.6e-20 A | 2.1e-17 | pass |
 | 37-negative-resistance | solved | 6 | 3.3e-16 V | 6.2e-20 A | 1.1e-16 | pass |
+| 38-nmos-switch | solved | 5 | 2.2e-16 V | 7.3e-19 A | 1.1e-15 | pass |
+| 39-nmos-off | solved | 5 | 1.2e-15 V | 4.0e-22 A | 3.4e-11 | pass |
+| 40-nmos-amplifier | solved | 5 | 1.0e-13 V | 2.2e-17 A | 1.8e-14 | pass |
+| 41-pmos-high-side | solved | 5 | 1.0e-15 V | 2.6e-17 A | 7.1e-16 | pass |
+| 42-diode-connected | solved | 2 | 9.3e-17 V | 0.0e+00 A | 1.7e-17 | pass |
+| 43-current-mirror | solved | 4 | 8.1e-17 V | 3.9e-19 A | 2.0e-16 | pass |
+| 44-cmos-inverter | solved | 5 | 7.5e-12 V | 3.2e-17 A | 1.9e-12 | pass |
+| 45-cmos-nand | solved | | | | | no formula |
+| 46-nmos-backwards | solved | 5 | 1.3e-15 V | 3.0e-18 A | 3.0e-15 | pass |
+| 47-source-follower | solved | 5 | 1.7e-15 V | 4.8e-16 A | 2.3e-15 | pass |
+| 48-differential-pair | solved | | | | | no formula |
+| 49-transmission-gate | solved | | | | | no formula |
+| 50-current-sink | solved | 8 | 6.8e-13 V | 1.1e-18 A | 1.7e-13 | pass |
+| 51-depletion-limiter | solved | 4 | 1.9e-15 V | 2.7e-17 A | 4.9e-15 | pass |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -92,6 +106,20 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 35-voltage-regulator | solved | 8 | 2.8e-07 V | 2.9e-11 A | 2.6e-08 | pass |
 | 36-schmitt-trigger | solved | 5 | 8.9e-16 V | 1.1e-19 A | 1.4e-16 | pass |
 | 37-negative-resistance | solved | 6 | 2.4e-10 V | 2.6e-13 A | 1.3e-10 | pass |
+| 38-nmos-switch | solved | 5 | 2.8e-16 V | 1.7e-18 A | 1.4e-15 | pass |
+| 39-nmos-off | solved | 5 | 1.8e-15 V | 7.3e-22 A | 1.5e-16 | pass |
+| 40-nmos-amplifier | solved | 5 | 9.9e-14 V | 2.2e-17 A | 1.8e-14 | pass |
+| 41-pmos-high-side | solved | 5 | 0.0e+00 V | 6.9e-18 A | 1.9e-16 | pass |
+| 42-diode-connected | solved | 2 | 8.9e-16 V | 0.0e+00 A | 1.6e-16 | pass |
+| 43-current-mirror | solved | 4 | 8.9e-16 V | 4.3e-19 A | 2.1e-16 | pass |
+| 44-cmos-inverter | solved | 5 | 7.5e-12 V | 3.1e-17 A | 1.9e-12 | pass |
+| 45-cmos-nand | solved | 8 | 1.3e-15 V | 3.5e-19 A | 7.1e-15 | pass |
+| 46-nmos-backwards | solved | 5 | 1.6e-15 V | 3.5e-18 A | 3.5e-15 | pass |
+| 47-source-follower | solved | 5 | 3.6e-15 V | 6.1e-16 A | 3.0e-15 | pass |
+| 48-differential-pair | solved | 9 | 8.8e-14 V | 6.5e-19 A | 2.3e-14 | pass |
+| 49-transmission-gate | solved | 5 | 4.4e-16 V | 5.4e-20 A | 2.0e-16 | pass |
+| 50-current-sink | solved | 8 | 1.5e-09 V | 3.3e-12 A | 3.3e-10 | pass |
+| 51-depletion-limiter | solved | 4 | 7.1e-15 V | 3.5e-17 A | 6.4e-15 | pass |
 
 ## Circuits that must be refused
 
@@ -101,6 +129,8 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | floating-current-source | floating-node | pass |
 | floating-island | floating-node | pass |
 | missing-model | unknown-model | pass |
+| mosfet-body | unsupported | pass |
+| mosfet-gate-floating | floating-node | pass |
 | no-ground | no-ground | pass |
 | opamp-input-floating | floating-node | pass |
 | opamp-outputs-tied | voltage-source-loop | pass |

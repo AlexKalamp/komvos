@@ -54,6 +54,7 @@ const char* to_string(Code code) {
         case Code::StepTooSmall: return "step-too-small";
         case Code::TooManySteps: return "too-many-steps";
         case Code::Unrealistic: return "unrealistic";
+        case Code::SeveralStates: return "several-states";
     }
     return "?";
 }
@@ -94,6 +95,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     Newton newton(circuit, mna, settings);
     if (capture) newton.record = &capture->iterations;
     const bool solved = newton.solve(mna.dc_terms(), zero, newton.devices().starting_point(), true);
+    const bool several = solved && newton.leave_balance(mna.dc_terms(), zero);
     result.iterations = newton.iterations;
     result.help = newton.used;
     if (!solved && newton.failure == Code::NoConvergence) {
@@ -148,6 +150,10 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
                                       "numerically sensitive circuit: estimated relative error " +
                                           number(result.estimated_error),
                                       0, {}, {}});
+    }
+    if (several) {
+        result.status = Status::Warning;
+        result.diagnostics.push_back(several_states());
     }
     for (Diagnostic& d : unrealistic_junctions(circuit, solution.amperes, volts_across(circuit, solution.volts))) {
         result.status = Status::Warning;

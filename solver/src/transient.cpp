@@ -107,6 +107,8 @@ public:
                 return fail({Code::Inaccurate, ""});
             }
             start_from(dc);
+            for (Diagnostic& d : dc.diagnostics)
+                if (d.code == Code::SeveralStates) result_.diagnostics.push_back(std::move(d));
         } else if (auto failure = start_from_initial_conditions()) {
             return fail(*failure);
         }
@@ -177,6 +179,8 @@ private:
                            ? Failure{newton_.explain(" at " + at(time))}
                            : Failure{newton_.failure, "the equations have no usable solution at " + at(time) +
                                                           "; the part values are too extreme"};
+            // An oscillator or latch may start on either side. Like a real one at power-up, take one.
+            if (first) newton_.leave_balance(terms_, guess_);
             solution_ = newton_.solution;
             return finish_step(time, newton_.matrix, newton_.lu, newton_.right_side, newton_.change, newton_.terms, trial);
         }
@@ -344,7 +348,7 @@ private:
     MaybeFailure start_from_initial_conditions() {
         const double h = instant(0.0);
         if (auto failure = solve_step(0.0, h, Method::BackwardEuler, true)) return failure;
-        if (nonlinear_) note_instant_changes(0.0);
+        if (nonlinear_) note_instant_changes(0.0, h);
         for (std::size_t m = 0; m < memories_.size(); ++m) memories_[m].state = next_.states[m];
         guess_ = mna_.next_guess(solution_);
         const std::vector<double> states = next_.states;
@@ -468,13 +472,15 @@ private:
     // limit forwards and block almost perfectly backwards, and so can op-amps. Backward Euler finds
     // where the change ends, since the way there is soon forgotten, but the
     // spike itself has no meaningful height. Say so, once per part.
-    void note_instant_changes(double time) {
+    void note_instant_changes(double time, double h) {
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Memory& m = memories_[i];
             const double size = std::max(peaks_.empty() ? std::abs(m.state) : peaks_[i], 1e-3 * (m.capacitor ? largest_voltage_ : largest_current_));
             const double dust = m.capacitor ? dust_scale : leakage_scale;
             if (std::abs(next_.states[i] - m.state) <= std::max(0.01 * size, dust)) continue;
             const Part& p = circuit_.parts[m.part];
+            // Nor is a coil that only does what the sources ask of it.
+            if (!m.capacitor && std::abs(next_.states[i] - m.state) * m.value <= 10.0 * expected_voltage_ * h) continue;
             // Straight across a source or an op-amp's output is different: it simply takes that voltage.
             const bool across_source = std::any_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& s) {
                 const auto [from, to] = current_path(s);
@@ -504,7 +510,7 @@ private:
         for (int attempt = 0;; ++attempt) {
             const double h = instant(time);
             if (auto failure = solve_step(time + h, h, Method::BackwardEuler, false, true)) return failure;
-            note_instant_changes(time);
+            note_instant_changes(time, h);
             time += h;
             if (auto failure = accept(time)) return failure;
             note_peaks();
