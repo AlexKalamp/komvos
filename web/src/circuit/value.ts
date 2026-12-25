@@ -21,7 +21,7 @@ export function tidyValue(text: string): string {
   return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "ohm").replace(/°$/, "");
 }
 
-export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Q: "A", X: "V", G: "" };
+export const UNITS: Record<Kind, string> = { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Q: "A", M: "V", P: "V", X: "V", G: "" };
 
 /** How a source changes with time. */
 export type Shape = "dc" | "sin" | "pulse";
@@ -44,8 +44,10 @@ export interface Spec {
   readonly texts: readonly string[];
 }
 
+const MOSFET = ["VTO", "KP", "LAMBDA"];
+
 /** Names of a model's numbers, in the order of its fields. */
-const MODELS: Partial<Record<Kind, readonly string[]>> = { D: ["IS", "N"], Q: ["IS", "BF", "BR"], X: ["GAIN", "LOW", "HIGH"] };
+const MODELS: Partial<Record<Kind, readonly string[]>> = { D: ["IS", "N"], Q: ["IS", "BF", "BR"], M: MOSFET, P: MOSFET, X: ["GAIN", "LOW", "HIGH"] };
 
 export const hasModel = (kind: Kind): boolean => MODELS[kind] !== undefined;
 
@@ -63,6 +65,8 @@ export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
     case "D": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Emission coefficient", unit: "", above: "zero" }];
     case "Q": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Forward gain", unit: "", above: "zero" },
       { label: "Reverse gain", unit: "", above: "zero" }];
+    case "M": case "P": return [{ label: "Threshold voltage", unit }, { label: "Strength (KP)", unit: "A/V²", above: "zero" },
+      { label: "Channel-length modulation", unit: "1/V", above: "or-zero" }];
     case "X": return [{ label: "Gain", unit: "", above: "zero" }, { label: "Lowest output", unit }, { label: "Highest output", unit }];
   }
   const ac: Field[] = [

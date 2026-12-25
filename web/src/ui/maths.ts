@@ -63,7 +63,7 @@ export class Maths {
     if (e.readable) parts.push(this.#table(e, mode), this.#detail);
     else parts.push(make("p", { textContent: `This circuit has ${n} equations: ${nodes} current balances, one for each node, and ${n - nodes} for the voltage across single parts. That is too many to show as a table. Up to 12 fit.` }));
     if (e.helps.length > 0) parts.push(...this.#rounds(e));
-    else if (mode === "ac" && e.entryParts.some((p) => /^[DQX]/.test(p)))
+    else if (mode === "ac" && e.entryParts.some((p) => /^[DQMX]/.test(p)))
       parts.push(make("p", { className: "quiet", textContent: "Diodes, transistors and op-amps act as straight lines here, with the slopes they have at the DC answer. Choose DC to see how that was found." }));
     this.root.replaceChildren(...parts);
   }

@@ -1,5 +1,5 @@
 // The solver's answer at one moment, arranged for the drawing and side panel.
-import { type Part, key, pins } from "../circuit/drawing";
+import { type Kind, type Part, isMosfet, key, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
 import { engineering, plain } from "../format";
 import type { AcResult, DcResult, TransientResult } from "../protocol";
@@ -12,9 +12,12 @@ export interface PartReading {
   readonly amperes: number;
   /** Where current really flows on the drawing. (0,0) if there is none. */
   readonly flow: readonly [dx: number, dy: number];
-  /** Only for a transistor. The numbers above are then those from collector to
+  /** Only for an NPN transistor. The numbers above are then those from collector to
    *  emitter, and the current is the one into the collector. */
   readonly base?: { readonly volts: number; readonly amperes: number };
+  /** Only for a MOSFET: the gate's voltage minus the source's. The numbers above
+   *  are then those from drain to source, and the current into the drain. */
+  readonly gate?: number;
   /** Only for an op-amp: the + input's voltage minus the - input's. The numbers
    *  above are then the output's voltage, and the current into the output. */
   readonly between?: number;
@@ -70,6 +73,10 @@ export function dcMoment(result: DcResult): Moment {
   };
 }
 
+/** A MOSFET's gate current is always zero, and its source current is its drain
+ *  current reversed. Both stay in the CSV file but would crowd the plot's list. */
+const worthListing = (id: string): boolean => !/^I\(M\w*\.[gs]\)$/i.test(id);
+
 /** The voltages to plot at first: up to four, op-amp outputs before others. */
 export function firstVoltages(all: readonly string[], netlist: string): string[] {
   const outputs = [...netlist.matchAll(/^X\S*\s+\S+\s+\S+\s+(\S+)/gim)].map((m) => `v(${m[1]!.toLowerCase()})`);
@@ -117,7 +124,7 @@ export class Recording implements Played {
     const voltages = firstVoltages(signals.filter((s) => s.unit === "V").map((s) => s.id), this.netlist);
     const current = signals.find((s) => /^I\([CL]/.test(s.id)) ?? signals.find((s) => s.unit === "A");
     return {
-      positions: times, charts: [chart("V"), chart("A")], signals: signals.map((s) => s.id), rest: end, axis: "Time",
+      positions: times, charts: [chart("V"), chart("A")], signals: signals.map((s) => s.id).filter(worthListing), rest: end, axis: "Time",
       // The current of one capacitor or inductor is the interesting one.
       chosen: [...voltages, ...(current ? [current.id] : [])],
       describe: (t) => engineering(t, "s", 4),
@@ -217,7 +224,7 @@ export class Sweep implements Played {
     });
     const [low, high] = [positions[0]!, positions[n - 1]!];
     return {
-      positions, signals: [...ids.V, ...ids.A], rest: (low + high) / 2, axis: "Frequency",
+      positions, signals: [...ids.V, ...ids.A].filter(worthListing), rest: (low + high) / 2, axis: "Frequency",
       charts: [decibels("V"), decibels("A"),
         { title: "Phase", curves: phase, label: (v) => plain(v, "°"), ticks: angleTicks, flat: { below: 1e-3, room: 10 }, depth: Infinity }],
       chosen: firstVoltages(ids.V.filter((id) => !size.get(id)!.every(Number.isNaN)), this.netlist),
@@ -308,10 +315,11 @@ export class Readings {
   }
 
   part(part: Part): PartReading | undefined {
-    const transistor = part.kind === "Q";
-    const amperes = this.moment.amperes.get(transistor ? `${part.name}.c` : part.name);
+    const transistor = part.kind === "Q", mosfet = isMosfet(part.kind);
+    const main = transistor ? `${part.name}.c` : mosfet ? `${part.name}.d` : part.name;
+    const amperes = this.moment.amperes.get(main);
     const all = pins(part);
-    const [a, b] = transistor ? [all[0], all[2]] : all;
+    const [a, b] = transistor || mosfet ? [all[0], all[2]] : all;
     if (amperes === undefined || !a || !b) return undefined;
     const { ac } = this.moment;
     const net = (p: typeof a) => this.nets.at.get(key(p)) ?? "0";
@@ -327,10 +335,11 @@ export class Readings {
         flow: [sign * Math.sign(out[0] - part.x), sign * Math.sign(out[1] - part.y)] };
     }
     if (ac) {
-      const volts = ac.across(net(a), net(b)), current = ac.through(transistor ? `${part.name}.c` : part.name);
+      const volts = ac.across(net(a), net(b)), current = ac.through(main);
       return {
         volts: volts.size, amperes: current.size, flow: [0, 0], phase: { volts: volts.degrees, amperes: current.degrees },
         ...(transistor && { base: { volts: ac.across(net(all[1]!), net(b)).size, amperes: ac.through(`${part.name}.b`).size } }),
+        ...(mosfet && { gate: ac.across(net(all[1]!), net(b)).size }),
       };
     }
     const at = (p: typeof a) => this.netVolts(this.nets.at.get(key(p))) ?? 0;
@@ -338,6 +347,7 @@ export class Readings {
     return {
       volts: at(a) - at(b), amperes, flow: [sign * Math.sign(b[0] - a[0]), sign * Math.sign(b[1] - a[1])],
       ...(transistor && { base: { volts: at(all[1]!) - at(b), amperes: this.moment.amperes.get(`${part.name}.b`) ?? 0 } }),
+      ...(mosfet && { gate: at(all[1]!) - at(b) }),
     };
   }
 
@@ -372,6 +382,16 @@ export function transistorState(reading: PartReading, forwardGain: number): stri
   if (Math.abs(ic) + Math.abs(ib) < 1e-6) return "off";
   if (ic < 0) return "conducting backwards";
   return ic < 0.9 * forwardGain * ib ? "saturated (fully on)" : "active (amplifying)";
+}
+
+/** What a MOSFET is doing. threshold: its VTO, usually negative for a PMOS. */
+export function mosfetState(kind: Kind, reading: PartReading, threshold: number): string {
+  // A PMOS is an NMOS with every voltage reversed.
+  const sign = kind === "P" ? -1 : 1;
+  const atSource = sign * (reading.gate! - threshold), atDrain = atSource - sign * reading.volts;
+  if (atSource <= 0 && atDrain <= 0) return "off";
+  if (sign * reading.volts < 0) return "conducting backwards";
+  return atDrain > 0 ? "linear region (like a resistor)" : "saturation region (amplifying)";
 }
 
 /** low, high: the limits of its output. */

@@ -5,6 +5,9 @@ import { DC, type Drawing, type Part, type Wire } from "./drawing";
 const part = (name: string, x: number, y: number, rot = 0, value = ""): Part =>
   ({ kind: name[0] as Part["kind"], name, x, y, rot, value });
 
+/** An M is an NMOS unless it comes from here. */
+const pmos = (...rest: Parameters<typeof part>): Part => ({ ...part(...rest), kind: "P" });
+
 export interface Example {
   /** File in validation/, without ".cir". */
   readonly source: string;
@@ -27,14 +30,21 @@ const rc = (source: string, title: string, v: string, c: string, stop: string): 
     [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8],
       [5, 8, 5, 9]], stop);
 
-const commonEmitter = (source: string, title: string, input: string): Example =>
+/** An amplifier with one transistor. The values are those of R1 to R4 and C1. */
+const amplifier = (source: string, title: string, input: string, [r1, r2, r3, r4, c1]: readonly [string, string, string, string, string], transistor: string, model: string): Example =>
   example(source, title,
-    [part("V1", 26, 8, 1, "12"), part("V2", -2, 11, 1, input), part("R1", 9, 4, 1, "47k"),
-      part("R2", 9, 13, 1, "10k"), part("R3", 14, 4, 1, "4.7k"), part("R4", 14, 14, 1, "1k"), part("C1", 3, 9, 0, "10u"),
-      part("C2", 20, 14, 1, "100u"), part("Q1", 14, 9, 0, NPN), part("G1", 9, 18)],
+    [part("V1", 26, 8, 1, "12"), part("V2", -2, 11, 1, input), part("R1", 9, 4, 1, r1),
+      part("R2", 9, 13, 1, r2), part("R3", 14, 4, 1, r3), part("R4", 14, 14, 1, r4), part("C1", 3, 9, 0, c1),
+      part("C2", 20, 14, 1, "100u"), part(transistor, 14, 9, 0, model), part("G1", 9, 18)],
     [[-2, 9, 1, 9], [5, 9, 12, 9], [9, 6, 9, 9], [9, 9, 9, 11], [14, 6, 14, 7], [14, 11, 14, 12], [14, 11, 20, 11], [20, 11, 20, 12],
       [9, 0, 9, 2], [14, 0, 14, 2], [9, 0, 26, 0], [26, 0, 26, 6], [26, 10, 26, 17], [-2, 13, -2, 17], [9, 15, 9, 17], [9, 17, 9, 18],
       [14, 16, 14, 17], [20, 16, 20, 17], [-2, 17, 26, 17]], "5m", "steady");
+
+const commonEmitter = (source: string, title: string, input: string): Example =>
+  amplifier(source, title, input, ["47k", "10k", "4.7k", "1k", "10u"], "Q1", NPN);
+
+const commonSource = (source: string, title: string, input: string): Example =>
+  amplifier(source, title, input, ["1meg", "500k", "4.7k", "1k", "100n"], "M1", "VTO=1.5 KP=2m LAMBDA=0.02");
 
 export const EXAMPLES: readonly Example[] = [
   example("circuits/01-divider", "Voltage divider",
@@ -130,6 +140,42 @@ export const EXAMPLES: readonly Example[] = [
     [[0, 5, 0, 7], [0, 5, 2, 5], [6, 5, 8, 5], [8, -1, 8, 5], [8, -1, 10, -1], [12, 2, 12, 6], [14, -1, 16, -1], [16, -1, 16, 6], [16, 6, 17, 6],
       [21, 6, 23, 6], [0, -4, 0, 5], [0, -4, 10, -4], [14, -4, 22, -4], [22, -4, 22, 6], [23, 2, 23, 6], [27, 2, 27, 7], [27, 7, 30, 7],
       [8, 7, 8, 12], [23, 8, 23, 12], [0, 11, 0, 12], [0, 12, 23, 12], [12, 12, 12, 13]], "2m", "steady"),
+  example("circuits/43-current-mirror", "Current mirror",
+    [part("V1", 23, 7, 1, "10"), part("R1", 6, 3, 1, "8.2k"), part("R2", 16, 3, 1, "2k"), part("M1", 6, 11, 0, "VTO=1 KP=1m LAMBDA=0.03"),
+      part("M2", 16, 11, 0, "VTO=1 KP=1m LAMBDA=0.03"), part("G1", 11, 15)],
+    [[6, 0, 23, 0], [6, 0, 6, 1], [16, 0, 16, 1], [23, 0, 23, 5], [6, 5, 6, 9], [16, 5, 16, 9], [4, 8, 4, 11], [4, 8, 6, 8], [6, 8, 12, 8], [12, 8, 12, 11],
+      [12, 11, 14, 11], [6, 13, 6, 14], [16, 13, 16, 14], [23, 9, 23, 14], [6, 14, 23, 14], [11, 14, 11, 15]]),
+  example("circuits/45-cmos-nand", "NAND gate",
+    [part("V1", 29, 10, 1, "5"), part("V2", 0, 14, 1, "5"), part("V3", 16, 16, 1, "0"), pmos("M3", 10, 3, 0, "VTO=-1 KP=100u LAMBDA=0"),
+      pmos("M4", 20, 3, 0, "VTO=-1 KP=100u LAMBDA=0"), part("M1", 10, 10, 0, "VTO=1 KP=200u LAMBDA=0"),
+      part("M2", 10, 16, 0, "VTO=1 KP=200u LAMBDA=0"), part("R1", 22, 12, 1, "100k"), part("G1", 10, 20)],
+    [[10, 0, 29, 0], [10, 0, 10, 1], [20, 0, 20, 1], [29, 0, 29, 8], [10, 5, 10, 8], [20, 5, 20, 6], [10, 6, 22, 6], [22, 6, 22, 10],
+      [5, 3, 8, 3], [5, 3, 5, 10], [0, 10, 8, 10], [0, 10, 0, 12], [16, 3, 18, 3], [16, 3, 16, 14], [6, 13, 16, 13], [6, 13, 6, 16], [6, 16, 8, 16],
+      [10, 12, 10, 14], [10, 18, 10, 19], [10, 19, 10, 20], [0, 16, 0, 19], [16, 18, 16, 19], [22, 14, 22, 19], [29, 12, 29, 19], [0, 19, 29, 19]]),
+  example("transient/29-cmos-inverter", "CMOS inverter",
+    [part("V1", 22, 7, 1, "5"), part("V2", 0, 10, 1, "PULSE(0 5 100n 10n 10n 400n 1u)"), pmos("M2", 10, 3, 0, "VTO=-1 KP=200u LAMBDA=0.02"),
+      part("M1", 10, 11, 0, "VTO=1 KP=500u LAMBDA=0.02"), part("C1", 16, 10, 1, "10p"), part("G1", 10, 15)],
+    [[10, 0, 22, 0], [10, 0, 10, 1], [22, 0, 22, 5], [10, 5, 10, 9], [10, 7, 16, 7], [16, 7, 16, 8], [6, 3, 8, 3], [6, 3, 6, 11], [6, 11, 8, 11],
+      [0, 7, 6, 7], [0, 7, 0, 8], [0, 12, 0, 14], [10, 13, 10, 14], [10, 14, 10, 15], [16, 12, 16, 14], [22, 9, 22, 14], [0, 14, 22, 14]], "3u", "steady"),
+  example("transient/30-ring-oscillator", "Ring of three inverters",
+    [part("V1", 38, 7, 1, "5"), ...[0, 1, 2].flatMap((stage) => {
+      const x = 6 + 10 * stage;
+      return [part(`M${2 * stage + 1}`, x, 11, 0, "VTO=1 KP=200u LAMBDA=0.01"), pmos(`M${2 * stage + 2}`, x, 3, 0, "VTO=-1 KP=200u LAMBDA=0.01")];
+    }), part("C1", 29, 10, 1, "1n IC=5"), part("C2", 9, 10, 1, "1n IC=0"), part("C3", 19, 10, 1, "1n IC=3"), part("G1", 16, 15)],
+    [[6, 0, 38, 0], [38, 0, 38, 5], [38, 9, 38, 14], [6, 14, 38, 14], [16, 14, 16, 15], [32, 7, 32, 17], [2, 17, 32, 17], [2, 11, 2, 17],
+      ...[6, 16, 26].flatMap((x): Wire[] => [[x, 0, x, 1], [x, 5, x, 9], [x, 13, x, 14], [x, 7, x + 6, 7], [x + 3, 7, x + 3, 8], [x + 3, 12, x + 3, 14],
+        [x - 4, 3, x - 2, 3], [x - 4, 3, x - 4, 11], [x - 4, 11, x - 2, 11]])], "60u"),
+  commonSource("transient/31-common-source", "Amplifier with a MOSFET", "SIN(0 100m 1k)"),
+  example("transient/32-relay-driver", "Coil switched by a MOSFET",
+    [part("V1", 24, 9, 1, "12"), part("V2", 2, 15, 1, "PULSE(0 10 1m 1u 1u 4m 10m)"), part("R1", 10, 3, 1, "60"), part("L1", 10, 8, 1, "50m"),
+      part("D1", 17, 5, 3, "IS=1n N=1.8"), part("M1", 10, 13, 0, "VTO=3 KP=500m LAMBDA=0"), part("G1", 10, 19)],
+    [[2, 13, 8, 13], [10, 10, 10, 11], [10, 5, 10, 6], [10, 0, 10, 1], [10, 0, 24, 0], [17, 0, 17, 3], [17, 7, 17, 10], [10, 10, 17, 10],
+      [24, 0, 24, 7], [24, 11, 24, 18], [2, 17, 2, 18], [10, 15, 10, 18], [10, 18, 10, 19], [2, 18, 24, 18]], "20m"),
+  example("transient/33-buck-converter", "Buck converter: 12 V to a lower voltage",
+    [part("V1", 0, 6, 1, "12"), part("V2", 8, 6, 1, "PULSE(12 0 0 100n 100n 8u 20u)"), pmos("M1", 8, 0, 3, "VTO=-3 KP=1 LAMBDA=0"),
+      part("D1", 13, 5, 3, "IS=1n N=1.5"), part("L1", 17, 0, 0, "100u"), part("C1", 22, 5, 1, "10u"), part("R1", 28, 5, 1, "10"), part("G1", 13, 11)],
+    [[0, 0, 6, 0], [0, 0, 0, 4], [0, 8, 0, 10], [8, 2, 8, 4], [8, 8, 8, 10], [10, 0, 15, 0], [13, 0, 13, 3], [13, 7, 13, 10], [13, 10, 13, 11], [19, 0, 28, 0],
+      [22, 0, 22, 3], [22, 7, 22, 10], [28, 0, 28, 3], [28, 7, 28, 10], [0, 10, 28, 10]], "400u"),
   sweep(rc("ac/01-rc-low-pass", "Low-pass filter", "0 AC 1", "100n", ""), "1", "1meg"),
   sweep(example("ac/02-rc-high-pass", "High-pass filter",
     [part("V1", 0, 4, 1, "0 AC 1"), part("C1", 5, 0, 0, "100n"), part("R1", 10, 4, 1, "1k"), part("G1", 5, 9)],
@@ -156,6 +202,7 @@ export const EXAMPLES: readonly Example[] = [
     [[0, 6, 0, 7], [0, 6, 3, 6], [7, 6, 9, 6], [13, 6, 18, 6], [16, 6, 16, 7], [8, 0, 8, 6], [8, 0, 12, 0], [16, 0, 22, 0], [22, 0, 22, 5],
       [18, 2, 18, 4], [18, 2, 22, 2], [22, 5, 25, 5], [0, 11, 0, 12], [0, 12, 16, 12], [16, 11, 16, 12], [7, 12, 7, 13]]), "10", "100k"),
   sweep(commonEmitter("ac/13-common-emitter", "Amplifier: gain against frequency", "0 AC 1"), "100m", "1meg"),
+  sweep(commonSource("ac/23-common-source", "Gain of the MOSFET amplifier", "0 AC 1"), "100m", "1meg"),
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],
     [[0, 2, 0, 0], [0, 0, 12, 0], [6, 0, 6, 2], [12, 0, 12, 2], [0, 6, 0, 8], [0, 8, 12, 8], [6, 6, 6, 8], [6, 8, 6, 9],

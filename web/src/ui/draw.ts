@@ -1,5 +1,5 @@
 // Draws a circuit as SVG. Knows nothing about the mouse or keyboard.
-import { type Drawing, type Part, type Point, ends, key, meetings, pins } from "../circuit/drawing";
+import { type Drawing, type Part, type Point, ends, isMosfet, key, meetings, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
 import { UNITS, fieldsOf, isSource, parseValue, splitSpec } from "../circuit/value";
 import { engineering, plain } from "../format";
@@ -28,11 +28,12 @@ export interface Scene {
   readonly badNets: ReadonlySet<string>;
 }
 
-const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Q: "NPN transistor", X: "Op-amp", G: "Ground" } as const;
+const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Q: "NPN transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", G: "Ground" } as const;
 
 /** ac: the drawing is set up for an AC sweep, where only the size of the signal matters. */
 export function shownValue(part: Part, ac = false): string {
   if (part.kind === "D") return ""; // its numbers mean little at a glance
+  if (isMosfet(part.kind)) return part.kind === "M" ? "NMOS" : "PMOS";
   const spec = splitSpec(part.kind, part.value);
   if (!spec) return part.value;
   const units = fieldsOf(part.kind, spec.shape).map((f) => f.unit);
@@ -95,6 +96,15 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
       svg("path", { class: "w", d: "M-9 -12V12", style: `stroke:${body}` }),
       // The emitter's arrow points the way current flows.
       svg("path", { d: "M1 14L-7.500 12.500L-2 6z", style: `fill:${body}` }));
+  } else if (isMosfet(part.kind)) {
+    // The arrow is on the source and points the way current flows: out of an NMOS, into a PMOS.
+    const n = part.kind === "M";
+    turned.append(
+      svg("path", { class: "w", d: "M-11 -10H0V-40", style: `stroke:${n ? first : third}` }),
+      svg("path", { class: "w", d: "M-40 0H-18M-18 -10V10", style: `stroke:${second}` }),
+      svg("path", { class: "w", d: "M-11 10H0V40", style: `stroke:${n ? third : first}` }),
+      svg("path", { class: "w", d: "M-11 -15V15", style: `stroke:${body}` }),
+      svg("path", { d: n ? "M0 10L-8 5V15z" : "M-10 -10L-2 -15V-5z", style: `fill:${body}` }));
   } else if (part.kind === "X") {
     turned.append(
       svg("path", { class: "w", d: "M-40 20H-26", style: `stroke:${first}` }),
@@ -134,9 +144,9 @@ const overlap = (a: Box, b: Box) =>
 function bodyBox(part: Part): Box {
   const x = part.x * STEP, y = part.y * STEP;
   if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
-  if (part.kind === "Q") {
-    // From the base pin to just past the circle, turned with the part.
-    const [left, right] = [40, 18];
+  if (part.kind === "Q" || isMosfet(part.kind)) {
+    // From the base or gate pin to just past the symbol, turned with the part.
+    const [left, right] = [40, part.kind === "Q" ? 18 : 8];
     const w = left + right, h = 80;
     return [{ x: x - left, y: y - 40, w, h }, { x: x - 40, y: y - left, w: h, h: w },
       { x: x - right, y: y - 40, w, h }, { x: x - 40, y: y - right, w: h, h: w }][part.rot % 4]!;
@@ -170,9 +180,9 @@ function partLabels(part: Part, scene: Scene): Label[] {
     widths.push(textWidth(text) + 16);
   }
   const x = part.x * STEP, y = part.y * STEP;
-  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" ? 18 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : 29;
-  // A transistor stands upright when its base points left or right.
-  if ((part.rot % 2 === 0) !== (part.kind === "Q"))
+  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" ? 18 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : isMosfet(part.kind) ? 14 : 29;
+  // A transistor stands upright when its base or gate points left or right.
+  if ((part.rot % 2 === 0) !== (part.kind === "Q" || isMosfet(part.kind)))
     // Lying flat: the name goes above and the current below.
     return lines.map((line, i) => {
       const width = widths[i]!, above = y - side - LINE, below = y + side;
@@ -257,7 +267,7 @@ export function drawScene(scene: Scene): SVGElement {
       class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,
       "aria-pressed": String(scene.selectedPart === part.name),
     });
-    const area = part.kind === "G" || part.kind === "Q" ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
+    const area = part.kind === "G" || part.kind === "Q" || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
       w: box.w + (part.rot % 2 ? 10 : -10), h: box.h + (part.rot % 2 ? -10 : 10) };
     group.append(
       svg("rect", { class: scene.selectedPart === part.name ? "area selected" : "area", x: area.x, y: area.y, width: area.w, height: area.h, rx: 5 }),

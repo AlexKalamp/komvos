@@ -1,10 +1,10 @@
 // The side panel: the selected part's values and readings.
-import type { Part } from "../circuit/drawing";
+import { type Part, isMosfet } from "../circuit/drawing";
 import {
   type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem,
 } from "../circuit/value";
 import { engineering, plain } from "../format";
-import { type PartReading, flowWords, opampState, powerWords, transistorState } from "./results";
+import { type PartReading, flowWords, mosfetState, opampState, powerWords, transistorState } from "./results";
 
 export function make<K extends keyof HTMLElementTagNameMap>(
   tag: K, properties: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]
@@ -73,6 +73,11 @@ export class Panel {
         if (!phase) rows.push(["State", transistorState(reading, parseValue(spec?.texts[1] ?? "") ?? 0)]);
         rows.push(["Collector current", engineering(reading.amperes, "A")], ["Base current", engineering(amperes, "A")]);
         rows.push(["Base to emitter", engineering(volts, "V")], ["Collector to emitter", engineering(reading.volts, "V")]);
+      } else if (reading.gate !== undefined) {
+        if (!phase) rows.push(["State", mosfetState(part.kind, reading, parseValue(spec?.texts[0] ?? "") ?? 0)]);
+        const way = phase || reading.amperes === 0 ? "" : reading.amperes > 0 ? ", drain to source" : ", source to drain";
+        rows.push([`Current${way}`, engineering(Math.abs(reading.amperes), "A")]);
+        rows.push(["Gate to source", engineering(reading.gate, "V")], ["Drain to source", engineering(reading.volts, "V")]);
       } else if (reading.between !== undefined) {
         const [, low = 0, high = 0] = (spec?.texts ?? []).map((text) => parseValue(text) ?? 0);
         if (!phase) rows.push(["State", opampState(reading, low, high)]);
@@ -131,6 +136,8 @@ export class Panel {
       this.root.append(this.#note, this.#readings);
       if (part.kind === "D" || part.kind === "Q")
         this.root.append(make("p", { className: "quiet", textContent: "An ideal model at 27 °C. It stores no charge, so it switches faster than a real one." }));
+      if (isMosfet(part.kind))
+        this.root.append(make("p", { className: "quiet", textContent: "A simple model (the square law). It stores no charge, so it switches faster than a real one. A real one also has a diode between source and drain. It is left out here, but you can draw one beside it." }));
       if (part.kind === "X")
         this.root.append(make("p", { className: "quiet", textContent: "An ideal model: no supply pins, no current into the inputs, no limit on the output current, and no delay. A real one is slower." }));
       buttons.append(this.#button("Rotate", () => this.events.rotate()));

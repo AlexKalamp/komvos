@@ -5,8 +5,13 @@
 // where wire ends or pins share a point. normalise() splits wires wherever
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
-/** D is a diode, Q an NPN transistor and X an op-amp. */
-export type Kind = "R" | "C" | "L" | "V" | "I" | "D" | "Q" | "X" | "G";
+/** D is a diode, Q an NPN transistor, M an NMOS, P a PMOS and X an op-amp. */
+export type Kind = "R" | "C" | "L" | "V" | "I" | "D" | "Q" | "M" | "P" | "X" | "G";
+
+/** The first letter of a part's name. SPICE uses M for both kinds of MOSFET. */
+export const letterOf = (kind: Kind): string => (kind === "P" ? "M" : kind);
+
+export const isMosfet = (kind: Kind): boolean => kind === "M" || kind === "P";
 export type Point = readonly [x: number, y: number];
 /** A straight horizontal or vertical stretch. */
 export type Wire = readonly [x1: number, y1: number, x2: number, y2: number];
@@ -58,13 +63,17 @@ export const ends = (w: Wire): [Point, Point] => [[w[0], w[1]], [w[2], w[3]]];
 /**
  * In netlist order. The first pin is the "+" of a voltage source, the tail of a
  * current source's arrow and the anode of a diode. A transistor has collector,
- * base and emitter. An op-amp has its + input, - input and output.
+ * base and emitter, a MOSFET drain, gate and source. An op-amp has its + input,
+ * - input and output.
  */
 export function pins(part: Part): Point[] {
   if (part.kind === "G") return [[part.x, part.y]];
   const [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][part.rot % 4] as [number, number];
-  if (part.kind === "Q")
-    return [[part.x + REACH * dy, part.y - REACH * dx], [part.x - REACH * dx, part.y - REACH * dy], [part.x - REACH * dy, part.y + REACH * dx]];
+  if (part.kind === "Q" || isMosfet(part.kind)) {
+    // A PMOS is drawn with its source at the top, where the higher voltage usually is.
+    const side = part.kind === "P" ? -REACH : REACH;
+    return [[part.x + side * dy, part.y - side * dx], [part.x - REACH * dx, part.y - REACH * dy], [part.x - side * dy, part.y + side * dx]];
+  }
   if (part.kind === "X") {
     // Drawn pointing right, with the - input above the + input.
     const turned = (x: number, y: number): Point => [part.x + x * dx - y * dy, part.y + x * dy + y * dx];

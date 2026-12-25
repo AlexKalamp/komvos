@@ -1,5 +1,5 @@
 // Changes to a drawing. Each function returns a new drawing.
-import { type Drawing, type Kind, type Part, type Point, type Wire, ends, key, meetings, normalise, onWire, pins, same } from "./drawing";
+import { type Drawing, type Kind, type Part, type Point, type Wire, ends, key, letterOf, meetings, normalise, onWire, pins, same } from "./drawing";
 import { route } from "./route";
 
 export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
@@ -10,15 +10,18 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   I: { value: "1m", rot: 3 }, // arrow pointing up
   D: { value: "IS=10f N=1", rot: 0 },
   Q: { value: "IS=10f BF=100 BR=1", rot: 0 },
+  M: { value: "VTO=2 KP=100m LAMBDA=0", rot: 0 },
+  P: { value: "VTO=-2 KP=100m LAMBDA=0", rot: 0 },
   X: { value: "GAIN=1meg LOW=-15 HIGH=15", rot: 0 },
   G: { value: "", rot: 0 },
 };
 
 export function nextName(d: Drawing, kind: Kind): string {
   const used = new Set(d.parts.map((p) => p.name.toUpperCase()));
+  const letter = letterOf(kind);
   let n = 1;
-  while (used.has(`${kind}${n}`)) ++n;
-  return `${kind}${n}`;
+  while (used.has(`${letter}${n}`)) ++n;
+  return `${letter}${n}`;
 }
 
 /** Two parts on the same spot would hide each other. */

@@ -44,7 +44,7 @@ export function makeTable(e: Equations, mode: Mode): Table {
   function why(part: string, row: number, column: number, value: number): string {
     const kind = part[0]!, known = column === size;
     const twice = mode === "transient" && e.trapezoidal ? "2" : "";
-    if (kind === "D" || kind === "Q" || (kind === "X" && known))
+    if (kind === "D" || kind === "Q" || kind === "M" || (kind === "X" && known))
       return known ? "where its straight line starts" : mode === "ac" ? "its slope at the DC answer" : "slope of its curve at this voltage";
     if (known) return kind === "V" ? "its voltage" : kind === "I" ? "its current" : "what it remembers from the step before";
     if (voltage(row) && !voltage(column)) return e.entryValues[2 * e.entryParts.findIndex((p, k) =>
@@ -109,5 +109,5 @@ export function makeRounds(e: Equations): { helped: string[]; rounds: Round[]; c
       limited: e.limited[i] === 1,
     });
   });
-  return { helped: [...counts].map(([help, n]) => `${n} rounds went to ${HELP[help]}.`), rounds, currents: e.entryParts.some((p) => /^[DQ]/.test(p)) };
+  return { helped: [...counts].map(([help, n]) => `${n} rounds went to ${HELP[help]}.`), rounds, currents: e.entryParts.some((p) => /^[DQM]/.test(p)) };
 }

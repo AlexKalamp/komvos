@@ -6,7 +6,7 @@ import { BadFile, fromLink, parseFile, serialise, sweepEnds, sweepProblem, toLin
 import { History } from "../src/circuit/history";
 import { findNets, toNetlist } from "../src/circuit/netlist";
 import { joinSpec, parseValue, reshape, splitSpec, tidyValue, valueProblem } from "../src/circuit/value";
-import { Readings, flowWords, opampState, transistorState } from "../src/ui/results";
+import { Readings, flowWords, mosfetState, opampState, transistorState } from "../src/ui/results";
 
 const R = (name: string, x: number, y: number, rot = 0): Part => ({ kind: "R", name, x, y, rot, value: "1k" });
 const drawing = (parts: Part[], wires: Wire[] = []): Drawing => normalise({ ...EMPTY, parts, wires });
@@ -41,41 +41,37 @@ test("the first pin is the source's + end, at the top by default", () => {
 
 describe("editing", () => {
   const names = (d: Drawing) => toNetlist(d);
-  test("moving a part keeps its connections", () => {
-    for (const { drawing: raw, source } of EXAMPLES) {
-      const d = normalise(raw);
-      // Far enough out to be clear of everything else.
-      for (const part of d.parts)
-        for (const [dx, dy] of [[0, -31], [-37, 0], [41, 33]] as const)
-          expect(names(replacePart(d, { ...part, x: part.x + dx, y: part.y + dy })), `${source} ${part.name}`).toBe(names(d));
-    }
+  test.each(EXAMPLES)("moving a part of $source keeps its connections", ({ drawing: raw, source }) => {
+    const d = normalise(raw);
+    // Far enough out to be clear of everything else.
+    for (const part of d.parts)
+      for (const [dx, dy] of [[0, -31], [-37, 0], [41, 33]] as const)
+        expect(names(replacePart(d, { ...part, x: part.x + dx, y: part.y + dy })), `${source} ${part.name}`).toBe(names(d));
   });
-  test("every small move or turn of every part keeps its connections", () => {
-    for (const { drawing: raw, source } of EXAMPLES) {
-      const d = normalise(raw);
-      const nets = findNets(d);
-      const netsUnder = ([x, y]: Point) => [
-        nets.at.get(key([x, y])),
-        ...d.wires.filter(([x1, y1, x2, y2]) => (x === x1 && x === x2 && (y - y1) * (y - y2) <= 0) || (y === y1 && y === y2 && (x - x1) * (x - x2) <= 0))
-          .map(([x1, y1]) => nets.at.get(key([x1, y1]))),
-      ].filter((name) => name !== undefined);
-      for (const part of d.parts) {
-        const own = pins(part).map((p) => nets.at.get(key(p)));
-        for (let dx = -3; dx <= 3; ++dx)
-          for (let dy = -3; dy <= 3; ++dy) {
-            const moved = { ...part, x: part.x + dx, y: part.y + dy };
-            // A pin put exactly on a wire or pin of another net joins it. That is right too.
-            if (pins(moved).some((p, i) => netsUnder(p).some((name) => name !== own[i]))) continue;
-            expect(names(replacePart(d, moved)), `${source} ${part.name} ${dx},${dy}`).toBe(names(d));
-          }
-        const otherPins = d.parts.filter((p) => p !== part).flatMap(pins).join(" ").split(" ");
-        for (const rot of [0, 1, 2, 3]) {
-          // Turned upside down, a pin can land on a neighbour's pin. Touching
-          // pins connect, so that change is right.
-          const swapped = rot === (part.rot + 2) % 4 && part.kind !== "G";
-          if (swapped && pins(part).some((p) => otherPins.includes(p.join()))) continue;
-          expect(names(replacePart(d, { ...part, rot })), `${source} ${part.name} turned to ${rot}`).toBe(names(d));
+  test.each(EXAMPLES)("every small move or turn in $source keeps its connections", ({ drawing: raw, source }) => {
+    const d = normalise(raw);
+    const nets = findNets(d);
+    const netsUnder = ([x, y]: Point) => [
+      nets.at.get(key([x, y])),
+      ...d.wires.filter(([x1, y1, x2, y2]) => (x === x1 && x === x2 && (y - y1) * (y - y2) <= 0) || (y === y1 && y === y2 && (x - x1) * (x - x2) <= 0))
+        .map(([x1, y1]) => nets.at.get(key([x1, y1]))),
+    ].filter((name) => name !== undefined);
+    for (const part of d.parts) {
+      const own = pins(part).map((p) => nets.at.get(key(p)));
+      for (let dx = -3; dx <= 3; ++dx)
+        for (let dy = -3; dy <= 3; ++dy) {
+          const moved = { ...part, x: part.x + dx, y: part.y + dy };
+          // A pin put exactly on a wire or pin of another net joins it. That is right too.
+          if (pins(moved).some((p, i) => netsUnder(p).some((name) => name !== own[i]))) continue;
+          expect(names(replacePart(d, moved)), `${source} ${part.name} ${dx},${dy}`).toBe(names(d));
         }
+      const otherPins = d.parts.filter((p) => p !== part).flatMap(pins).join(" ").split(" ");
+      for (const rot of [0, 1, 2, 3]) {
+        // Turned upside down, a pin can land on a neighbour's pin. Touching
+        // pins connect, so that change is right.
+        const swapped = rot === (part.rot + 2) % 4 && part.kind !== "G";
+        if (swapped && pins(part).some((p) => otherPins.includes(p.join()))) continue;
+        expect(names(replacePart(d, { ...part, rot })), `${source} ${part.name} turned to ${rot}`).toBe(names(d));
       }
     }
   });
@@ -253,6 +249,60 @@ test("a transistor's readings and state", () => {
   expect(transistorState(read(1e-3, 1e-4), 100)).toBe("saturated (fully on)");
   expect(transistorState(read(1e-12, 1e-12), 100)).toBe("off");
   expect(transistorState(read(-1e-3, 2e-3), 100)).toBe("conducting backwards");
+});
+
+describe("MOSFETs", () => {
+  const N = "VTO=2 KP=100m LAMBDA=0", P = "VTO=-2 KP=100m LAMBDA=0";
+  const M = (kind: "M" | "P", name = "M1", rot = 0): Part => ({ kind, name, x: 0, y: 0, rot, value: kind === "M" ? N : P });
+  const at = (part: Part) => pins(part).map((p) => p.map((v) => v + 0));
+
+  test("pins are drain, gate and source, and a PMOS has its source at the top", () => {
+    expect(at(M("M"))).toEqual([[0, -2], [-2, 0], [0, 2]]);
+    expect(at(M("P"))).toEqual([[0, 2], [-2, 0], [0, -2]]);
+    expect(at(M("P", "M1", 3))).toEqual([[2, 0], [0, 2], [-2, 0]]);
+  });
+  test("both kinds are numbered together, as in SPICE", () => {
+    expect(nextName(drawing([M("M")]), "P")).toBe("M2");
+    expect(nextName(drawing([M("P")]), "M")).toBe("M2");
+  });
+  test("the netlist joins the body to the source, and a file and a link keep the kind", async () => {
+    const d = drawing([M("M"), { ...M("P", "M2"), x: 9 }]);
+    expect(toNetlist(d)).toBe("M1 n1 n2 n3 n3 NMOS1\nM2 n4 n5 n6 n6 PMOS2\n" + `.model NMOS1 NMOS(${N})\n.model PMOS2 PMOS(${P})\n.end\n`);
+    expect(parseFile(serialise(d))).toEqual(d);
+    expect(await fromLink(await toLink(d))).toEqual(d);
+  });
+  test("a name must have the letter of its kind", () => {
+    const named = (kind: "M" | "P", name: string) => () => parseFile(serialise(drawing([M(kind, name)])));
+    expect(named("P", "P1")).toThrow("bad name");
+    expect(named("M", "R1")).toThrow("bad name");
+  });
+  test("bad numbers are explained", () => {
+    expect(valueProblem("M", N)).toBeUndefined();
+    expect(valueProblem("M", "VTO=-2 KP=1m LAMBDA=0.01")).toBeUndefined(); // conducts at 0 V
+    expect(valueProblem("P", "VTO=-2 KP=0 LAMBDA=0")).toBe("Strength (KP) must be greater than zero.");
+    expect(valueProblem("P", "VTO=-2 KP=1 LAMBDA=-1")).toBe("Channel-length modulation cannot be negative.");
+  });
+  test("readings and states", () => {
+    const read = (kind: "M" | "P", drain: number, gate: number, amperes: number) => {
+      const d = drawing([M(kind)]);
+      const nets = findNets(d), volts = new Map([["n1", drain], ["n2", gate], ["n3", 0]]);
+      return new Readings({ volts, low: 0, high: 5, amperes: new Map([["M1.d", amperes], ["M1.g", 0], ["M1.s", -amperes]]) }, nets).part(d.parts[0]!)!;
+    };
+    const r = read("M", 5, 3, 0.05);
+    expect([r.volts, r.gate, r.amperes]).toEqual([5, 3, 0.05]);
+    expect(r.flow.map((v) => v + 0)).toEqual([0, 1]);
+    expect(mosfetState("M", r, 2)).toBe("saturation region (amplifying)");
+    expect(mosfetState("M", read("M", 5, 2, 0), 2)).toBe("off");
+    expect(mosfetState("M", read("M", 0.1, 5, 0.03), 2)).toBe("linear region (like a resistor)");
+    expect(mosfetState("M", read("M", -1, 5, -0.3), 2)).toBe("conducting backwards");
+    // A PMOS carries current from the source at the top down to the drain.
+    const p = read("P", -5, -3, -0.05);
+    expect(p.flow.map((v) => v + 0)).toEqual([0, 1]);
+    expect(mosfetState("P", p, -2)).toBe("saturation region (amplifying)");
+    expect(mosfetState("P", read("P", -5, -1, 0), -2)).toBe("off");
+    expect(mosfetState("P", read("P", -0.1, -5, -0.03), -2)).toBe("linear region (like a resistor)");
+    expect(mosfetState("P", read("P", 1, -5, 0.3), -2)).toBe("conducting backwards");
+  });
 });
 
 describe("op-amps", () => {

@@ -1,5 +1,5 @@
 // Turns a drawing into the netlist the solver reads.
-import { type Drawing, type Part, type Point, ends, key, pins } from "./drawing";
+import { type Drawing, type Kind, type Part, type Point, ends, isMosfet, key, pins } from "./drawing";
 import { hasModel } from "./value";
 
 export interface Nets {
@@ -44,19 +44,24 @@ export function findNets(d: Drawing): Nets {
   return { at, points };
 }
 
+/** How the model lines of each kind are called, and their type in SPICE. */
+const MODEL_NAMES: Partial<Record<Kind, readonly [name: string, type: string]>> =
+  { D: ["DIODE", "D"], Q: ["NPN", "NPN"], M: ["NMOS", "NMOS"], P: ["PMOS", "PMOS"], X: ["AMP", "OPAMP"] };
+
 /** extra: lines to add before ".end". */
 export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string[] = []): string {
   // Diodes, transistors and op-amps keep their numbers in a model line. Those with the
   // same numbers share one.
   const models = new Map<string, string>();
   const model = (part: Part): string => {
-    const [name, type] = part.kind === "D" ? ["DIODE", "D"] : part.kind === "Q" ? ["NPN", "NPN"] : ["AMP", "OPAMP"];
+    const [name, type] = MODEL_NAMES[part.kind]!;
     const text = `${type}(${part.value})`;
     if (!models.has(text)) models.set(text, `${name}${models.size + 1}`);
     return models.get(text)!;
   };
   const lines = d.parts.filter((p) => p.kind !== "G").map((part) => {
     const nodes = pins(part).map((p) => nets.at.get(key(p)));
+    if (isMosfet(part.kind)) nodes.push(nodes[2]); // the body, which is joined to the source
     return [part.name, ...nodes, hasModel(part.kind) ? model(part) : part.value].join(" ");
   });
   for (const [text, name] of models) lines.push(`.model ${name} ${text}`);

@@ -374,6 +374,50 @@ const checks = {
     await page.locator("#panel dd", { hasText: /^1\.\d+ V$/ }).waitFor();
   },
 
+  async "two MOSFETs, drawn from nothing"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Blank circuit");
+    const place = async (key, x, y) => {
+      await page.keyboard.press(key);
+      await click(x, y);
+      await page.keyboard.press("Escape");
+    };
+    // An inverter with a high input: the NMOS is on and the PMOS off.
+    await place("p", 2, -4);
+    await place("m", 2, 2);
+    await place("v", 8, -1);
+    await place("r", 6, 5);
+    await place("g", 2, 6);
+    await page.keyboard.press("w");
+    for (const [x, y] of [[2, -6], [8, -3], [2, -2], [2, 0], [0, -4], [0, 2], [2, 4], [2, 6], [8, 1], [8, 5], [4, 5], [2, 5], [0, -4], [2, -6]]) await click(x, y);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Run" }).click();
+    await says("Solved.");
+    if (shots) await page.screenshot({ path: `${shots}/mosfet-drawn.png` });
+    await part("M1").click();
+    assert.equal(await page.getByLabel("Threshold voltage").inputValue(), "-2");
+    assert.equal(await reading("State"), "off");
+    await part("M2").click();
+    assert.equal(await reading("State"), "linear region (like a resistor)");
+    await page.locator("#panel", { hasText: "you can draw one beside it" }).waitFor();
+    await page.getByLabel("Threshold voltage").fill("6");
+    await page.locator("#panel dd", { hasText: /^off$/ }).waitFor();
+  },
+
+  async "the MOSFET examples"() {
+    const { page, says, example, part, reading } = await visit();
+    for (const [name, file] of [["Current mirror", "mirror"], ["NAND gate", "nand"], ["CMOS inverter", "inverter"], ["Ring of three inverters", "ring"],
+      ["Amplifier with a MOSFET", "amplifier"], ["Coil switched by a MOSFET", "coil"], ["Buck converter: 12 V to a lower voltage", "buck"],
+      ["Gain of the MOSFET amplifier", "gain"]]) {
+      await example(name);
+      await says("Currents balance at every node.");
+      await part("M1").click();
+      assert.match(await reading("Gate to source"), /V$/);
+      if (file === "ring") assert.equal(await page.locator("#legend button", { hasText: "I(M1" }).count(), 1); // the drain only
+      if (shots) await page.screenshot({ path: `${shots}/mosfet-${file}.png` });
+    }
+  },
+
   async "an op-amp, drawn from nothing"() {
     const { page, click, says, example, part, reading } = await visit();
     await example("Blank circuit");

@@ -110,14 +110,14 @@ describe("validation/transient", () => {
     ];
     // The two use different sin, exp and pow functions, which may differ in the
     // last digit. pow sets the step size, so the times drift apart slightly too.
-    if (!/^[dqx]/im.test(netlist)) {
+    if (!/^[dqmx]/im.test(netlist)) {
       // Measured: identical in most circuits, at worst 2e-10 of the peak (10).
       expect(n).toBe(expected.times.length);
       expect(farthest(actual.times, expected.times), "times").toBeLessThanOrEqual(1e-9 * peak(expected.times));
       for (const [name, mine, theirs] of signals) expect(farthest(mine, theirs), name).toBeLessThanOrEqual(1e-9 * peak(theirs));
       return;
     }
-    // A diode's exponential or an op-amp's gain enlarges those last digits until the two choose
+    // A curved part or an op-amp's gain enlarges those last digits until the two choose
     // different steps, so compare the waves at the same times instead.
     for (const [name, mine, theirs] of signals)
       expect(gap(actual.times, mine, expected.times, theirs), name).toBeLessThanOrEqual(WAVES * peak(theirs));
@@ -175,6 +175,13 @@ test("a phase that passes 180 degrees does not jump, and silence is a gap", () =
   expect(silent.charts[0]!.curves.get("V(b)")!.every(Number.isNaN)).toBe(true);
   expect(silent.reading("V(b)", 0.5)).toBe("0 V");
   expect(silent.chosen).toEqual(["V(a)"]);
+});
+
+test("a latch comes with a warning that it has other states", () => {
+  const latch = "V1 vdd 0 5\nM1 q p 0 0 MN\nM2 p q 0 0 MN\nR1 vdd q 10k\nR2 vdd p 10k\n.model MN NMOS(VTO=1 KP=1m)\n";
+  const result = komvos.solveDc(latch);
+  expect([result.status, ...result.diagnostics.map((d) => d.code)]).toEqual(["warning", "several-states"]);
+  expect(Math.abs(result.voltages[result.nodes.indexOf("q")]! - result.voltages[result.nodes.indexOf("p")]!)).toBeGreaterThan(4);
 });
 
 test("the plot starts with the input and the op-amp outputs", () => {
