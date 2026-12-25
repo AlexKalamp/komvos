@@ -108,7 +108,7 @@ def wave():
 def compare_random():
     """Each script ends with a summary that starts with the number of circuits."""
     scripts = {"linear": ["random_circuits.py"], "junctions": ["random_circuits.py", "--junctions"],
-               "ac": ["random_ac.py"], "opamps": ["random_opamps.py"], "mosfets": ["random_mosfets.py"]}
+               "ac": ["random_ac.py"], "opamps": ["random_opamps.py"], "mosfets": ["random_mosfets.py"], "charge": ["random_charge.py"]}
 
     environment = {**os.environ, "KOMVOS": str(PROGRAM.with_name("komvos"))}
 

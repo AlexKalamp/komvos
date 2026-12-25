@@ -46,12 +46,14 @@
 <h3>3.3 Diodes and transistors</h3>
 <p>A diode follows the Shockley equation, and the transistor the Ebers–Moll model [6], which is two such junctions sharing a base:</p>
 <math display="block"><mrow><mi>i</mi><mo>=</mo><msub><mi>I</mi><mi>S</mi></msub><mrow><mo>(</mo><msup><mi>e</mi><mrow><mi>v</mi><mo>/</mo><mi>N</mi><msub><mi>V</mi><mi>T</mi></msub></mrow></msup><mo>−</mo><mn>1</mn><mo>)</mo></mrow></mrow></math>
-<p>The temperature is fixed at 27 °C. <b>Junctions store no charge in this model.</b> A real transistor switches off with a delay and loses gain at high frequency, and this one does neither.</p>
+<p>The temperature is fixed at 27 °C. Each junction can also hold a charge, as in SPICE:</p>
+<math display="block"><mrow><mi>q</mi><mo>=</mo><msub><mi>T</mi><mi>T</mi></msub><mi>i</mi><mo>+</mo><msubsup><mo>∫</mo><mn>0</mn><mi>v</mi></msubsup><mfrac><msub><mi>C</mi><mi>J</mi></msub><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>u</mi><mo>/</mo><msub><mi>V</mi><mi>J</mi></msub><mo>)</mo></mrow><mi>M</mi></msup></mfrac><mspace width="0.15em"/><mi>d</mi><mi>u</mi></mrow></math>
+<p>The first term is the charge of the carriers that conduct, and makes a diode or saturated transistor slow to turn off. The second is the capacitance of the junction, which shrinks as the reverse voltage grows. Above <i>V<sub>J</sub></i>/2 it continues as a straight line. Together they limit the bandwidth of an amplifier. Without values for them a part switches instantly.</p>
 
 <h3>3.4 MOSFETs</h3>
 <p>The MOSFET follows the square law of Shichman and Hodges [7], which is level 1 in SPICE. For an NMOS, let <i>x</i> be the gate-to-source voltage less the threshold, and <i>y</i> the gate-to-drain voltage less the threshold, each replaced by zero if negative. The current from drain to source is</p>
 <math display="block"><mrow><msub><mi>i</mi><mi>D</mi></msub><mo>=</mo><mfrac><msub><mi>K</mi><mi>P</mi></msub><mn>2</mn></mfrac><mo>(</mo><msup><mi>x</mi><mn>2</mn></msup><mo>−</mo><msup><mi>y</mi><mn>2</mn></msup><mo>)</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>λ</mi><mo>|</mo><msub><mi>v</mi><mrow><mi>D</mi><mi>S</mi></mrow></msub><mo>|</mo><mo>)</mo></mrow></math>
-<p>plus a leak of 10<sup>−12</sup> S. This one formula covers the off state, the linear region, saturation and current in reverse. A PMOS is its mirror image. The body is joined to the source. <b>The model stores no charge and leaves out the diode that a real MOSFET has between source and drain</b>, which the user can draw beside it. That diode was switched off in ngspice too.</p>
+<p>plus a leak of 10<sup>−12</sup> S. This one formula covers the off state, the linear region, saturation and current in reverse. A PMOS is its mirror image. The body is joined to the source. The gate has two constant capacitances, to the source and to the drain. <b>The model leaves out the diode that a real MOSFET has between source and drain</b>, which the user can draw beside it. That diode was switched off in ngspice too.</p>
 
 <h3>3.5 Op-amps</h3>
 <p>The op-amp is an ideal one with limits. Its output depends only on the difference <i>d</i> between its inputs, which carry no current:</p>
@@ -80,7 +82,7 @@
 <p>Transistors can balance too, in a latch. There Komvos imagines the same small capacitance at every node and repeats one step of backward Euler on a disturbance of the solution, for a range of step lengths. A disturbance that keeps its shape and grows shows that the state would not last. The solver then follows it to a state that does, and warns that the circuit has more than one.</p>
 
 <h3>4.3 Choosing time steps</h3>
-<p>The first step, and the first after every corner of a pulse, uses backward Euler, which damps the false ringing that the trapezoidal method can show after a jump. All other steps are trapezoidal. After each step the solver estimates the error it made. If that is too large it discards the step and tries a shorter one, and if it is small the next step grows. It lands exactly on the corners of pulses (Figure {{fig_wave}}).</p>
+<p>The first step, and the first after every corner of a pulse, uses backward Euler, which damps the false ringing that the trapezoidal method can show after a jump. All other steps are trapezoidal, except for the charge of junctions and gates. A junction can settle a thousand times faster than the step, and the trapezoidal method would then turn a tiny error into a swing that never ends. Charge uses the second-order backward difference formula (BDF2, or Gear's method), under which such swings die out. After each step the solver estimates the error it made. If that is too large it discards the step and tries a shorter one, and if it is small the next step grows. Circuits with stored charge are held to a tolerance ten times stricter, because switching magnifies small errors in charge. The solver lands exactly on the corners of pulses (Figure {{fig_wave}}).</p>
 <figure>{{figure_wave}}<figcaption><b>Figure {{fig_wave}}.</b> A 1 kΩ, 100 nF circuit driven by a pulse train: {{wave_steps}} steps, each drawn as a dot at its length.</figcaption></figure>
 
 <h3>4.4 When is an answer accepted?</h3>
@@ -142,7 +144,7 @@
 <section>
 <h2>8. Limitations</h2>
 <ul>
-<li><b>No charge storage in diodes and transistors.</b> Switching speed and high-frequency gain of such circuits are not realistic.</li>
+<li><b>Charge storage is simplified.</b> The gate capacitances of a MOSFET are constant, while real ones change with the voltage. Without a base resistance, transistors reach somewhat higher frequencies than real ones.</li>
 <li><b>Ideal models.</b> There is no breakdown, no series resistance and no temperature other than 27 °C. Komvos warns about voltages and currents that no real part would survive.</li>
 <li><b>The MOSFET is a textbook one.</b> It has no diode between source and drain unless one is drawn, no current below its threshold and no body effect. It does not describe the very small transistors of modern chips.</li>
 <li><b>The op-amp is ideal.</b> Real ones need time to change their output, and can deliver only some tens of milliamperes.</li>
@@ -156,7 +158,7 @@
 
 <section>
 <h2>9. Conclusion</h2>
-<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next step for realism would be charge storage in diodes and transistors, which sets how fast real ones switch.</p>
+<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next steps for realism would be series resistance and breakdown in the junctions, and a PNP transistor.</p>
 </section>
 
 <section>
