@@ -1,5 +1,6 @@
 {
  "linear": "200 random circuits against ngspice 47: 0 over 1%, worst 0.37%, median 0.023%",
  "junctions": "200 random circuits with diodes and transistors against ngspice 47: 0 over 1%, worst 0.38%, median 0.025%; 25 not compared, because Komvos warned that a junction has nothing to limit its current",
- "ac": "400 random AC circuits against ngspice 47: 374 compared, 0 over 0.1%, worst 1.2e-06, median 0.0e+00; 26 not compared: two coils in parallel, which have no single DC solution"
+ "ac": "400 random AC circuits against ngspice 47: 374 compared, 0 over 0.1%, worst 1.2e-06, median 0.0e+00; 26 not compared: two coils in parallel, which have no single DC solution",
+ "opamps": "Random op-amp circuits against ngspice 47; 400 DC circuits: 4 refused, 265 right and the same as ngspice, 120 right where ngspice found another solution, 4 right where ngspice found no solution, 7 solved with a warning about an absurd current; 200 transient circuits: 46 not compared because ngspice did not finish, 154 within 1% of ngspice"
 }

@@ -104,17 +104,17 @@ def check_point(seed):
     result = komvos(circuit)
     codes = {d["code"] for d in result["diagnostics"]}
     if "unrealistic" in codes:
-        return "absurd current, and Komvos warned", None
+        return "solved with a warning about an absurd current", None
     if result["status"] == "failed":
         return "refused", f"{result['diagnostics'][0]['message']}\n{circuit}"
     if not error_in_equations(result, *details) <= 1e-6:
         return "wrong", f"misses the equations by {error_in_equations(result, *details):.2g}\n{circuit}"
     answer = ngspice(circuit, OPTIONS, "op", read_point)
     if answer is None:
-        return "right, and ngspice found no solution", None
+        return "right where ngspice found no solution", None
     same = all(abs(result["voltages"][name] - value) <= 1e-3 * max(1.0, abs(value))
                for name, value in ((n.removeprefix("v(").removesuffix(")"), x) for n, x in answer.items()) if name in result["voltages"])
-    return ("right, as ngspice" if same else "right, and ngspice found another solution"), None
+    return ("right and the same as ngspice" if same else "right where ngspice found another solution"), None
 
 
 # The Schmitt trigger switches at 0.21 V +- 0.12 V. The sources start outside that, or it
@@ -148,7 +148,7 @@ def check_waves(seed):
         return "refused", f"{result['diagnostics'][0]['message']}\n{circuit}"
     waves = ngspice(circuit, TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:g} 0 {stop / 30000:g}", read_waves)
     if waves is None or waves["time"][-1] < 0.999 * stop:
-        return "ngspice did not finish", None
+        return "not compared because ngspice did not finish", None
     times, worst = waves.pop("time"), (0.0, "")
     currents = {name.lower(): value for name, value in result["currents"].items()}
     for name, theirs in waves.items():
@@ -167,8 +167,7 @@ def check_waves(seed):
 
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 400
-    print(f"Random op-amp circuits against ngspice {ngspice_version()}")
-    ok = True
+    ok, summary = True, []
     for title, check, how_many in (("DC", check_point, count), ("transient", check_waves, count // 2)):
         with ThreadPoolExecutor(6) as pool:
             results = list(pool.map(check, range(how_many)))
@@ -176,9 +175,10 @@ def main():
             if problem:
                 ok &= verdict == "refused" and title == "DC"
                 print(f"{verdict}: {problem}")
-        print(f"{title}: {how_many} circuits")
-        for verdict in sorted({r[0] for r in results}):
-            print(f"  {sum(r[0] == verdict for r in results)} {verdict}")
+        verdicts = [r[0] for r in results]
+        summary.append(f"{how_many} {title} circuits: " + ", ".join(f"{verdicts.count(v)} {v}" for v in sorted(set(verdicts))))
+    print(f"Random op-amp circuits against ngspice {ngspice_version()}")
+    print("\n".join(summary))
     return 0 if ok else 1
 
 

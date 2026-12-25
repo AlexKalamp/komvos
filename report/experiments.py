@@ -105,13 +105,19 @@ def wave():
 
 def compare_random():
     """Each script ends with a summary that starts with the number of circuits."""
-    out = {}
-    for name, command in (("linear", ["random_circuits.py"]), ("junctions", ["random_circuits.py", "--junctions"]), ("ac", ["random_ac.py"])):
+    scripts = {"linear": ["random_circuits.py"], "junctions": ["random_circuits.py", "--junctions"],
+               "ac": ["random_ac.py"], "opamps": ["random_opamps.py"]}
+
+    def summary(command):
         done = subprocess.run([sys.executable, *command], cwd=ROOT / "validation", capture_output=True, text=True)
         lines = done.stdout.strip().splitlines()
         start = max(i for i, line in enumerate(lines) if "against ngspice" in line)
-        out[name] = "; ".join(line.strip() for line in lines[start:])
-        print(out[name])
+        return "; ".join(line.strip() for line in lines[start:])
+
+    # Two at a time: each script already runs several solvers at once.
+    with ThreadPoolExecutor(2) as pool:
+        out = dict(zip(scripts, pool.map(summary, scripts.values())))
+    print("\n".join(out.values()))
     return out
 
 
