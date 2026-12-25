@@ -615,3 +615,63 @@ not use it for some time. Then it needs a connection once more.
 | Checking every file | Versions cannot mix | One wrong file stops the whole update |
 | Saving everything at the first visit | Every feature works offline | About 540 kB, used or not |
 | Our own service worker | Short, and it can be explained | We must test the difficult cases ourselves |
+
+## After version 1: the ideal op-amp
+
+An op-amp compares two inputs and multiplies the difference by an enormous gain. Alone it is
+almost useless. With a few resistors around it, it becomes an amplifier, a filter, a
+rectifier without the usual 0.6 V loss, or an oscillator.
+
+### The model
+
+`output = middle + half * tanh(gain * difference / half)`
+
+- For tiny differences this is a straight line with a slope of a million.
+- For larger ones it flattens at the highest or lowest output, ±15 V unless you change it.
+- The inputs carry no current. The output gives whatever current is asked for, which comes from ground.
+
+Because the gain is a million and not infinite, an amplifier that should give −5 V gives
+−4.99999 V. That is correct, not an error.
+
+### Why it needed new ideas in the solver
+
+- **Solutions that balance on a point.** A Schmitt trigger sends its output back to its + input.
+  Its equations have three solutions: high, low, and exactly in between. The one in between is
+  like a pencil standing on its tip. It satisfies every equation, but nothing real stays there.
+  The solver checks how a small push would grow around the loop. If it would grow, it pushes the
+  op-amp to one side and solves again. That is also how oscillators start.
+- **A very steep curve.** A few tens of microvolts at the input take it from the middle to its limit, so
+  Newton's method can jump back and forth between them. Its steps are limited, as they are
+  for diodes. If that fails, the output is given a small imaginary delay and the circuit settles.
+- **Lost digits.** A gain of a million magnifies rounding. Each solution is improved once more
+  by working out what the equations still miss and correcting for it.
+
+One new test circuit, the precision rectifier, also exposed a gap in the older code. The first
+time step after a corner in a source was not checked for how sharply the waveform bends. Now it is,
+for every circuit.
+
+### Can it be trusted?
+
+- **22 new circuits**, chosen before the solver could run them: 11 DC, 6 transient, 5 AC. All agree
+  with ngspice, and 19 also with an exact formula.
+- **Two of them jump in no time**, the Schmitt trigger and the oscillator. A tiny difference in
+  when they jump looks like a 30 V error. For those two a value also counts if our waveform has it
+  within 0.01% of the run of that instant. The rule was set before the results.
+- **400 random DC circuits:** no wrong answers. 4 were refused: Komvos said that it found no solution.
+  In 120, ngspice found a different solution, and ours also satisfies the equations.
+- **200 random circuits over time:** all 154 that ngspice finished agree within 1%.
+
+### What it does not do
+
+- No delay. A real op-amp needs time to swing its output, so fast signals look too good here.
+- No limit on the output current. A real one gives some tens of milliamperes.
+- No supply pins. You type the limits instead.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Three pins, limits as numbers | Simple drawings, as in a textbook | Cannot show what the supplies deliver |
+| A smooth curve instead of corners | Newton's method can follow it | The output bends slightly before its limit |
+| Gain of a million, not infinite | One rule for amplifiers and comparators | Answers end in 4.99999 instead of 5 |
+| Refusing balanced states | Triggers and oscillators behave as in the lab | One more check for every circuit with op-amps |

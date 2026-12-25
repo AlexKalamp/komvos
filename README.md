@@ -8,7 +8,8 @@ A circuit simulator with its own C++ solver, running in the browser.
 
 ![Komvos solving a bridge, a rectifier and a filter](assets/demo.png)
 
-Draw a circuit of resistors, capacitors, inductors, diodes, NPN transistors and sources.
+Draw a circuit of resistors, capacitors, inductors, diodes, NPN transistors,
+op-amps and sources.
 Komvos shows its DC voltages and currents, plots how they change over time or with
 frequency, shows the equations behind every answer, and puts the circuit in a link.
 
@@ -17,31 +18,35 @@ it is and how fast.
 
 After the first visit it also works without a connection, and can be installed as an app.
 
-**Current state: all 8 milestones of version 1 are built.**
+**Current state: version 1 is complete, and an ideal op-amp has been added since.**
 
 ## How accurate is it?
 
-64 circuits, chosen before their results were seen, against ngspice 47:
+86 circuits, chosen before their results were seen, against ngspice 47:
 
 | Analysis | Circuits | Worst difference | Limit |
 |---|---|---|---|
-| DC | 26 | 1 part in a million | 0.1% |
-| Transient | 21 | 0.13% of the signal's range | 1% |
-| AC | 17 | 5 parts in 10 million | 0.1% |
+| DC | 37 | 1 part in a million | 0.1% |
+| Transient | 27 | 0.19% of the signal's range | 1% |
+| AC | 22 | 5 parts in 10 million | 0.1% |
 
-39 of them also have an exact formula, with much stricter limits. One misses: a source whose
+58 of them also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
-about it. Every result is listed for [DC](validation/results.md),
+about it. Two circuits whose output jumps in no time are also allowed a tiny shift in time, as their
+table explains. Every result is listed for [DC](validation/results.md),
 [transients](validation/results-transient.md) and [AC](validation/results-ac.md).
 
 ## Limits
 
 - **Diodes and transistors store no charge**, so fast switching and high-frequency gain are
   not realistic. They also never break down, and are always at 27 °C.
+- **The op-amp is ideal:** its output stays between two voltages you choose, but it has no supply
+  pins, no limit on its output current and no delay. Real ones are slower and weaker.
 - ngspice was given the same ideal models. The table shows that the equations are solved
   correctly, not that a circuit you build will behave the same.
 - Some circuits with nothing to limit a junction's current are refused, with an error.
-- There are no PNP transistors, MOSFETs, op-amps or digital parts yet.
+- About 1 in 100 randomly wired op-amp circuits is refused, because no solution was found.
+- There are no PNP transistors, MOSFETs or digital parts yet.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
 ## Build and run
@@ -72,7 +77,7 @@ npm run build && npm run test:browser   # needs Google Chrome; also tests offlin
 
 | Action | How |
 |---|---|
-| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `D` diode, `Q` NPN transistor, `G` ground, then click |
+| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `D` diode, `Q` NPN transistor, `X` op-amp, `G` ground, then click |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Rotate, delete | Space, Delete |
 | Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
@@ -88,8 +93,8 @@ lowest to the highest frequency. Give the source that is your input an AC amplit
 first; with 1, every result is a gain. The drawing shows sizes at the cursor's frequency.
 
 **Show the maths** lists the equations behind the answer on show. Click a number to see
-which parts it comes from, or a part to see where it appears. With diodes and transistors
-it also lists every round of Newton's method.
+which parts it comes from, or a part to see where it appears. With diodes, transistors
+and op-amps it also lists every round of Newton's method.
 
 **Offline:** open the site once and it is saved on your device. To install it, use **Share, Install as an app** in
 Chrome or Edge, or Share, Add to Home Screen on an iPhone. When a new version is ready the
@@ -113,8 +118,10 @@ V3 y   0   PULSE(0 5 0 1u 1u 500u 1m)   ; low, high, delay, rise, fall, time at 
 V4 z   0   DC 2 AC 1 90                 ; 2 V steady; in AC, amplitude 1 at 90 degrees
 D1 out y   DX                           ; anode, cathode, model
 Q1 c b e   QX                           ; collector, base, emitter, model
+X1 p n out AMP                          ; + input, - input, output, model
 .model DX D(IS=10f N=1)                 ; saturation current, emission coefficient
 .model QX NPN(IS=10f BF=100 BR=1)       ; saturation current, forward and reverse gain
+.model AMP OPAMP(GAIN=1meg LOW=-15 HIGH=15)   ; gain, lowest and highest output in volts
 .tran 10u 5m uic   ; largest step, stop time; uic uses the IC values
 ; or, instead of .tran:  .ac dec 20 1 1meg   (points per decade, from 1 Hz to 1 MHz; also oct, lin)
 .end
@@ -129,6 +136,9 @@ Q1 c b e   QX                           ; collector, base, emitter, model
 - Unlike SPICE, the first line is not a title.
 - Diodes and transistors are ideal models at 27 °C. They store no charge and never break
   down, so do not rely on them for fast switching or high frequencies.
+- `OPAMP` is our own model. In SPICE, `X` calls a subcircuit, so another simulator needs a
+  matching `.subckt`. `validation/ngspice_deck.py` writes one for ngspice.
+- An op-amp's current is positive when it enters the output. It returns through ground.
 
 ## Remaking the results
 
@@ -141,6 +151,7 @@ python3 validation/make_transient_reference.py   # needs ngspice
 python3 validation/validate_transient.py --write
 python3 validation/random_circuits.py       # needs ngspice: 200 random circuits
 python3 validation/random_circuits.py --junctions   # the same with diodes and transistors
+python3 validation/random_opamps.py         # needs ngspice: 400 random op-amp circuits at DC, 200 over time
 python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits
