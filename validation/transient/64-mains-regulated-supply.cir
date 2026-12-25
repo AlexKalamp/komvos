@@ -1,0 +1,21 @@
+* From the mains to a steady low voltage: a 20:1 transformer, a bridge, a capacitor, a Zener diode and a transistor.
+* Its coils are those of a drawing on the site with a turns ratio of 20. Its diodes are those of 54-mains-supply, because
+* ngspice gave up at 7 ms with simpler ones. Chosen before Komvos ran it.
+V1 in 0 SIN(0 325 50)
+L1 in 0 10 RS=20
+L2 a b 25m RS=0.05
+K1 L1 L2 0.999
+D1 a c DX
+D2 b c DX
+D3 0 a DX
+D4 0 b DX
+C1 c 0 1m
+R1 c z 470
+D5 0 z DZ
+Q1 c z out QN
+R2 out 0 47
+.model DX D(IS=1n N=1.8 RS=50m CJO=20p)
+.model DZ D(BV=5.1 IBV=5m IS=10f N=1)
+.model QN NPN(IS=10f BF=100 BR=1)
+.tran 100u 100m uic
+.end
