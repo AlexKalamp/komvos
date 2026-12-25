@@ -1,6 +1,7 @@
 #pragma once
 #include <complex>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -23,6 +24,13 @@ private:
     std::size_t n_;
     std::vector<T> data_;
 };
+
+// Estimates max_i scale[i] * (|A^-1| w)[i] for non-negative w, given functions
+// that solve A x = b and A^T x = b. See BasicLu::error_bound.
+template <class T>
+double estimate_error_bound(const std::function<std::vector<T>(const std::vector<T>&)>& solve,
+                            const std::function<std::vector<T>(const std::vector<T>&)>& solve_transposed,
+                            const std::vector<double>& w, const std::vector<double>& scale);
 
 // LU factorisation with partial pivoting: P A = L U.
 template <class T>

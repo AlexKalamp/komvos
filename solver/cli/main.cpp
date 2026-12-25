@@ -238,17 +238,21 @@ int print(const Result& result, bool as_json, bool as_csv) {
 // Exit code: 0 solved (perhaps with a warning), 1 failed, 2 wrong usage.
 int main(int argc, char** argv) {
     bool as_json = false, as_csv = false;
+    komvos::DcSettings checks;
     std::string path;
     bool usage_ok = argc > 1;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--json") as_json = true;
         else if (arg == "--csv") as_csv = true;
+        else if (arg == "--dense") checks.linear = komvos::LinearSolver::Dense;
+        else if (arg == "--sparse") checks.linear = komvos::LinearSolver::Sparse;
         else if (path.empty() && (arg == "-" || !arg.starts_with("-"))) path = arg;
         else usage_ok = false;
     }
     if (!usage_ok || path.empty() || (as_json && as_csv)) {
-        std::fputs("usage: komvos [--json | --csv] FILE\n  FILE is a netlist, or - to read standard input\n  --csv needs a .tran or .ac line in the netlist\n", stderr);
+        std::fputs("usage: komvos [--json | --csv] [--dense | --sparse] FILE\n  FILE is a netlist, or - to read standard input\n  --csv needs a .tran or .ac line in the netlist\n"
+                   "  --dense, --sparse: how to solve the equations, instead of choosing by size\n", stderr);
         return 2;
     }
     std::string text;
@@ -263,13 +267,15 @@ int main(int argc, char** argv) {
         }
     }
     const auto parsed = komvos::parse_netlist(text);
-    if (const auto settings = komvos::transient_settings(parsed)) {
+    if (auto settings = komvos::transient_settings(parsed)) {
+        settings->checks = checks;
         komvos::TransientResult result;
         if (parsed.ok()) result = komvos::solve_transient(parsed.circuit, *settings);
         else result.diagnostics = parsed.errors;
         return print(result, as_json, as_csv);
     }
-    if (const auto settings = komvos::ac_settings(parsed)) {
+    if (auto settings = komvos::ac_settings(parsed)) {
+        settings->checks = checks;
         komvos::AcResult result;
         if (parsed.ok()) result = komvos::solve_ac(parsed.circuit, *settings);
         else result.diagnostics = parsed.errors;
@@ -279,7 +285,7 @@ int main(int argc, char** argv) {
         std::fputs("komvos: --csv needs a .tran or .ac line in the netlist\n", stderr);
         return 2;
     }
-    const komvos::DcResult result = komvos::solve_dc(text);
+    const komvos::DcResult result = komvos::solve_dc(text, checks);
     as_json ? print_json(result) : print_text(result);
     return result.status == komvos::Status::Failed ? 1 : 0;
 }

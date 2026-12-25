@@ -91,7 +91,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
                         std::to_string(settings.max_unknowns));
 
     const std::vector<double> zero(mna.size(), 0.0);
-    Newton newton(circuit, mna, settings.newton);
+    Newton newton(circuit, mna, settings);
     if (capture) newton.record = &capture->iterations;
     const bool solved = newton.solve(mna.dc_terms(), zero, newton.devices().starting_point(), true);
     result.iterations = newton.iterations;
@@ -123,7 +123,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     const bool junctions = !newton.devices().empty();
     const double volts = junctions ? std::max(largest_voltage, dust_scale) : largest_voltage;
     const double amperes = junctions ? std::max(largest_current, leakage_scale) : largest_current;
-    result.estimated_error = mna.rounding_error(*newton.lu, checks.equation_bound, volts, amperes);
+    result.estimated_error = mna.rounding_error(newton.lu, checks.equation_bound, volts, amperes);
     if (junctions) {
         const Mna::Rounding more = newton.left_over();
         result.estimated_error += std::max(more.volts / volts, more.amperes / amperes);

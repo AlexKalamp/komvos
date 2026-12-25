@@ -8,7 +8,7 @@
 #include "devices.hpp"
 #include "komvos/dc.hpp"
 #include "komvos/explain.hpp"
-#include "komvos/lu.hpp"
+#include "komvos/sparse.hpp"
 #include "mna.hpp"
 
 namespace komvos {
@@ -18,8 +18,8 @@ namespace komvos {
 // it gives, until the tangents agree with the curves.
 class Newton {
 public:
-    Newton(const Circuit& circuit, const Mna& mna, const NewtonSettings& settings)
-        : circuit_(circuit), mna_(mna), settings_(settings), devices_(circuit) {}
+    Newton(const Circuit& circuit, const Mna& mna, const DcSettings& settings)
+        : lu(settings.linear), circuit_(circuit), mna_(mna), settings_(settings.newton), devices_(circuit) {}
 
     const Devices& devices() const { return devices_; }
 
@@ -34,8 +34,8 @@ public:
 
     Code failure = Code::NoConvergence;
     Terms terms;  // with the tangents filled in
-    Matrix matrix{0};
-    std::optional<Lu> lu;
+    SparseMatrix matrix;
+    Factors lu;
     Mna::RightSide right_side;
     std::vector<double> change;
     Solution solution;

@@ -33,6 +33,8 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
     // transient step.
     diagnostics = check_topology(circuit_, Analysis::Transient);
     if (!diagnostics.empty()) return false;
+    plain_lu_.emplace(settings.linear);
+    branches_lu_.emplace(settings.linear);
     if (plain_.size() > settings.max_unknowns) {
         diagnostics.push_back({Severity::Error, Code::TooLarge, "the circuit has " + std::to_string(plain_.size()) +
                                    " unknowns; the limit is " + std::to_string(settings.max_unknowns), 0, {}, {}});
@@ -105,7 +107,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     const std::string advice = "; a coil and capacitor without resistance resonate without limit, and part values can be too far apart";
     const std::size_t size = mna.size(), voltages = circuit_.nodes.size() - 1;
     const std::vector<Complex> slope = slopes(frequency, capacitor_branches);
-    const ComplexMatrix a = mna.ac_matrix(slope, transistors);
+    const ComplexSparseMatrix a = mna.ac_matrix(slope, transistors);
     std::vector<Complex> b(size);
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
@@ -114,20 +116,13 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
         if (p.a != ground) b[p.a - 1] -= source(k);
         if (p.b != ground) b[p.b - 1] += source(k);
     }
-    const auto lu = ComplexLu::factor(a);
-    if (!lu) return fail(Code::SingularMatrix, "the equations have no usable solution" + at + advice);
+    ComplexFactors& lu = capacitor_branches ? *branches_lu_ : *plain_lu_;
+    if (!lu.factor(a)) return fail(Code::SingularMatrix, "the equations have no usable solution" + at + advice);
 
     Point point;
     point.capacitor_branches = capacitor_branches;
-    std::vector<Complex>& x = point.unknowns = lu->solve(b);
-    // Elimination mixes equations of very different size, and the small ones pick
-    // up rounding from the large. Solving once more for what is still missing
-    // makes every equation hold by its own standard (iterative refinement).
-    std::vector<Complex> missing = b;
-    for (std::size_t i = 0; i < size; ++i)
-        for (std::size_t j = 0; j < size; ++j) missing[i] -= a(i, j) * x[j];
-    const std::vector<Complex> correction = lu->solve(std::move(missing));
-    for (std::size_t i = 0; i < size; ++i) x[i] += correction[i];
+    // Always refined: a wide sweep meets part values at every ratio.
+    const std::vector<Complex>& x = point.unknowns = lu.solve_refined(a, b);
     if (!std::all_of(x.begin(), x.end(), [](Complex v) { return std::isfinite(std::abs(v)); }))
         return fail(Code::Inaccurate, "the solution overflowed" + at + advice);
     point.volts.assign(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(voltages));
@@ -186,10 +181,11 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     for (std::size_t i = 0; i < size; ++i) {
         Complex mismatch = -b[i];
         double term = std::abs(b[i]), rounding = 0.0;
-        for (std::size_t j = 0; j < size; ++j) {
-            mismatch += a(i, j) * x[j];
-            term += std::abs(a(i, j) * x[j]);
-            rounding += std::abs(a(i, j)) * (j < voltages ? most_volts : most_amperes);
+        for (std::size_t k = a.begin(i); k < a.end(i); ++k) {
+            const std::size_t j = a.column(k);
+            mismatch += a.value(k) * x[j];
+            term += std::abs(a.value(k) * x[j]);
+            rounding += std::abs(a.value(k)) * (j < voltages ? most_volts : most_amperes);
         }
         if (!(std::abs(mismatch) <= std::max(settings.equation_tolerance * term, 16.0 * epsilon * rounding))) passed = false;
         bound[i] = std::abs(mismatch) + epsilon * term;
@@ -197,7 +193,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
         scale[i] = size_of_kind > 0.0 ? 1.0 / size_of_kind : 1.0;
     }
     if (!passed) return fail(Code::Inaccurate, "the solution does not satisfy the circuit equations closely enough" + at + advice);
-    point.estimated_error = lu->error_bound(bound, scale);
+    point.estimated_error = lu.error_bound(bound, scale);
     if (!(point.estimated_error <= settings.fail_error))
         return fail(Code::Inaccurate, "estimated rounding error " + number(point.estimated_error) + " is too large" + at + advice);
     point.volt_error = point.estimated_error * most_volts;

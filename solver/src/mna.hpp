@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "komvos/dc.hpp"
-#include "komvos/lu.hpp"
+#include "komvos/sparse.hpp"
 #include "komvos/netlist.hpp"
 
 namespace komvos {
@@ -77,11 +77,11 @@ public:
     // three entries: collector, base, emitter.
     std::size_t first_current(std::size_t k) const { return first_current_[k]; }
 
-    Matrix matrix(const Terms& terms) const;
+    SparseMatrix matrix(const Terms& terms) const;
 
     // The same equations for AC, where voltages and currents are complex and a
     // capacitor or inductor is also a straight line, with an imaginary slope.
-    ComplexMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const;
+    ComplexSparseMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const;
 
     // What each part adds to the matrix, one by one, for showing to people.
     // Here branch rows are not divided by their slope.
@@ -124,12 +124,12 @@ public:
     // tolerance times the size of the terms, or, where the terms should cancel
     // to zero, what rounding would cause: about 1e-16 of the peak voltage or
     // current, which are the largest to be expected anywhere in the circuit.
-    Checks check(const Matrix& a, const RightSide& b, const std::vector<double>& change, const Solution& solution,
+    Checks check(const SparseMatrix& a, const RightSide& b, const std::vector<double>& change, const Solution& solution,
                  const Terms& terms, double tolerance, double peak_voltage, double peak_current) const;
 
     // Estimated error from rounding, in voltages relative to largest_voltage
     // and in currents relative to largest_current.
-    double rounding_error(const Lu& lu, const std::vector<double>& equation_bound, double largest_voltage,
+    double rounding_error(const Factors& lu, const std::vector<double>& equation_bound, double largest_voltage,
                           double largest_current) const;
 
     // The same, in volts and in amperes, including line_rounding.
@@ -137,7 +137,7 @@ public:
         double volts = 0.0;
         double amperes = 0.0;
     };
-    Rounding rounding(const Lu& lu, const std::vector<double>& equation_bound, const Solution& solution) const;
+    Rounding rounding(const Factors& lu, const std::vector<double>& equation_bound, const Solution& solution) const;
 
 private:
     // Calls add(part, row, column, value) for everything that the parts put in the matrix.
@@ -154,6 +154,10 @@ private:
     std::size_t size_ = 0;
     std::vector<std::size_t> branch_row_;  // by part; used by sources and inductors
     std::vector<std::size_t> first_current_;
+    // Where the matrix has numbers. Every node has one on the diagonal, for shunts.
+    std::shared_ptr<const Pattern> pattern_;
+    std::vector<std::size_t> diagonal_;  // of each node, among the stored numbers
+    std::vector<std::size_t> places_;    // of each call to add in stamp(), likewise
 };
 
 inline bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }

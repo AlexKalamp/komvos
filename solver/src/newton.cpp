@@ -30,11 +30,10 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         failure = Code::SingularMatrix;
         devices_.linearise(at, terms);
         matrix = mna_.matrix(terms);
-        lu = Lu::factor(matrix);
-        if (!lu) return false;
+        if (!lu.factor(matrix)) return false;
         failure = Code::Inaccurate;
         right_side = mna_.right_side(guess, terms);
-        change = lu->solve(right_side.values);
+        change = lu.needs_refinement() ? lu.solve_refined(matrix, right_side.values) : lu.solve(right_side.values);
         if (!std::all_of(change.begin(), change.end(), [](double v) { return std::isfinite(v); })) return false;
         solution = mna_.unpack(guess, change, terms);
         if (devices_.empty()) return true;  // a linear circuit is solved in one go
@@ -160,7 +159,7 @@ Mna::Rounding Newton::left_over() const {
     const std::size_t voltages = circuit_.nodes.size() - 1;
     std::vector<double> missing(mna_.size(), 0.0);
     for (std::size_t i = 0; i < voltages; ++i) missing[i] = mismatch.by_node[i + 1];
-    const std::vector<double> error = lu->solve(std::move(missing));
+    const std::vector<double> error = lu.solve(missing);
     Mna::Rounding out{0.0, mismatch.largest};
     for (std::size_t i = 0; i < error.size(); ++i) {
         double& worst = i < voltages ? out.volts : out.amperes;

@@ -6,6 +6,7 @@
 
 #include "komvos/diagnostics.hpp"
 #include "komvos/netlist.hpp"
+#include "komvos/sparse.hpp"
 
 namespace komvos {
 
@@ -51,9 +52,10 @@ struct DcSettings {
     // Estimated rounding error, relative to the largest voltage or current.
     double warn_error = 1e-6;
     double fail_error = 1e-3;  // 0.1%, the project's DC accuracy target
-    // Unknowns allowed. The dense matrix needs 8 n^2 bytes: 32 MB at 2000.
-    std::size_t max_unknowns = 2000;
+    // Unknowns allowed. Beyond this a transient would take minutes.
+    std::size_t max_unknowns = 20'000;
     NewtonSettings newton;
+    LinearSolver linear = LinearSolver::Auto;  // the others are for tests and measurements
 };
 
 struct NodeVoltage {

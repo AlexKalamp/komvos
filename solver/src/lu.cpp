@@ -79,21 +79,29 @@ std::vector<T> BasicLu<T>::solve_transposed(std::vector<T> b) const {
 
 template <class T>
 double BasicLu<T>::error_bound(const std::vector<double>& w, const std::vector<double>& scale) const {
+    return estimate_error_bound<T>([this](const std::vector<T>& b) { return solve(b); },
+                                   [this](const std::vector<T>& b) { return solve_transposed(b); }, w, scale);
+}
+
+template <class T>
+double estimate_error_bound(const std::function<std::vector<T>(const std::vector<T>&)>& solve,
+                            const std::function<std::vector<T>(const std::vector<T>&)>& solve_transposed,
+                            const std::vector<double>& w, const std::vector<double>& scale) {
     // The wanted number is the infinity norm of S A^-1 W, with S and W diagonal,
     // which is the 1-norm of its transpose B = W A^-T S. The 1-norm of B is the
     // largest ||B x||_1 over ||x||_1 = 1. Climb towards it from an even start.
     // Reference: N. J. Higham, "Accuracy and Stability of Numerical Algorithms".
-    const std::size_t n = lu_.size();
+    const std::size_t n = w.size();
     if (n == 0) return 0.0;
     const auto apply = [&](std::vector<T> x) {  // B x
         for (std::size_t i = 0; i < n; ++i) x[i] *= scale[i];
-        x = solve_transposed(std::move(x));
+        x = solve_transposed(x);
         for (std::size_t i = 0; i < n; ++i) x[i] *= w[i];
         return x;
     };
     const auto apply_transposed = [&](std::vector<T> x) {  // B^T x
         for (std::size_t i = 0; i < n; ++i) x[i] *= w[i];
-        x = solve(std::move(x));
+        x = solve(x);
         for (std::size_t i = 0; i < n; ++i) x[i] *= scale[i];
         return x;
     };
@@ -131,5 +139,11 @@ double BasicLu<T>::error_bound(const std::vector<double>& w, const std::vector<d
 
 template class BasicLu<double>;
 template class BasicLu<Complex>;
+template double estimate_error_bound<double>(const std::function<std::vector<double>(const std::vector<double>&)>&,
+                                             const std::function<std::vector<double>(const std::vector<double>&)>&,
+                                             const std::vector<double>&, const std::vector<double>&);
+template double estimate_error_bound<Complex>(const std::function<std::vector<Complex>(const std::vector<Complex>&)>&,
+                                              const std::function<std::vector<Complex>(const std::vector<Complex>&)>&,
+                                              const std::vector<double>&, const std::vector<double>&);
 
 }  // namespace komvos

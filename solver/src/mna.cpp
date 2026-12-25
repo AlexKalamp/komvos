@@ -86,6 +86,29 @@ Mna::Mna(const Circuit& circuit, bool capacitor_branches)
         first_current_.push_back(currents);
         currents += p.kind == PartKind::Npn ? 3 : 1;
     }
+
+    // Where the parts put their numbers does not depend on the values.
+    std::vector<std::vector<std::size_t>> columns(size_);
+    for (std::size_t i = 0; i < voltages_; ++i) columns[i].push_back(i);
+    const std::vector<double> any(circuit.parts.size(), 1.0);
+    const std::vector<TransistorLine> lines(static_cast<std::size_t>(
+        std::count_if(circuit.parts.begin(), circuit.parts.end(), [](const Part& p) { return p.kind == PartKind::Npn; })));
+    stamp(any, lines, true, [&](std::size_t, std::size_t row, std::size_t col, double) { columns[row].push_back(col); });
+    Pattern pattern{size_, {0}, {}};
+    for (auto& row : columns) {
+        std::sort(row.begin(), row.end());
+        row.erase(std::unique(row.begin(), row.end()), row.end());
+        pattern.column.insert(pattern.column.end(), row.begin(), row.end());
+        pattern.row_start.push_back(pattern.column.size());
+    }
+    const auto place = [&](std::size_t row, std::size_t col) {
+        const auto first = pattern.column.begin() + static_cast<std::ptrdiff_t>(pattern.row_start[row]);
+        const auto last = pattern.column.begin() + static_cast<std::ptrdiff_t>(pattern.row_start[row + 1]);
+        return static_cast<std::size_t>(std::lower_bound(first, last, col) - pattern.column.begin());
+    };
+    stamp(any, lines, true, [&](std::size_t, std::size_t row, std::size_t col, double) { places_.push_back(place(row, col)); });
+    for (std::size_t i = 0; i < voltages_; ++i) diagonal_.push_back(place(i, i));
+    pattern_ = std::make_shared<const Pattern>(std::move(pattern));
 }
 
 Terms Mna::dc_terms() const {
@@ -143,16 +166,18 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& 
     }
 }
 
-Matrix Mna::matrix(const Terms& terms) const {
-    Matrix a(size_);
-    stamp(terms.slope, terms.transistors, true, [&](std::size_t, std::size_t row, std::size_t col, double value) { a(row, col) += value; });
-    for (std::size_t i = 0; i < voltages_; ++i) a(i, i) += terms.shunt;
+SparseMatrix Mna::matrix(const Terms& terms) const {
+    SparseMatrix a(pattern_);
+    auto place = places_.begin();
+    stamp(terms.slope, terms.transistors, true, [&](std::size_t, std::size_t, std::size_t, double value) { a.value(*place++) += value; });
+    for (std::size_t k : diagonal_) a.value(k) += terms.shunt;
     return a;
 }
 
-ComplexMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const {
-    ComplexMatrix a(size_);
-    stamp(slope, transistors, true, [&](std::size_t, std::size_t row, std::size_t col, Complex value) { a(row, col) += value; });
+ComplexSparseMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<TransistorLine>& transistors) const {
+    ComplexSparseMatrix a(pattern_);
+    auto place = places_.begin();
+    stamp(slope, transistors, true, [&](std::size_t, std::size_t, std::size_t, Complex value) { a.value(*place++) += value; });
     return a;
 }
 
@@ -260,7 +285,7 @@ std::vector<double> Mna::next_guess(const Solution& solution) const {
     return x;
 }
 
-Mna::Checks Mna::check(const Matrix& a, const RightSide& b, const std::vector<double>& change,
+Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vector<double>& change,
                        const Solution& solution, const Terms& terms, double tolerance,
                        double peak_voltage, double peak_current) const {
     Checks checks;
@@ -323,12 +348,13 @@ Mna::Checks Mna::check(const Matrix& a, const RightSide& b, const std::vector<do
     for (std::size_t i = 0; i < size_; ++i) {
         double mismatch = -b.values[i], size = std::abs(b.values[i]);
         double row_noise = floor * (b.size[i] + (i < voltages_ ? peak_current : 0.0));
-        for (std::size_t j = 0; j < size_; ++j) {
-            mismatch += a(i, j) * change[j];
-            size += std::abs(a(i, j) * change[j]);
+        for (std::size_t k = a.begin(i); k < a.end(i); ++k) {
+            const std::size_t j = a.column(k);
+            mismatch += a.value(k) * change[j];
+            size += std::abs(a.value(k) * change[j]);
             // A node row holds C / step, which acts only on the change.
             const double largest = j >= voltages_ ? peak_current : i < voltages_ ? volts_change : peak_voltage;
-            row_noise += floor * std::abs(a(i, j)) * largest;
+            row_noise += floor * std::abs(a.value(k)) * largest;
         }
         if (size > 0.0) checks.equation_error = std::max(checks.equation_error, std::abs(mismatch) / size);
         if (!(std::abs(mismatch) <= std::max(tolerance * size, row_noise))) checks.passed = false;
@@ -337,7 +363,7 @@ Mna::Checks Mna::check(const Matrix& a, const RightSide& b, const std::vector<do
     return checks;
 }
 
-double Mna::rounding_error(const Lu& lu, const std::vector<double>& equation_bound, double largest_voltage,
+double Mna::rounding_error(const Factors& lu, const std::vector<double>& equation_bound, double largest_voltage,
                            double largest_current) const {
     std::vector<double> scale(size_);
     for (std::size_t i = 0; i < size_; ++i) {
@@ -347,7 +373,7 @@ double Mna::rounding_error(const Lu& lu, const std::vector<double>& equation_bou
     return lu.error_bound(equation_bound, scale);
 }
 
-Mna::Rounding Mna::rounding(const Lu& lu, const std::vector<double>& equation_bound, const Solution& solution) const {
+Mna::Rounding Mna::rounding(const Factors& lu, const std::vector<double>& equation_bound, const Solution& solution) const {
     // Weighing one kind of unknown by zero leaves the largest error of the other.
     std::vector<double> scale(size_, 0.0);
     Rounding out;

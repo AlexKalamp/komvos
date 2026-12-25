@@ -29,7 +29,7 @@ if(KOMVOS_SANITIZE)
 endif()
 
 add_library(komvos_solver STATIC
-  src/value.cpp src/parser.cpp src/topology.cpp src/lu.cpp src/waveform.cpp
+  src/value.cpp src/parser.cpp src/topology.cpp src/lu.cpp src/sparse.cpp src/waveform.cpp
   src/mna.cpp src/devices.cpp src/newton.cpp src/dc.cpp src/transient.cpp src/ac.cpp src/explain.cpp)
 target_include_directories(komvos_solver PUBLIC include)
 target_link_libraries(komvos_solver PRIVATE komvos_options)
@@ -48,8 +48,20 @@ if(EMSCRIPTEN)
     --emit-tsd ${WEB_OUT}/komvos.d.mts)
   set_target_properties(komvos_wasm PROPERTIES
     OUTPUT_NAME komvos SUFFIX .mjs RUNTIME_OUTPUT_DIRECTORY ${WEB_OUT})
+  # The benchmarks of report/, to run in a browser. Built only on request.
+  add_executable(komvos_bench EXCLUDE_FROM_ALL bench/bench.cpp)
+  target_include_directories(komvos_bench PRIVATE src)
+  target_link_libraries(komvos_bench PRIVATE komvos_solver komvos_options)
+  target_link_options(komvos_bench PRIVATE -lembind -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker,node
+    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB)
+  set_target_properties(komvos_bench PROPERTIES SUFFIX .mjs)
   return()
 endif()
+
+# The same benchmarks natively.
+add_executable(komvos_bench EXCLUDE_FROM_ALL bench/bench.cpp)
+target_include_directories(komvos_bench PRIVATE src)
+target_link_libraries(komvos_bench PRIVATE komvos_solver komvos_options)
 
 add_executable(komvos cli/main.cpp)
 target_link_libraries(komvos PRIVATE komvos_solver komvos_options)
@@ -66,7 +78,7 @@ if(KOMVOS_TESTS)
 
   add_executable(komvos_tests
     tests/test_value.cpp tests/test_parser.cpp tests/test_topology.cpp
-    tests/test_lu.cpp tests/test_dc.cpp tests/test_waveform.cpp tests/test_transient.cpp
+    tests/test_lu.cpp tests/test_sparse.cpp tests/test_dc.cpp tests/test_waveform.cpp tests/test_transient.cpp
     tests/test_nonlinear.cpp tests/test_ac.cpp tests/test_explain.cpp)
   target_link_libraries(komvos_tests PRIVATE komvos_solver komvos_options Catch2::Catch2WithMain)
   catch_discover_tests(komvos_tests)

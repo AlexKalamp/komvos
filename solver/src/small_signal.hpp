@@ -51,6 +51,8 @@ private:
 
     const Circuit& circuit_;
     const Mna plain_, branches_;
+    // One for each form. They remember a good order from one frequency to the next.
+    std::optional<ComplexFactors> plain_lu_, branches_lu_;
     std::vector<double> diode_slopes_;  // by part; empty for a linear circuit
 };
 

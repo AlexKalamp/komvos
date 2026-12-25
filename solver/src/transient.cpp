@@ -69,7 +69,7 @@ class Simulation {
 public:
     Simulation(const Circuit& circuit, const TransientSettings& settings, Capture* capture)
         : capture_(capture), circuit_(circuit), settings_(settings), mna_(circuit, has_junctions(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
-          newton_(circuit, mna_, settings.checks.newton), nonlinear_(!newton_.devices().empty()) {
+          newton_(circuit, mna_, settings.checks), nonlinear_(!newton_.devices().empty()), lu_(settings.checks.linear) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
             if (p.kind == PartKind::Capacitor || p.kind == PartKind::Inductor)
@@ -182,25 +182,25 @@ private:
                            : Failure{newton_.failure, "the equations have no usable solution at " + at(time) +
                                                           "; the part values are too extreme"};
             solution_ = newton_.solution;
-            return finish_step(time, newton_.matrix, *newton_.lu, newton_.right_side, newton_.change, newton_.terms, trial);
+            return finish_step(time, newton_.matrix, newton_.lu, newton_.right_side, newton_.change, newton_.terms, trial);
         }
 
         // The matrix depends only on the step size and method, so reuse it.
-        const bool refactor = !lu_ || h != factored_step_ || method != factored_method_;
+        const bool refactor = !lu_.ready() || h != factored_step_ || method != factored_method_;
         if (refactor) {
             matrix_ = mna_.matrix(terms_);
-            lu_ = Lu::factor(matrix_);
+            lu_.factor(matrix_);
             factored_step_ = h;
             factored_method_ = method;
             rounding_known_ = false;
-            if (!lu_) return Failure{Code::SingularMatrix, "the equations are singular to working precision at " + at(time)};
+            if (!lu_.ready()) return Failure{Code::SingularMatrix, "the equations are singular to working precision at " + at(time)};
         }
         const Mna::RightSide b = mna_.right_side(guess_, terms_);
-        const std::vector<double> change = lu_->solve(b.values);
+        const std::vector<double> change = lu_.needs_refinement() ? lu_.solve_refined(matrix_, b.values) : lu_.solve(b.values);
         if (!std::all_of(change.begin(), change.end(), [](double v) { return std::isfinite(v); }))
             return Failure{Code::Inaccurate, "the solution overflowed at " + at(time)};
         solution_ = mna_.unpack(guess_, change, terms_);
-        return finish_step(time, matrix_, *lu_, b, change, terms_, trial);
+        return finish_step(time, matrix_, lu_, b, change, terms_, trial);
     }
 
     std::vector<double> node_volts(const std::vector<double>& unknowns) const {
@@ -210,7 +210,7 @@ private:
     }
 
     // Checks solution_, then works out the new states and rates.
-    MaybeFailure finish_step(double time, const Matrix& matrix, const Lu& lu, const Mna::RightSide& b,
+    MaybeFailure finish_step(double time, const SparseMatrix& matrix, const Factors& lu, const Mna::RightSide& b,
                              const std::vector<double>& change, const Terms& terms, bool trial) {
         largest_voltage_ = std::max(largest_voltage_, largest_magnitude(solution_.volts));
         largest_current_ = std::max(largest_current_, largest_magnitude(solution_.amperes));
@@ -615,8 +615,8 @@ private:
     Solution solution_;
     Newton newton_;
     const bool nonlinear_;
-    Matrix matrix_{0};  // this and lu_: linear circuits only
-    std::optional<Lu> lu_;
+    SparseMatrix matrix_;  // this and lu_: linear circuits only
+    Factors lu_;
     bool rounding_known_ = false;  // for the matrix in lu_
     double factored_step_ = 0.0;
     Method factored_method_ = Method::BackwardEuler;
@@ -639,20 +639,20 @@ double settling_time(const Circuit& circuit) {
     Terms dc = mna.dc_terms();
     const Devices devices(circuit);
     devices.linearise(devices.conducting(1e-3), dc);
-    const Matrix a = mna.matrix(dc);
-    const auto lu = Lu::factor(a);
-    if (!lu) return 0.0;
+    const SparseMatrix a = mna.matrix(dc);
+    Factors lu;
+    if (!lu.factor(a)) return 0.0;
     Terms storage = dc;
     for (std::size_t k = 0; k < circuit.parts.size(); ++k)
         if (circuit.parts[k].kind == PartKind::Capacitor || circuit.parts[k].kind == PartKind::Inductor)
             storage.slope[k] = circuit.parts[k].value;
-    const Matrix with_storage = mna.matrix(storage);
+    const SparseMatrix with_storage = mna.matrix(storage);
     const std::size_t n = mna.size();
     const auto multiply = [&](const std::vector<double>& y) {
         std::vector<double> out(n, 0.0);
         for (std::size_t i = 0; i < n; ++i)
-            for (std::size_t j = 0; j < n; ++j) out[i] -= (with_storage(i, j) - a(i, j)) * y[j];
-        return lu->solve(std::move(out));
+            for (std::size_t k = a.begin(i); k < a.end(i); ++k) out[i] -= (with_storage.value(k) - a.value(k)) * y[a.column(k)];
+        return lu.solve(out);
     };
     const auto dot = [](const std::vector<double>& p, const std::vector<double>& q) {
         double sum = 0.0;
