@@ -106,7 +106,7 @@
 <h3>6.3 Random circuits</h3>
 <p>Hand-picked circuits show only what their author thought of. Scripts therefore also generate circuits from fixed seeds and compare them with ngspice:</p>
 {{list_random}}
-<p>With feedback to the + input, an op-amp circuit can have several valid solutions, and two programs may pick different ones. Every op-amp answer at DC is therefore also put back into the circuit's equations by the test script, and none failed. "Refused" means that Komvos said it found no solution.</p>
+<p>With feedback to the + input, an op-amp circuit can have several valid solutions, and two programs may pick different ones. The test script therefore also puts every op-amp answer at DC, except those with a warning, back into the circuit's equations, and none failed. "Refused" means that Komvos said it found no solution.</p>
 
 <h3>6.4 Error against step size</h3>
 <p>With step control switched off, the theory predicts how the error should shrink. Halving the step should halve the error of backward Euler, a first-order method, and quarter that of the trapezoidal method, a second-order one. Figure {{fig_steps}} confirms it for three circuits with exact formulas. The measured orders over the four finest halvings are {{orders_euler}} for backward Euler, and {{orders_trapezoidal}} for the trapezoidal method.</p>

@@ -657,7 +657,8 @@ for every circuit.
 - **Two of them jump in no time**, the Schmitt trigger and the oscillator. A tiny difference in
   when they jump looks like a 30 V error. For those two a value also counts if our waveform has it
   within 0.01% of the run of that instant. The rule was set before the results.
-- **400 random DC circuits:** no wrong answers. 4 were refused: Komvos said that it found no solution.
+- **400 random DC circuits:** no wrong answers among the 389 checked. 4 were refused: Komvos said
+  that it found no solution. 7 got a warning about an absurd current and were not checked.
   In 120, ngspice found a different solution, and ours also satisfies the equations.
 - **200 random circuits over time:** all 154 that ngspice finished agree within 1%.
 
