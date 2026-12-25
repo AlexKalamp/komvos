@@ -39,6 +39,7 @@ struct TransientSettings {
     // between two points may be from the curve, relative to the largest value
     // that the voltage or current has reached. It is estimated from three
     // points, so at a sharp knee the line can stray up to four times as far.
+    // Under 1 nV or 1 pA it is always accepted.
     double curve_tolerance = 5e-4;
     std::size_t max_points = 200'000;
     std::size_t max_values = 20'000'000;  // 160 MB of results

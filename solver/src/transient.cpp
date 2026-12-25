@@ -428,6 +428,12 @@ private:
         return worst;
     }
 
+    // Bends under 1 nV or 1 pA are always accepted, as in step_error. While a circuit
+    // waits with every current at zero, there is only rounding noise to compare with.
+    double curve_allowance(std::size_t signal, double size) const {
+        return settings_.curve_tolerance * size + (signal < circuit_.nodes.size() ? 1e-9 : 1e-12);
+    }
+
     // How far the drawn line, straight between points, may be from the true curve,
     // as a fraction of what is allowed. A parabola through the last three points
     // strays from its chord by h^2 / 4 times the second difference.
@@ -439,7 +445,7 @@ private:
             const double bend = std::abs(second_difference(p0.time, p0.signals[i], p1.time, p1.signals[i], next_.time, next_.signals[i]));
             const double floor = 1e-3 * (i < circuit_.nodes.size() ? largest_voltage_ : largest_current_);
             const double size = std::max({signal_peaks_[i], std::abs(next_.signals[i]), floor});
-            worst = std::max(worst, h * h / 4.0 * bend / (settings_.curve_tolerance * size));
+            worst = std::max(worst, h * h / 4.0 * bend / curve_allowance(i, size));
         }
         return worst;
     }
@@ -456,7 +462,7 @@ private:
         for (std::size_t i = 0; i < middle.size(); ++i) {
             const double floor = 1e-3 * (i < circuit_.nodes.size() ? largest_voltage_ : largest_current_);
             const double size = std::max({signal_peaks_[i], std::abs(next_.signals[i]), floor});
-            error = std::max(error, std::abs((start[i] + next_.signals[i]) / 2.0 - middle[i]) / (settings_.curve_tolerance * size));
+            error = std::max(error, std::abs((start[i] + next_.signals[i]) / 2.0 - middle[i]) / curve_allowance(i, size));
         }
         return std::nullopt;
     }

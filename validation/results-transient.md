@@ -26,29 +26,29 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 09-rc-pulse-train | solved | 748 | | | | no formula |
 | 10-rlc-fast-edges | solved | 1238 | | | | no formula |
 | 11-two-speeds | solved | 177 | 1416 | 0.011% | I(R2) at 0 s | pass |
-| 12-half-wave-rectifier | solved | 699 | | | | no formula |
-| 13-smoothed-rectifier | solved | 1248 | | | | no formula |
-| 14-bridge-rectifier | solved | 1690 | | | | no formula |
-| 15-diode-clipper | solved | 993 | | | | no formula |
+| 12-half-wave-rectifier | solved | 524 | | | | no formula |
+| 13-smoothed-rectifier | solved | 1073 | | | | no formula |
+| 14-bridge-rectifier | solved | 1397 | | | | no formula |
+| 15-diode-clipper | solved | 820 | | | | no formula |
 | 16-npn-switch | solved | 984 | | | | no formula |
 | 17-common-emitter | solved | 466 | | | | no formula |
-| 18-relay-driver | solved | 773 | | | | no formula |
-| 19-voltage-doubler | solved | 2309 | | | | no formula |
+| 18-relay-driver | solved | 756 | | | | no formula |
+| 19-voltage-doubler | solved | 2124 | | | | no formula |
 | 20-long-rc-line | solved | 1223 | | | | no formula |
-| 21-diode-line | solved | 1093 | | | | no formula |
+| 21-diode-line | solved | 1079 | | | | no formula |
 | 22-opamp-integrator | solved | 1007 | 7049 | 0.00099% | I(V1) at 0.01 s | pass |
-| 23-opamp-clipping | solved | 700 | 4900 | 0.0053% | V(n) at 0.000135 s | pass |
+| 23-opamp-clipping | solved | 699 | 4893 | 0.0052% | V(n) at 0.000135 s | pass |
 | 24-schmitt-trigger | solved | 774 | 5418 | 5.6e-15% | V(in) at 0.00051 s | pass |
 | 25-relaxation-oscillator | solved | 1195 | 9560 | 9.3e-05% | V(n) at 0.00552 s | pass |
 | 26-precision-rectifier | solved | 713 | | | | no formula |
-| 27-sallen-key-step | solved | 576 | 5760 | 0.0086% | I(R2) at 0.0008 s | pass |
-| 28-mosfet-discharge | solved | 127 | 889 | 0.02% | I(C1) at 0.00142 s | pass |
-| 29-cmos-inverter | solved | 1002 | | | | no formula |
+| 27-sallen-key-step | solved | 575 | 5750 | 0.0086% | I(C2) at 0.0008 s | pass |
+| 28-mosfet-discharge | solved | 127 | 889 | 0.02% | I(M1.d) at 0.00142 s | pass |
+| 29-cmos-inverter | solved | 948 | | | | no formula |
 | 30-ring-oscillator | solved | 1001 | | | | no formula |
 | 31-common-source | solved | 457 | | | | no formula |
-| 32-relay-driver | solved | 684 | | | | no formula |
-| 33-buck-converter | solved | 2732 | | | | no formula |
-| 34-sample-and-hold | solved | 2412 | | | | no formula |
+| 32-relay-driver | solved | 673 | | | | no formula |
+| 33-buck-converter | solved | 2731 | | | | no formula |
+| 34-sample-and-hold | solved | 2411 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -68,26 +68,26 @@ own points, as on the plot.
 | 09-rc-pulse-train | solved | 748 | 1644 | 0.043% | V(out) at 0.000513 s | pass |
 | 10-rlc-fast-edges | solved | 1238 | 2565 | 0.027% | I(l1) at 2.66e-05 s | pass |
 | 11-two-speeds | solved | 177 | 2000 | 0.036% | V(a) at 6.93e-08 s | pass |
-| 12-half-wave-rectifier | solved | 699 | 1449 | 0.052% | V(out) at 0.0214 s | pass |
-| 13-smoothed-rectifier | solved | 1248 | 1449 | 0.041% | V(out) at 0.0842 s | pass |
-| 14-bridge-rectifier | solved | 1690 | 1932 | 0.049% | V(b) at 0.0217 s | pass |
-| 15-diode-clipper | solved | 993 | 1449 | 0.028% | V(out) at 0.00101 s | pass |
+| 12-half-wave-rectifier | solved | 524 | 1449 | 0.054% | V(out) at 0.0214 s | pass |
+| 13-smoothed-rectifier | solved | 1073 | 1449 | 0.041% | V(out) at 0.0842 s | pass |
+| 14-bridge-rectifier | solved | 1397 | 1932 | 0.049% | V(a) at 0.031 s | pass |
+| 15-diode-clipper | solved | 820 | 1449 | 0.063% | V(out) at 0.00201 s | pass |
 | 16-npn-switch | solved | 984 | 3174 | 0.041% | V(c) at 0.000102 s | pass |
-| 17-common-emitter | solved | 466 | 3381 | 0.13% | V(e) at 0.00404 s | pass |
-| 18-relay-driver | solved | 773 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
-| 19-voltage-doubler | solved | 2309 | 1932 | 0.065% | I(v1) at 0.0057 s | pass |
+| 17-common-emitter | solved | 466 | 3381 | 0.13% | V(e) at 0.00304 s | pass |
+| 18-relay-driver | solved | 756 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
+| 19-voltage-doubler | solved | 2124 | 1932 | 0.079% | I(v1) at 0.00873 s | pass |
 | 20-long-rc-line | solved | 1223 | 23406 | 0.0077% | V(n1) at 3.12e-05 s | pass |
-| 21-diode-line | solved | 1093 | 10868 | 0.034% | I(v1) at 0.00118 s | pass |
+| 21-diode-line | solved | 1079 | 10868 | 0.035% | I(v1) at 0.00121 s | pass |
 | 22-opamp-integrator | solved | 1007 | 2430 | 0.001% | I(x1) at 0.00938 s | pass |
-| 23-opamp-clipping | solved | 700 | 2415 | 0.19% | V(n) at 0.00136 s | pass |
+| 23-opamp-clipping | solved | 699 | 2415 | 0.12% | V(n) at 0.00286 s | pass |
 | 24-schmitt-trigger | solved | 774 | 2490 | 1.1e-14% | I(x1) at 0 s | pass |
 | 25-relaxation-oscillator | solved | 1195 | 1932 | 5.9e-15% | V(p) at 1e-08 s | pass |
 | 26-precision-rectifier | solved | 713 | 4347 | 0.039% | V(a) at 0.00199 s | pass |
-| 27-sallen-key-step | solved | 576 | 2898 | 0.0062% | V(b) at 0.00135 s | pass |
+| 27-sallen-key-step | solved | 575 | 2898 | 0.0063% | V(b) at 0.00135 s | pass |
 | 28-mosfet-discharge | solved | 127 | 1449 | 0.04% | V(d) at 0.00104 s | pass |
-| 29-cmos-inverter | solved | 1002 | 2575 | 0.043% | V(out) at 5.4e-07 s | pass |
-| 30-ring-oscillator | solved | 1001 | 2415 | 0.28% | I(v1) at 5.79e-05 s | pass |
+| 29-cmos-inverter | solved | 948 | 2575 | 0.043% | V(out) at 5.4e-07 s | pass |
+| 30-ring-oscillator | solved | 1001 | 2415 | 0.29% | I(v1) at 5.78e-05 s | pass |
 | 31-common-source | solved | 457 | 3381 | 0.12% | V(s) at 0.0015 s | pass |
-| 32-relay-driver | solved | 684 | 3612 | 0.034% | V(d) at 0.0073 s | pass |
-| 33-buck-converter | solved | 2732 | 5348 | 0.042% | V(x) at 0.000116 s | pass |
-| 34-sample-and-hold | solved | 2412 | 3815 | 0.054% | I(v1) at 0.00112 s | pass |
+| 32-relay-driver | solved | 673 | 3612 | 0.034% | V(d) at 0.0073 s | pass |
+| 33-buck-converter | solved | 2731 | 5348 | 0.042% | V(x) at 0.000116 s | pass |
+| 34-sample-and-hold | solved | 2411 | 3815 | 0.054% | I(v1) at 0.00112 s | pass |

@@ -241,6 +241,31 @@ TEST_CASE("a coil whose current starts to rise is not called cut off") {
     CHECK(r.status != Status::Solved);
 }
 
+TEST_CASE("waiting with every current at zero takes few steps") {
+    // Nothing happens before 50 us. The curve check once compared rounding noise with
+    // rounding noise there, and took 150,000 steps.
+    const auto parsed = parse_netlist(R"(
+V1 vdd 0 3.3
+V2 in 0 PULSE(3.3 0 0.05m 0.1m 0.1m 0.1m 0.4m)
+M0 vdd 0 in in MX
+M1 n0 vdd n2 n2 MX
+R1 n0 0 21k
+R2 n2 0 770k
+R3 n2 n0 7k
+C1 n0 0 0.44n
+C2 n2 0 0.35n
+.model MX NMOS(VTO=2.5 KP=0.05)
+)");
+    REQUIRE(parsed.ok());
+    TransientSettings settings;
+    settings.stop = 1e-3;
+    settings.max_step = 5e-6;
+    settings.start = Start::InitialConditions;
+    const auto r = solve_transient(parsed.circuit, settings);
+    REQUIRE(r.status == Status::Solved);
+    CHECK(r.times.size() < 2000);
+}
+
 TEST_CASE("the body may be written, but only joined to the source") {
     const auto three = solved("V1 d 0 5\nV2 g 0 5\nR1 s gnd 1k\nM1 d g s N1\n"), four = solved("V1 d 0 5\nV2 g 0 5\nR1 s gnd 1k\nM1 d g s S N1\n");
     CHECK(volts(three, "s") == volts(four, "s"));
