@@ -21,7 +21,7 @@ from validate import solve
 
 HERE = Path(__file__).resolve().parent
 
-# Against ngspice: SPEC.md section 7. Against exact formulas: ten times stricter.
+# Against ngspice: set before any result was seen. Against exact formulas: ten times stricter.
 NGSPICE_LIMIT, EXACT_LIMIT = 1e-2, 1e-3
 FLOOR = {"V": 1e-6, "A": 1e-9}
 

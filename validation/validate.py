@@ -16,7 +16,7 @@ from exact import EXACT
 
 HERE = Path(__file__).resolve().parent
 
-# Against ngspice (SPEC.md section 7): within 0.1%, or within a floor for
+# Against ngspice, set before any result was seen: within 0.1%, or within a floor for
 # values near zero. Against exact formulas: a much stricter limit.
 NGSPICE_RELATIVE, NGSPICE_FLOOR = 1e-3, {"V": 1e-6, "A": 1e-9}
 EXACT_RELATIVE, EXACT_FLOOR = 1e-9, {"V": 1e-12, "A": 1e-15}
