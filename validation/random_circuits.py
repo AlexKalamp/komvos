@@ -9,6 +9,7 @@ waveform's range, and prints that circuit.
 """
 
 import json
+import os
 import random
 import re
 import subprocess
@@ -29,7 +30,7 @@ NO_REFERENCE = "ngspice did not finish"
 # exact value, and junction voltages follow it. That matters here only for
 # waveforms that hardly move, where it can exceed 1% of their tiny range.
 SAME = 1e-6  # of the largest value
-KOMVOS = Path(__file__).resolve().parent.parent / "build" / "komvos"
+KOMVOS = Path(os.environ.get("KOMVOS", Path(__file__).resolve().parent.parent / "build" / "komvos")).resolve()
 
 
 def make_circuit(seed, junctions):

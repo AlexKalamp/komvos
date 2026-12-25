@@ -26,6 +26,9 @@ OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18
 # At least this many steps. With 20000, ngspice's own first step was a quarter of
 # the fast time constant of 11-two-speeds, and put V(a) 2.2% from the exact answer.
 STEPS = 200000
+# Large circuits get fewer, or the files ngspice writes would reach a gigabyte.
+# Both have a single, slow enough time scale: these steps are 1/40 of it or less.
+LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000}
 SUFFIXES = {"meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "": 1.0}
 
 
@@ -64,7 +67,7 @@ def run(circuit, version):
     stop_text, uic = re.search(r"(?im)^\.tran\s+\S+\s+(\S+)(\s+uic)?\s*$", text).groups()
     stop = value(stop_text)
     body = re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text)
-    commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / STEPS:g}{uic or ''}\nwrite out.raw\nquit"
+    commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / LARGE_STEPS.get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\n{commands}\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=60)

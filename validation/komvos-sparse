@@ -1,0 +1,5 @@
+#!/bin/sh
+# Komvos with the sparse solver for every circuit, however small, so that the
+# validation scripts can test it: validate.py --komvos validation/komvos-sparse,
+# or KOMVOS=validation/komvos-sparse for the scripts with random circuits.
+exec "$(dirname "$0")/../build/komvos" --sparse "$@"

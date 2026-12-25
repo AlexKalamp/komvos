@@ -83,6 +83,23 @@ def butterworth(f):
     return {n: v * k for n, v in volts.items()}, {n: v * k for n, v in amps.items()}
 
 
+def delay_line(f):
+    # From the load back to the source, as for the Butterworth filter.
+    s, r, l, c = 2j * pi * f, 50, 250e-9, 100e-12
+    volts, amps = {"n40": 1}, {"R2": 1 / r}
+    v, i = 1, 1 / r
+    for k in range(40, 0, -1):
+        amps[f"C{k}"] = v * s * c
+        i += v * s * c
+        amps[f"L{k}"] = i
+        v += s * l * i
+        volts[f"n{k - 1}"] = v
+    k = 1 / (v + r * i)
+    volts["in"] = 1 / k
+    amps.update(R1=i, V1=-i)
+    return {n: x * k for n, x in volts.items()}, {n: x * k for n, x in amps.items()}
+
+
 def capacitor_divider(f):
     i = 2j * pi * f * 0.75e-9
     return {"in": 1, "out": 0.25}, {"V1": -i, "C1": i, "C2": i}
@@ -131,4 +148,5 @@ EXACT = {
     "10-extreme-range": extreme_range,
     "11-sine-source": sine_source,
     "12-diode-small-signal": diode,
+    "17-delay-line": delay_line,
 }
