@@ -42,4 +42,5 @@ A circuit simulator in the browser, with its own C++ solver compiled to WebAssem
 - Sparse solver on every circuit: add `--komvos validation/komvos-sparse` to the three `validate` scripts, or set `KOMVOS` to it for the random ones
 - Report: `python3 report/build.py` remakes the PDF from saved data. `report/README.md` lists the measuring scripts
 - Site: `cd web && npm run dev` (compiles the WebAssembly first)
-- Site tests: `cd web && npm test`, then `npm run build && npm run test:browser`
+- Site tests: `cd web && npm test`, then `npm run build && npm run test:browser` (`node tests/offline.mjs` runs only the offline and update checks)
+- Offline: `web/offline/` holds the service worker. It exists only in a build, not in `npm run dev`. `node offline/make-icons.mjs` redraws the app icons

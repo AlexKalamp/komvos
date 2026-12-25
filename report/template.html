@@ -76,7 +76,7 @@
 
 <section>
 <h2>5. Software design</h2>
-<p>The solver is a library that takes a netlist and returns numbers. It knows nothing about the screen (Figure {{fig_architecture}}). The same source builds as a native program, for tests with address and undefined-behaviour sanitizers, and through Emscripten as WebAssembly [9]. In the browser it runs in a Web Worker, so a long calculation never freezes the page and can be cancelled.</p>
+<p>The solver is a library that takes a netlist and returns numbers. It knows nothing about the screen (Figure {{fig_architecture}}). The same source builds as a native program, for tests with address and undefined-behaviour sanitizers, and through Emscripten as WebAssembly [9]. In the browser it runs in a Web Worker, so a long calculation never freezes the page and can be cancelled. After the first visit a service worker keeps the site on the device, so it also works without a connection.</p>
 <figure>{{figure_architecture}}<figcaption><b>Figure {{fig_architecture}}.</b> The parts of Komvos.</figcaption></figure>
 <p>An automatic test runs the validation circuits through both builds. Linear circuits must agree to 1 part in 10<sup>12</sup>. For transients with junctions the waves are compared at the same moments instead, because the two builds use different exponential functions, whose last digits may differ and shift the time steps slightly.</p>
 <p>The code that fills the matrix can also list what each part added. <i>Show the maths</i> uses that list, so the table on the screen cannot drift away from what was solved (Figure {{fig_maths}}).</p>

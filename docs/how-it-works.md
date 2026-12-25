@@ -558,3 +558,60 @@ fail, or if certain claims in the text stop being true.
 | Reusing the order | 13 to 30 times faster than finding it again on circuits over 100 unknowns | Must notice when the order no longer suits the values |
 | Limit raised to 20,000 unknowns | A DC grid of 10,000 takes half a second | Long transients of such circuits still need more memory than we allow, and are refused with a reason |
 | Report from scripts | Numbers cannot go stale | A changed result can mean rewriting a sentence |
+
+## Milestone 8: offline, and installable
+
+The solver never needed a server, so the only thing missing without a connection was the
+site's own files. Now they are kept on the device.
+
+### The service worker (`web/offline/service-worker.js`)
+
+A **service worker** is a small script that the browser keeps for a site and places between
+the page and the network. On the first visit ours saves every file of the site, about 540 kB.
+From then on it answers each request from that copy, with or without a connection.
+
+We wrote it ourselves, in about 50 lines, instead of adding a library. The build makes the list
+of files (`build.mjs`).
+
+### Changing to a new version
+
+This is the hard part. A site that answers from its own copy could stay old for ever, or
+end up with half of each version.
+
+- **All or nothing.** The list holds a checksum (SHA-256) of every file, and the browser checks
+  each one while saving. While a new version is being published, a server can hand out a
+  mixture. Then nothing is saved, the old version stays, and the browser tries again later.
+- **You decide when.** A new version is saved in the background and waits. The page says "A new
+  version is ready", and changes only when you click **Load it**, or when you have closed
+  every tab.
+- **Your circuit stays.** Tabs share one saved circuit, so each tab first puts its own aside, and
+  takes it back after loading. Undo history is lost.
+- **Other tabs keep working.** The version before is kept as well, because a tab that still runs
+  it may need its files, for example to restart the solver after Cancel.
+
+### Installing
+
+A **manifest** gives the name, icons and colours. With it, browsers can put Komvos on the home
+screen or in the dock, in a window of its own. It is the same site and the same saved files.
+
+### Can it be trusted?
+
+The tests run a real server and then switch it off. They check that:
+
+- after one visit, DC, transient, AC, the maths and shared links all work with the server gone
+- two tabs move to a new version one after the other, each with its own circuit
+- a half-published version is never used
+- Chrome finds nothing that prevents installing
+
+Not tested: Safari, Firefox and real phones. Safari may delete a site's saved files if you do
+not use it for some time. Then it needs a connection once more.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Answer from the saved copy first | Opens at once, connection or not | A new version needs a click, not just a reload |
+| Asking before changing | The page never changes under your hands | Some people will run an old version for a while |
+| Checking every file | Versions cannot mix | One wrong file stops the whole update |
+| Saving everything at the first visit | Every feature works offline | About 540 kB, used or not |
+| Our own service worker | Short, and it can be explained | We must test the difficult cases ourselves |

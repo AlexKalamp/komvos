@@ -15,7 +15,9 @@ frequency, shows the equations behind every answer, and puts the circuit in a li
 **[Read the report (PDF)](report/komvos-report.pdf)**: how the solver works, how accurate
 it is and how fast.
 
-**Current state: Milestone 7 of 8.** Installing the site and using it offline comes next.
+After the first visit it also works without a connection, and can be installed as an app.
+
+**Current state: all 8 milestones of version 1 are built.**
 
 ## How accurate is it?
 
@@ -63,7 +65,7 @@ cd web
 npm install
 npm run dev            # compiles the solver to WebAssembly, then prints a link
 npm test               # native against WebAssembly; needs the native build above
-npm run build && npm run test:browser   # needs Google Chrome
+npm run build && npm run test:browser   # needs Google Chrome; also tests offline use
 ```
 
 ## Drawing
@@ -88,6 +90,10 @@ first; with 1, every result is a gain. The drawing shows sizes at the cursor's f
 **Show the maths** lists the equations behind the answer on show. Click a number to see
 which parts it comes from, or a part to see where it appears. With diodes and transistors
 it also lists every round of Newton's method.
+
+**Offline:** open the site once and it is saved on your device. To install it, use **Share, Install as an app** in
+Chrome or Edge, or Share, Add to Home Screen on an iPhone. When a new version is ready the
+page says so, and changes only when you click **Load it**. Your circuit stays.
 
 Arrow keys move the pointer while placing or wiring, and Enter clicks. Phones can
 open and run circuits but not draw them.
