@@ -9,7 +9,7 @@ A circuit simulator with its own C++ solver, running in the browser.
 ![Komvos solving a bridge, a rectifier and a filter](assets/demo.png)
 
 Draw a circuit of resistors, capacitors, inductors, diodes, NPN transistors,
-op-amps and sources.
+MOSFETs, op-amps and sources.
 Komvos shows its DC voltages and currents, plots how they change over time or with
 frequency, shows the equations behind every answer, and puts the circuit in a link.
 
@@ -18,19 +18,19 @@ it is and how fast.
 
 After the first visit it also works without a connection, and can be installed as an app.
 
-**Current state: version 1 is complete, and an ideal op-amp has been added since.**
+**Current state: version 1 is complete. An ideal op-amp and N and P MOSFETs have been added since.**
 
 ## How accurate is it?
 
-86 circuits, chosen before their results were seen, against ngspice 47:
+112 circuits, chosen before their results were seen, against ngspice 47:
 
 | Analysis | Circuits | Worst difference | Limit |
 |---|---|---|---|
-| DC | 37 | 1 part in a million | 0.1% |
-| Transient | 27 | 0.19% of the signal's range | 1% |
-| AC | 22 | 5 parts in 10 million | 0.1% |
+| DC | 51 | 1 part in a million | 0.1% |
+| Transient | 34 | 0.29% of the signal's range | 1% |
+| AC | 27 | 5 parts in 10 million | 0.1% |
 
-58 of them also have an exact formula, with much stricter limits. One misses: a source whose
+73 of them also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Two circuits whose output jumps in no time are also allowed a tiny shift in time, as their
 table explains. Every result is listed for [DC](validation/results.md),
@@ -40,13 +40,16 @@ table explains. Every result is listed for [DC](validation/results.md),
 
 - **Diodes and transistors store no charge**, so fast switching and high-frequency gain are
   not realistic. They also never break down, and are always at 27 °C.
+- **The MOSFET is a simple one** (the square law, ngspice's level 1). It has no diode between
+  source and drain, which a real one always has. You can draw one beside it. Its body is joined to its source.
 - **The op-amp is ideal:** its output stays between two voltages you choose, but it has no supply
   pins, no limit on its output current and no delay. Real ones are slower and weaker.
 - ngspice was given the same ideal models. The table shows that the equations are solved
   correctly, not that a circuit you build will behave the same.
 - Some circuits with nothing to limit a junction's current are refused, with an error.
 - About 1 in 100 randomly wired op-amp circuits is refused, because no solution was found.
-- There are no PNP transistors, MOSFETs or digital parts yet.
+- A circuit that can rest in more than one state, such as a latch, is shown in one of them, with a warning.
+- There are no PNP transistors, transformers or digital parts yet.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
 ## Build and run
@@ -77,7 +80,7 @@ npm run build && npm run test:browser   # needs Google Chrome; also tests offlin
 
 | Action | How |
 |---|---|
-| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `D` diode, `Q` NPN transistor, `X` op-amp, `G` ground, then click |
+| Place a part | `R` resistor, `C` capacitor, `L` inductor, `V` voltage source, `I` current source, `D` diode, `Q` NPN transistor, `M` NMOS, `P` PMOS, `X` op-amp, `G` ground, then click |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Rotate, delete | Space, Delete |
 | Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
@@ -118,9 +121,11 @@ V3 y   0   PULSE(0 5 0 1u 1u 500u 1m)   ; low, high, delay, rise, fall, time at 
 V4 z   0   DC 2 AC 1 90                 ; 2 V steady; in AC, amplitude 1 at 90 degrees
 D1 out y   DX                           ; anode, cathode, model
 Q1 c b e   QX                           ; collector, base, emitter, model
+M1 d g s s MX                           ; drain, gate, source, body (must be the source), model
 X1 p n out AMP                          ; + input, - input, output, model
 .model DX D(IS=10f N=1)                 ; saturation current, emission coefficient
 .model QX NPN(IS=10f BF=100 BR=1)       ; saturation current, forward and reverse gain
+.model MX NMOS(VTO=2 KP=0.1 LAMBDA=0.01)   ; or PMOS: threshold in volts, strength in A/V^2, 1/V
 .model AMP OPAMP(GAIN=1meg LOW=-15 HIGH=15)   ; gain, lowest and highest output in volts
 .tran 10u 5m uic   ; largest step, stop time; uic uses the IC values
 ; or, instead of .tran:  .ac dec 20 1 1meg   (points per decade, from 1 Hz to 1 MHz; also oct, lin)
@@ -136,6 +141,8 @@ X1 p n out AMP                          ; + input, - input, output, model
 - Unlike SPICE, the first line is not a title.
 - Diodes and transistors are ideal models at 27 °C. They store no charge and never break
   down, so do not rely on them for fast switching or high frequencies.
+- A PMOS normally has a negative `VTO`, as in SPICE. ngspice adds a small diode inside every MOSFET,
+  and Komvos does not. To compare them exactly, add `IS=0` to the model in ngspice.
 - `OPAMP` is our own model. In SPICE, `X` calls a subcircuit, so another simulator needs a
   matching `.subckt`. `validation/ngspice_deck.py` writes one for ngspice.
 - An op-amp's current is positive when it enters the output. It returns through ground.
@@ -152,6 +159,7 @@ python3 validation/validate_transient.py --write
 python3 validation/random_circuits.py       # needs ngspice: 200 random circuits
 python3 validation/random_circuits.py --junctions   # the same with diodes and transistors
 python3 validation/random_opamps.py         # needs ngspice: 400 random op-amp circuits at DC, 200 over time
+python3 validation/random_mosfets.py        # needs ngspice: 400 random MOSFET circuits at DC, 200 over time
 python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits

@@ -676,3 +676,68 @@ for every circuit.
 | A smooth curve instead of corners | Newton's method can follow it | The output bends slightly before its limit |
 | Gain of a million, not infinite | One rule for amplifiers and comparators | Answers end in 4.99999 instead of 5 |
 | Refusing balanced states | Triggers and oscillators behave as in the lab | One more check for every circuit with op-amps |
+
+## After version 1: the MOSFET
+
+A MOSFET is a valve for current. The voltage on its gate opens it, and the gate itself takes no
+current. Processors and phone chargers are full of them. Komvos has both kinds: an NMOS
+opens when its gate is above its source, and a PMOS when its gate is below.
+
+### The model
+
+For an NMOS, let `x` be how far the gate is above the source, less the threshold, and `y` the same
+measured from the drain. Either one counts as zero if it is negative. Then
+
+`current = KP / 2 * (x² - y²) * (1 + LAMBDA * |drain-to-source voltage|)`
+
+This one line covers every case in a textbook:
+
+| Case | Name | What it does |
+|---|---|---|
+| `x` and `y` both zero | off | No current, apart from a leak of a picoampere per volt |
+| both above zero | linear region | Acts like a resistor set by the gate: a switch |
+| only `x` above zero | saturation region | The drain hardly matters: an amplifier |
+| `y` larger than `x` | backwards | Current flows the other way, by the same rule |
+
+Beware of a word: a *saturated* NPN is fully on, but a MOSFET in *saturation* is amplifying.
+The panel therefore always adds what it means. A PMOS is the same with every voltage and
+current reversed.
+
+### What was new for the solver
+
+- **A flat part.** Below the threshold the tangent is flat, so it says nothing about how strongly the
+  MOSFET will conduct. Newton's method may enter the open part by half a volt at most, and then follows the parabola.
+- **Latches.** Two inverters that drive each other can balance with both outputs half way: again a pencil on its
+  tip. The solver imagines a little charge at every node, gives it a push and sees whether the push grows. If it does,
+  it follows it until the circuit rests. You then see one of the lasting states and a
+  **warning** that there are others. This check also covers NPN latches, which used to be
+  shown balanced.
+- **150,000 steps for nothing.** One random circuit spent its first 50 µs with every current at zero, and the check for
+  sharp bends mistook rounding noise for a waveform. Bends under 1 nV or 1 pA are now ignored. That circuit
+  takes about 200 steps, and rectifiers also need up to a quarter fewer.
+- **A false alarm removed.** A coil switched by a MOSFET could give a warning that its current was cut off at
+  once, although a diode carried it on. The check now compares the coil's voltage with the sources.
+
+### Can it be trusted?
+
+- **26 new circuits**, chosen before the solver could run them: 14 DC, 7 transient, 5 AC. All agree with
+  ngspice, and 15 also with an exact formula. The worst is a ring oscillator, 0.29% of
+  its range away. The limit is 1%.
+- **400 random circuits at DC and 200 over time:** all agree with ngspice, and none was refused.
+- ngspice puts a diode inside each MOSFET. We switch it off there, so that both programs solve the same circuit.
+
+### What it does not do
+
+- **No diode between source and drain.** A real MOSFET always has one, and it matters with coils, motors and bridges.
+  Draw one beside it if you need it.
+- **No charge at the gate.** Real ones need time and current to switch, so here they switch too well.
+- **No current below the threshold**, and no separate body pin. Modern chips need a far more detailed model.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Square law | Matches textbook formulas, three numbers to set | Wrong for very small modern transistors |
+| Three pins | Simple drawings | No body effect |
+| No hidden diode | What you see is what is solved | You must remember to draw it |
+| Show one state of a latch | Never an answer that no real circuit has | You must choose the state with an input or starting values |
