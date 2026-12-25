@@ -226,7 +226,8 @@ def common_source(f):
     i = gm * g / (1 + (gm + gd) / ys + gd * rd)
     vs, d = i / ys, -i * rd
     volts = {"vdd": 0, "in": 1, "g": g, "d": d, "s": vs}
-    amps = {"V1": g / 1e6 + d / rd, "V2": -ig, "C1": ig, "R1": -g / 1e6, "R2": g / 5e5, "R3": i, "R4": vs / 1e3, "C2": vs * s * 100e-6}
+    amps = {"V1": g / 1e6 + d / rd, "V2": -ig, "C1": ig, "R1": -g / 1e6, "R2": g / 5e5, "R3": i, "R4": vs / 1e3, "C2": vs * s * 100e-6,
+            "M1.d": i, "M1.g": 0, "M1.s": -i}
     return volts, amps
 
 
@@ -235,14 +236,16 @@ def source_follower(f):
     gm, gd = square_law(lambda i: (6 - 1000 * i, 12 - 1000 * i), 2, "10e-3", "0.01")
     y = 1 / 1e3 + s * 10e-9
     out = gm / (gm + gd + y)
-    return {"vdd": 0, "g": 1, "s": out}, {"V1": -out * y, "V2": 0, "R1": out / 1e3, "C1": out * s * 10e-9}
+    return {"vdd": 0, "g": 1, "s": out}, {"V1": -out * y, "V2": 0, "R1": out / 1e3, "C1": out * s * 10e-9,
+                                       "M1.d": out * y, "M1.g": 0, "M1.s": -out * y}
 
 
 def controlled_resistor(f):
     s = 2j * pi * f
     on, y = 1e-3 * 2 + 1e-12, 1 / 1e5 + s * 100e-9
     out = on / (on + y)
-    return {"in": 1, "g": 0, "out": out}, {"V1": -out * y, "V2": 0, "C1": out * s * 100e-9, "R1": out / 1e5}
+    return {"in": 1, "g": 0, "out": out}, {"V1": -out * y, "V2": 0, "C1": out * s * 100e-9, "R1": out / 1e5,
+                                         "M1.d": out * y, "M1.g": 0, "M1.s": -out * y}
 
 
 EXACT = {

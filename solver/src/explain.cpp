@@ -35,7 +35,7 @@ void add_known(Equations& out, const Circuit& circuit, const Mna& mna, const Ter
         const auto leaves = [&](NodeId node, double amperes) {
             if (node != ground) add(node - 1, -amperes);
         };
-        if (p.kind == PartKind::Npn) {
+        if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[transistor++];
             const double collector = t.collector - t.collector_vbe * t.vbe - t.collector_vbc * t.vbc;
             const double base = t.base - t.base_vbe * t.vbe - t.base_vbc * t.vbc;

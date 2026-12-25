@@ -123,7 +123,7 @@ private:
 
     // .model name type(key=value key=value), where the brackets are optional.
     void read_model(std::string_view line) {
-        const std::string form = "expected '.model name D(IS=value N=value)', '.model name NPN(IS=value BF=value BR=value)' or '.model name OPAMP(GAIN=value LOW=value HIGH=value)'";
+        const std::string form = "expected '.model name D(IS=value N=value)', '.model name NPN(IS=value BF=value BR=value)', '.model name NMOS(VTO=value KP=value LAMBDA=value)', the same with PMOS, or '.model name OPAMP(GAIN=value LOW=value HIGH=value)'";
         const auto words = split(line);
         if (words.size() < 2 || !is_name(words[1])) return error(Code::Syntax, ".model: " + form);
         const std::string name(words[1]);
@@ -146,29 +146,34 @@ private:
         const auto tokens = split(text);
         if (tokens.size() < 3) return error(Code::Syntax, "model " + name + ": " + form);
         const std::string type = lower(tokens[2]);
-        if (type != "d" && type != "npn" && type != "opamp")
-            return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D, NPN and OPAMP are");
-        model.kind = type == "d" ? PartKind::Diode : type == "npn" ? PartKind::Npn : PartKind::OpAmp;
-        const bool diode = type == "d", transistor = type == "npn", opamp = type == "opamp";
+        const bool diode = type == "d", transistor = type == "npn", opamp = type == "opamp", mosfet = type == "nmos" || type == "pmos";
+        if (!diode && !transistor && !opamp && !mosfet)
+            return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D, NPN, NMOS, PMOS and OPAMP are");
+        model.kind = diode ? PartKind::Diode : transistor ? PartKind::Npn : opamp ? PartKind::OpAmp : type == "nmos" ? PartKind::Nmos : PartKind::Pmos;
         if (transistor) model.values.saturation = 1e-16;
         if (tokens.size() % 3 != 0) return error(Code::Syntax, "model " + name + ": " + form);
         for (std::size_t i = 3; i < tokens.size(); i += 3) {
             if (tokens[i + 1] != "=") return error(Code::Syntax, "model " + name + ": " + form);
             const std::string key = lower(tokens[i]);
-            double* target = !opamp && key == "is"        ? &model.values.saturation
+            double* target = (diode || transistor) && key == "is" ? &model.values.saturation
                              : diode && key == "n"        ? &model.values.emission
                              : transistor && key == "bf"  ? &model.values.forward_gain
                              : transistor && key == "br"  ? &model.values.reverse_gain
+                             : mosfet && key == "vto"     ? &model.values.threshold
+                             : mosfet && key == "kp"      ? &model.values.transconductance
+                             : mosfet && key == "lambda"  ? &model.values.modulation
                              : opamp && key == "gain"     ? &model.values.gain
                              : opamp && key == "low"      ? &model.values.low
                              : opamp && key == "high"     ? &model.values.high
                                                           : nullptr;
             if (!target)
                 return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[i]) + " is not supported: only " +
-                                                    (diode ? "IS and N are" : transistor ? "IS, BF and BR are" : "GAIN, LOW and HIGH are"));
+                                                    (diode ? "IS and N are" : transistor ? "IS, BF and BR are" : mosfet ? "VTO, KP and LAMBDA are" : "GAIN, LOW and HIGH are"));
             const auto value = parse_value(tokens[i + 2]);
             if (!value) return error(Code::InvalidValue, "model " + name + ": " + quoted(tokens[i + 2]) + " is not a valid value: use forms like 100, 10f or 1.5");
-            const bool any_sign = key == "low" || key == "high";
+            const bool any_sign = key == "low" || key == "high" || key == "vto";
+            if (key == "lambda" && *value == 0.0) continue;
+            if (key == "lambda" && *value < 0.0) return error(Code::InvalidValue, "model " + name + ": LAMBDA cannot be negative");
             if (!any_sign && (*value <= 0.0 || !std::isfinite(1.0 / *value)))
                 return error(Code::InvalidValue, "model " + name + ": " + std::string(tokens[i]) + " must be greater than zero");
             *target = *value;
@@ -181,9 +186,11 @@ private:
     void attach_models() {
         for (const auto& [index, model] : wanted_models_) {
             Part& part = result_.circuit.parts[index];
-            const char* wanted = part.kind == PartKind::Diode ? "a diode (D)" : part.kind == PartKind::Npn ? "a transistor (NPN)" : "an op-amp (OPAMP)";
+            const char* wanted = part.kind == PartKind::Diode ? "a diode (D)" : part.kind == PartKind::Npn ? "a transistor (NPN)" : part.kind == PartKind::OpAmp ? "an op-amp (OPAMP)" : "a MOSFET (NMOS or PMOS)";
             const auto it = models_.find(lower(model));
             line_ = part.line;
+            // Only the model says which kind of MOSFET this is.
+            if (is_mosfet(part) && it != models_.end() && it->second.kind == PartKind::Pmos) part.kind = PartKind::Pmos;
             if (it == models_.end())
                 error(Code::UnknownModel, part.name + ": there is no .model line for " + quoted(model), {part.name});
             else if (it->second.kind && *it->second.kind != part.kind)
@@ -205,9 +212,10 @@ private:
             case 'i': part.kind = PartKind::CurrentSource; break;
             case 'd': part.kind = PartKind::Diode; break;
             case 'q': part.kind = PartKind::Npn; break;
+            case 'm': part.kind = PartKind::Nmos; break;  // or PMOS: see attach_models
             case 'x': part.kind = PartKind::OpAmp; break;
             default:
-                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q or X");
+                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M or X");
         }
         if (name.size() < 2 || !is_name(name))
             return error(Code::Syntax, quoted(name) + " is not a valid part name: use a letter for the type, then "
@@ -217,21 +225,29 @@ private:
 
         const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
         const bool stores = part.kind == PartKind::Capacitor || part.kind == PartKind::Inductor;
-        const bool diode = part.kind == PartKind::Diode, transistor = part.kind == PartKind::Npn, opamp = part.kind == PartKind::OpAmp;
+        const bool diode = part.kind == PartKind::Diode, transistor = part.kind == PartKind::Npn, opamp = part.kind == PartKind::OpAmp, mosfet = is_mosfet(part);
         const std::string form = diode        ? name + " anode cathode model"
                                  : transistor ? name + " collector base emitter model"
+                                 : mosfet     ? name + " drain gate source [body] model"
                                  : opamp      ? name + " in+ in- out model"
                                               : name + " node node " + (source ? "[DC] value [AC amplitude [degrees]]" : stores ? "value [IC=value]" : "value");
-        const std::size_t nodes = transistor || opamp ? 3 : 2;
+        const std::size_t nodes = transistor || opamp || mosfet ? 3 : 2;
         if (tokens.size() < nodes + 2) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
         for (std::size_t i = 1; i <= nodes; ++i)
             if (!is_name(tokens[i]))
                 return error(Code::Syntax, name + ": " + quoted(tokens[i]) +
                                            " is not a valid node name: use letters, digits or '_'", {name});
 
-        if (diode || transistor || opamp) {
-            if (tokens.size() != nodes + 2) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
-            wanted_models_.push_back({result_.circuit.parts.size(), std::string(tokens[nodes + 1])});
+        if (diode || transistor || opamp || mosfet) {
+            const bool with_body = mosfet && tokens.size() == nodes + 3;
+            if (tokens.size() != nodes + 2 && !with_body) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
+            const auto same_node = [](std::string_view a, std::string_view b) {
+                const auto plain = [](std::string_view n) { return lower(n) == "gnd" ? std::string("0") : lower(n); };
+                return plain(a) == plain(b);
+            };
+            if (with_body && !same_node(tokens[3], tokens[4]))
+                return error(Code::Unsupported, name + ": the body must be joined to the source, so write the same node for both", {name});
+            wanted_models_.push_back({result_.circuit.parts.size(), std::string(tokens.back())});
         } else if (source) {
             const std::size_t rest = static_cast<std::size_t>(tokens[3].data() - line.data());
             std::string_view waveform = line.substr(rest);

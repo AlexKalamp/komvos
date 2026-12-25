@@ -10,13 +10,14 @@
 
 namespace komvos {
 
-enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp };
+enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos };
 
 // Index into Circuit::nodes. Ground is always node 0.
 using NodeId = std::size_t;
 inline constexpr NodeId ground = 0;
 
-// The numbers behind a diode, transistor or op-amp. The first four defaults are those of SPICE.
+// The numbers behind a diode, transistor or op-amp. The defaults are those of SPICE, except
+// for op-amps, which it does not have.
 struct Model {
     double saturation = 1e-14;   // IS, in amperes; 1e-16 by default for a transistor
     double emission = 1.0;       // N; diodes only
@@ -25,6 +26,10 @@ struct Model {
     double gain = 1e6;           // GAIN, in volts per volt; op-amps only, as are the output's limits:
     double low = -15.0;          // LOW, in volts
     double high = 15.0;          // HIGH, in volts
+    // MOSFETs only. The threshold is negative for an ordinary PMOS, as in SPICE.
+    double threshold = 0.0;           // VTO, in volts
+    double transconductance = 2e-5;   // KP, in amperes per volt squared
+    double modulation = 0.0;          // LAMBDA, per volt
 };
 
 // Sign convention, the same as SPICE, for every two-terminal part:
@@ -35,6 +40,8 @@ struct Model {
 // A diode's a is its anode, so its current is positive when it conducts.
 // A transistor has a = collector, b = base, c = emitter, and three currents,
 // each positive INTO its terminal, so they add up to zero.
+// A MOSFET likewise has a = drain, b = gate, c = source, and its gate carries no current.
+// Its body is joined to the source.
 // An op-amp has a = non-inverting input (+), b = inverting input (-), c = output.
 // The inputs carry no current. Its one current is positive INTO the output, and
 // returns through ground: no supply pins are drawn.
@@ -56,9 +63,13 @@ struct Part {
     int line = 0;        // netlist line, 1-based
 };
 
+inline bool is_mosfet(const Part& p) { return p.kind == PartKind::Nmos || p.kind == PartKind::Pmos; }
+// Parts with three terminals and a current into each.
+inline bool is_transistor(const Part& p) { return p.kind == PartKind::Npn || is_mosfet(p); }
+
 // The nodes a part is connected to: two, or three for a transistor or op-amp.
 inline std::vector<NodeId> terminals(const Part& p) {
-    if (p.kind == PartKind::Npn || p.kind == PartKind::OpAmp) return {p.a, p.b, p.c};
+    if (is_transistor(p) || p.kind == PartKind::OpAmp) return {p.a, p.b, p.c};
     return {p.a, p.b};
 }
 
@@ -109,6 +120,7 @@ struct ParseResult {
 //   Iname from to source
 //   Dname anode cathode model
 //   Qname collector base emitter model
+//   Mname drain gate source [body] model     (body must be the source's node)
 //   Xname in+ in- out model
 // where source is one of
 //   [DC] value
@@ -118,6 +130,7 @@ struct ParseResult {
 // Models, which may come before or after the parts that use them, are
 //   .model name D(IS=amperes N=number)
 //   .model name NPN(IS=amperes BF=number BR=number)
+//   .model name NMOS(VTO=volts KP=amperes/volt^2 LAMBDA=1/volts), or PMOS
 //   .model name OPAMP(GAIN=number LOW=volts HIGH=volts)
 // Other model parameters are refused rather than ignored.
 // "*" starts a comment line and ";" a comment at the end of a line. Ground is

@@ -31,7 +31,8 @@ double largest_magnitude(const std::vector<double>& values) {
 std::vector<CurrentName> current_names(const Circuit& circuit) {
     std::vector<CurrentName> names;
     for (const Part& p : circuit.parts) {
-        if (p.kind != PartKind::Npn) names.push_back({p.name, p.kind});
+        if (!is_transistor(p)) names.push_back({p.name, p.kind});
+        else if (is_mosfet(p)) for (const char* terminal : {".d", ".g", ".s"}) names.push_back({p.name + terminal, p.kind});
         else for (const char* terminal : {".c", ".b", ".e"}) names.push_back({p.name + terminal, p.kind});
     }
     return names;
@@ -57,11 +58,11 @@ std::vector<Diagnostic> unrealistic_junctions(const Circuit& circuit, const std:
     std::size_t current = 0;
     for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
         const Part& p = circuit.parts[k];
-        const std::size_t count = p.kind == PartKind::Npn ? 3 : 1;
+        const std::size_t count = is_transistor(p) ? 3 : 1;
         double largest = 0.0;
         for (std::size_t i = 0; i < count; ++i) largest = std::max(largest, std::abs(amperes[current + i]));
         current += count;
-        if (p.kind != PartKind::Diode && p.kind != PartKind::Npn) continue;
+        if (p.kind != PartKind::Diode && !is_transistor(p)) continue;
         char text[32];
         if (largest > most_amperes) {
             std::snprintf(text, sizeof text, "%.1e", largest);
@@ -85,7 +86,7 @@ Mna::Mna(const Circuit& circuit, bool capacitor_branches)
     for (const Part& p : circuit.parts) {
         branch_row_.push_back(has_branch(p) ? size_++ : 0);
         first_current_.push_back(currents);
-        currents += p.kind == PartKind::Npn ? 3 : 1;
+        currents += is_transistor(p) ? 3 : 1;
     }
 
     // Where the parts put their numbers does not depend on the values.
@@ -93,7 +94,7 @@ Mna::Mna(const Circuit& circuit, bool capacitor_branches)
     for (std::size_t i = 0; i < voltages_; ++i) columns[i].push_back(i);
     const std::vector<double> any(circuit.parts.size(), 1.0);
     const std::vector<TransistorLine> lines(static_cast<std::size_t>(
-        std::count_if(circuit.parts.begin(), circuit.parts.end(), [](const Part& p) { return p.kind == PartKind::Npn; })));
+        std::count_if(circuit.parts.begin(), circuit.parts.end(), [](const Part& p) { return is_transistor(p); })));
     stamp(any, lines, true, [&](std::size_t, std::size_t row, std::size_t col, double) { columns[row].push_back(col); });
     Pattern pattern{size_, {0}, {}};
     for (auto& row : columns) {
@@ -132,7 +133,7 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& 
         const auto add = [&](NodeId row, NodeId col, T value) {
             if (row != ground && col != ground) add_entry(k, row - 1, col - 1, value);
         };
-        if (p.kind == PartKind::Npn) {
+        if (is_transistor(p)) {
             const TransistorLine& t = transistors[transistor++];
             // Slopes of the current into one terminal, with p.a = collector,
             // p.b = base and p.c = emitter.
@@ -211,7 +212,7 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
     std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
-        if (p.kind == PartKind::Npn) {
+        if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[transistor++];
             const double e = volts(p.b) - volts(p.c) - t.vbe, c = volts(p.b) - volts(p.a) - t.vbc;
             const double collector = t.collector + t.collector_vbe * e + t.collector_vbc * c;
@@ -263,7 +264,7 @@ Solution Mna::unpack(const std::vector<double>& guess, const std::vector<double>
     std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
-        if (p.kind == PartKind::Npn) {
+        if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[transistor++];
             const auto distance = [&](NodeId minus, double start) {
                 return in(guess, p.b) - in(guess, minus) - start + (in(change, p.b) - in(change, minus));
@@ -323,7 +324,7 @@ Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vec
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         const double amperes = solution.amperes[first_current_[k]];
-        if (p.kind == PartKind::Npn) {
+        if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[transistor++];
             const double slope = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
             const NodeId nodes_of_part[] = {p.a, p.b, p.c};

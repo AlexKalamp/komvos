@@ -43,6 +43,8 @@ EXPECTED_ERRORS = {
     "missing-model": {"unknown-model"},
     "opamp-outputs-tied": {"voltage-source-loop"},
     "opamp-input-floating": {"floating-node"},
+    "mosfet-gate-floating": {"floating-node"},
+    "mosfet-body": {"unsupported"},
     "bad-values": {"invalid-value", "duplicate-name", "unsupported"},
 }
 

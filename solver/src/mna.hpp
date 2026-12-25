@@ -25,7 +25,8 @@ namespace komvos {
 // For a diode or op-amp it is the voltage at which the tangent touches the curve.
 //
 // The two tangents of a transistor: currents into the collector and base near
-// one pair of junction voltages. Slopes are in siemens.
+// one pair of junction voltages. Slopes are in siemens. For a MOSFET read drain, gate
+// and source for collector, base and emitter; its base current is always zero.
 struct TransistorLine {
     double vbe, vbc;         // where the tangent touches
     double collector, base;  // currents there
@@ -168,7 +169,7 @@ private:
 };
 
 // Parts that follow a curve, so that the circuit needs Newton's method.
-inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || p.kind == PartKind::Npn || p.kind == PartKind::OpAmp; }
+inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || is_transistor(p) || p.kind == PartKind::OpAmp; }
 inline bool has_curves(const Circuit& circuit) { return std::any_of(circuit.parts.begin(), circuit.parts.end(), is_curved); }
 
 inline bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }

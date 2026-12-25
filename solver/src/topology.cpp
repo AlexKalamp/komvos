@@ -42,10 +42,12 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
     const auto joins = [analysis](const Part& p) {
         return p.kind != PartKind::CurrentSource && !(p.kind == PartKind::Capacitor && analysis == Analysis::Dc);
     };
-    // An op-amp fixes its output against ground, and its inputs connect to nothing.
+    // An op-amp fixes its output against ground, and its inputs connect to nothing. Nor does
+    // a MOSFET's gate.
     Groups groups(circuit.nodes.size());
     for (const Part& p : circuit.parts)
         if (p.kind == PartKind::OpAmp) groups.join(p.c, ground);
+        else if (is_mosfet(p)) groups.join(p.a, p.c);
         else if (joins(p))
             for (NodeId n : terminals(p)) groups.join(p.a, n);
 
@@ -54,6 +56,7 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
         bool has_current_source = false;
         bool has_capacitor = false;
         bool has_opamp = false;
+        bool has_gate = false;  // of a MOSFET that is not itself part of the island
     };
     std::map<std::size_t, Island> islands;  // by group
     for (NodeId n = 1; n < circuit.nodes.size(); ++n)
@@ -66,6 +69,7 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
             it->second.has_current_source |= p.kind == PartKind::CurrentSource;
             it->second.has_capacitor |= !joins(p) && p.kind == PartKind::Capacitor;
             it->second.has_opamp |= p.kind == PartKind::OpAmp;
+            it->second.has_gate |= is_mosfet(p) && groups.find(p.a) != group;
         };
         std::vector<std::size_t> touched;
         for (NodeId n : terminals(p)) touched.push_back(groups.find(n));
@@ -78,6 +82,8 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
                               (island.nodes.size() == 1 ? " has" : " have") + " no path to ground";
         message += island.has_current_source
                        ? " except through a current source, which does not set a voltage; add a resistor to ground"
+                   : island.has_gate
+                       ? ", because the gate of a MOSFET carries no current; connect it to something that sets its voltage"
                    : island.has_capacitor
                        ? " for steady current, which capacitors block; add a resistor to ground"
                    : island.has_opamp

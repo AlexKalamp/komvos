@@ -146,7 +146,7 @@ def mosfet_discharge(t):
         fall = exp(-rate * over * (t - corner))
         v = 2 * over * fall / (1 + fall)
         i = 2e-3 * (over * v - v * v / 2)
-    return {"g": 5.0, "d": v}, {"V1": 0.0, "C1": -i, "M1": i}
+    return {"g": 5.0, "d": v}, {"V1": 0.0, "C1": -i, "M1.d": i, "M1.g": 0.0, "M1.s": -i}
 
 
 EXACT = {

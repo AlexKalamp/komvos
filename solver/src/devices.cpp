@@ -23,6 +23,24 @@ double diode(const Model& m, double v) {
     return m.saturation * std::expm1(v / (m.emission * thermal_voltage)) + junction_gmin * v;
 }
 
+// With both voltages counted from the source or drain up to the gate.
+struct DrainCurrent {
+    double amperes, by_vgs, by_vgd;  // and its slopes, in siemens
+};
+
+DrainCurrent mosfet(const Part& p, double vgs, double vgd) {
+    const Model& m = p.model;
+    const double sign = p.kind == PartKind::Pmos ? -1.0 : 1.0;
+    const double x = std::max(0.0, sign * (vgs - m.threshold)), y = std::max(0.0, sign * (vgd - m.threshold));
+    const double vds = sign * (vgs - vgd);
+    const double longer = 1.0 + m.modulation * std::abs(vds);
+    const double square = m.transconductance / 2.0 * (x - y) * (x + y);
+    const double bend = square * std::copysign(m.modulation, vds);
+    // Turning the sign of voltages and current leaves the slopes as they are.
+    return {sign * (square * longer + junction_gmin * vds), m.transconductance * x * longer + bend + junction_gmin,
+            -m.transconductance * y * longer - bend - junction_gmin};
+}
+
 double middle(const Model& m) { return m.high / 2.0 + m.low / 2.0; }
 double half(const Model& m) { return m.high / 2.0 - m.low / 2.0; }
 
@@ -57,12 +75,26 @@ bool limit_opamp(double at, double& wanted, char& turned) {
     return true;
 }
 
+// How far the gate is above the threshold. Below it a tangent is flat and says
+// nothing about how strongly the MOSFET will conduct, so enter with half a volt at most.
+// Just above it a tangent is almost flat and asks for far too much: go where the CURVE,
+// a parabola, gives the current that the tangent predicted. Never less than half a volt
+// again, or small voltages would take long to grow. On the way down a parabola's
+// tangents overshoot by at most a factor of two, and need no help.
+bool limit_gate(double at, double& wanted) {
+    constexpr double entry = 0.5;  // volts
+    at = std::max(at, 0.0);
+    if (wanted <= entry || wanted <= 2.0 * at) return false;
+    wanted = std::min(wanted, std::max(entry, std::sqrt(at * (2.0 * wanted - at))));
+    return true;
+}
+
 }  // namespace
 
 Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
     const auto add = [this](std::size_t k, NodeId plus, NodeId minus, double saturation, double scale, bool starts_on) {
         const double knee = std::max(0.0, scale * std::log(scale / (std::numbers::sqrt2 * saturation)));
-        controls_.push_back({circuit_.parts[k].name, k, false, plus, minus, scale, saturation, knee, starts_on});
+        controls_.push_back({circuit_.parts[k].name, k, Curve::Junction, plus, minus, scale, saturation, knee, starts_on});
     };
     for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
         const Part& p = circuit.parts[k];
@@ -71,8 +103,12 @@ Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
         } else if (p.kind == PartKind::Npn) {
             add(k, p.b, p.c, p.model.saturation, thermal_voltage, true);
             add(k, p.b, p.a, p.model.saturation, thermal_voltage, false);
+        } else if (is_mosfet(p)) {
+            const double sign = p.kind == PartKind::Pmos ? -1.0 : 1.0;
+            controls_.push_back({p.name, k, Curve::Gate, p.b, p.c, sign, 0.0, p.model.threshold, true});
+            controls_.push_back({p.name, k, Curve::Gate, p.b, p.a, sign, 0.0, p.model.threshold, false});
         } else if (p.kind == PartKind::OpAmp) {
-            controls_.push_back({p.name, k, true, p.a, p.b, half(p.model) / p.model.gain});
+            controls_.push_back({p.name, k, Curve::OpAmp, p.a, p.b, half(p.model) / p.model.gain});
         }
     }
 }
@@ -86,20 +122,27 @@ std::vector<double> Devices::voltages(const std::vector<double>& node_volts) con
 std::vector<std::string> Devices::overdriven(const std::vector<double>& node_volts) const {
     std::vector<std::string> out;
     for (const Control& j : controls_)
-        if (!j.opamp && node_volts[j.plus] - node_volts[j.minus] > 2.0 * std::max(1.0, j.scale / thermal_voltage) && (out.empty() || out.back() != j.part))
+        if (j.kind == Curve::Junction && node_volts[j.plus] - node_volts[j.minus] > 2.0 * std::max(1.0, j.scale / thermal_voltage) && (out.empty() || out.back() != j.part))
             out.push_back(j.part);
     return out;
 }
 
 std::vector<double> Devices::starting_point() const {
     std::vector<double> out;
-    for (const Control& j : controls_) out.push_back(j.starts_on ? j.knee : 0.0);
+    for (const Control& j : controls_) out.push_back(j.kind == Curve::Gate ? j.knee + (j.starts_on ? 0.5 * j.scale : 0.0) : j.starts_on ? j.knee : 0.0);
     return out;
 }
 
 std::vector<double> Devices::conducting(double amperes) const {
     std::vector<double> out;
-    for (const Control& j : controls_) out.push_back(j.starts_on ? j.scale * std::log1p(amperes / j.saturation) : 0.0);
+    for (const Control& j : controls_) {
+        if (j.kind == Curve::Gate) {
+            const double above = std::sqrt(2.0 * amperes / circuit_.parts[j.index].model.transconductance);
+            out.push_back(j.knee + (j.starts_on ? above * j.scale : 0.0));
+        } else {
+            out.push_back(j.starts_on ? j.scale * std::log1p(amperes / j.saturation) : 0.0);
+        }
+    }
     return out;
 }
 
@@ -128,6 +171,10 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
             const auto [collector, base] = transistor(m, vbe, vbc);
             terms.transistors.push_back({vbe, vbc, collector, base, f, -r - r / m.reverse_gain - junction_gmin,
                                          f / m.forward_gain + junction_gmin, r / m.reverse_gain + junction_gmin});
+        } else if (is_mosfet(p)) {
+            const double vgs = at[j++], vgd = at[j++];
+            const auto [amperes, by_vgs, by_vgd] = mosfet(p, vgs, vgd);
+            terms.transistors.push_back({vgs, vgd, amperes, 0.0, by_vgs, by_vgd, 0.0, 0.0});
         } else if (p.kind == PartKind::OpAmp) {
             const double v = at[j++];
             terms.slope[k] = terms.opamp_share * p.model.gain * tanh_slope(p.model.gain * v / half(p.model));  // volts per volt
@@ -145,7 +192,14 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, 
     bool held_back = false;
     for (std::size_t i = 0; i < controls_.size(); ++i) {
         const Control& j = controls_[i];
-        if (j.opamp) {
+        if (j.kind == Curve::Gate) {
+            double above = j.scale * (wanted[i] - j.knee);
+            if (!limit_gate(j.scale * (at[i] - j.knee), above)) continue;
+            wanted[i] = j.knee + j.scale * above;
+            held_back = true;
+            continue;
+        }
+        if (j.kind == Curve::OpAmp) {
             double x = wanted[i] / j.scale;
             if (!limit_opamp(at[i] / j.scale, x, turned[i])) continue;
             wanted[i] = x * j.scale;
@@ -201,6 +255,13 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             const double saturation = p.model.saturation * (1.0 + 1.0 / p.model.reverse_gain);
             compare(collector, solution.amperes[first], std::abs(t.collector_vbe) * e + std::abs(t.collector_vbc) * c + saturation, p.a, p.c);
             compare(base, solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation, p.b, p.c);
+        } else if (is_mosfet(p)) {
+            const TransistorLine& t = terms.transistors[q++];
+            const double real = mosfet(p, volts[p.b] - volts[p.c], volts[p.b] - volts[p.a]).amperes;
+            const double gate = std::abs(volts[p.b]) + std::abs(p.model.threshold);
+            const double s = gate + std::abs(volts[p.c]) + std::abs(at[j]), d = gate + std::abs(volts[p.a]) + std::abs(at[j + 1]);
+            j += 2;
+            compare(real, solution.amperes[first], std::abs(t.collector_vbe) * s + std::abs(t.collector_vbc) * d, p.a, p.c);
         } else if (p.kind == PartKind::OpAmp) {
             // In volts, at the output. See Mna for the equation and its scale.
             const double real = opamp_output(p, volts[p.a] - volts[p.b], terms), missing = real - volts[p.c];

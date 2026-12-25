@@ -132,7 +132,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     std::size_t transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
-        if (p.kind == PartKind::Npn) {
+        if (is_transistor(p)) {
             const TransistorLine& t = transistors[transistor++];
             const Complex vbe = v[p.b] - v[p.c], vbc = v[p.b] - v[p.a];
             const Complex collector = t.collector_vbe * vbe + t.collector_vbc * vbc, base = t.base_vbe * vbe + t.base_vbc * vbc;
@@ -159,7 +159,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         const std::size_t first = mna.first_current(k);
-        if (p.kind == PartKind::Npn) {
+        if (is_transistor(p)) {
             const TransistorLine& t = transistors[transistor++];
             const double conductance = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
             const NodeId nodes[] = {p.a, p.b, p.c};
@@ -201,7 +201,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     point.volt_error = point.estimated_error * most_volts;
     transistor = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
-        if (circuit_.parts[k].kind == PartKind::Npn) {
+        if (is_transistor(circuit_.parts[k])) {
             const TransistorLine& t = transistors[transistor++];
             const double conductance = t.collector_vbe + std::abs(t.collector_vbc) + t.base_vbe + t.base_vbc;
             point.ampere_errors.insert(point.ampere_errors.end(), 3, conductance * point.volt_error);

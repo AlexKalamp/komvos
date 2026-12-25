@@ -261,7 +261,7 @@ Diagnostic Newton::explain(const std::string& when) const {
     for (const std::string& p : parts) names += (names.empty() ? "" : ", ") + p;
     std::string message = "no solution found" + when;
     const bool only_opamps = std::none_of(circuit_.parts.begin(), circuit_.parts.end(),
-                                          [](const Part& p) { return p.kind == PartKind::Diode || p.kind == PartKind::Npn; });
+                                          [](const Part& p) { return p.kind == PartKind::Diode || is_transistor(p); });
     message += only_opamps     ? ": the op-amp outputs did not settle. Check the feedback around them"
                : parts.empty() ? ": the diode and transistor currents did not settle. Check the values, or add resistance in series with the junctions"
                              : ": nothing limits the current through " + names + "; add a resistor in series";

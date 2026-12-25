@@ -38,6 +38,8 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::Diode: return "diode";
         case komvos::PartKind::Npn: return "npn";
         case komvos::PartKind::OpAmp: return "opamp";
+        case komvos::PartKind::Nmos: return "nmos";
+        case komvos::PartKind::Pmos: return "pmos";
     }
     return "?";
 }
