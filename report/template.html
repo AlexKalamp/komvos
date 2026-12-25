@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Komvos: a circuit simulator in the browser, with its own solver</title>
+<style>{{style}}</style>
+</head>
+<body>
+<header>
+<h1>Komvos: a circuit simulator in the browser, with its own solver</h1>
+<p class="by">Alex Kalampoukas · Technical report · <a href="https://alexkalamp.github.io/komvos/">alexkalamp.github.io/komvos</a></p>
+</header>
+
+<section class="abstract">
+<h2>Abstract</h2>
+<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, sources, diodes and NPN transistors. This report describes the method and measures it. {{n_circuits}} validation circuits, all chosen before their results were seen, agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. One circuit misses a much stricter limit against its exact formula, and is reported as such. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
+</section>
+
+<section>
+<h2>1. Introduction</h2>
+<p>A circuit simulator turns a drawing into equations and solves them. Students use such programs daily but rarely see inside. Komvos has two aims: to make the inside visible, by showing the equations behind any answer, and to be open about accuracy, by publishing every comparison with a trusted program, including misses.</p>
+<p>The rules were fixed at the start. The solver uses no simulator or linear-algebra library. A result that did not converge is never shown as valid. Validation circuits are chosen before their results are seen, and tolerances are not loosened to make a test pass.</p>
+<figure>{{picture_screen}}<figcaption><b>Figure {{fig_screen}}.</b> A bridge rectifier in Komvos. The colours and values on the drawing belong to the moment under the cursor.</figcaption></figure>
+</section>
+
+<section>
+<h2>2. Related tools</h2>
+<p><b>SPICE</b> set the pattern for this kind of program. The SPICE2 report [1] describes the methods that most later simulators share, and <b>ngspice</b> [2] is its open-source descendant. Komvos borrows the netlist format, the sign conventions and several numerical ideas, and uses ngspice as its reference.</p>
+<p><b>CircuitJS1</b> [3], by Paul Falstad and Iain Sharp, is a well-known simulator for the browser. It animates a running circuit, which makes it excellent for building intuition. <b>EEcircuit</b> [4] compiles ngspice itself to WebAssembly and runs it in a web page.</p>
+<p>Komvos supports far fewer parts than any of these. What it adds is the view of the equations, an explicit status and error estimate on every answer, and a published accuracy table.</p>
+</section>
+
+<section>
+<h2>3. Circuit equations</h2>
+<h3>3.1 Modified nodal analysis</h3>
+<p>The equations follow modified nodal analysis [5]. The unknowns are the voltage of every node except ground, and the current of every part whose current does not follow from its voltage, such as a voltage source. Each node contributes Kirchhoff's current law, and each such part contributes one equation for its voltage. Together they form</p>
+<math display="block"><mrow><mi mathvariant="normal" class="b">A</mi><mi mathvariant="normal" class="b">x</mi><mo>=</mo><mi mathvariant="normal" class="b">b</mi></mrow></math>
+<p>Every part adds its own few numbers, its <i>stamp</i>, without knowing about the rest. Table {{tab_equations}} shows this for a voltage divider. Currents are positive when they enter a part at its first node, so a source that delivers power has a negative current, as in SPICE.</p>
+<div class="table"><p class="caption"><b>Table {{tab_equations}}.</b> The equations of 10 V across 1 kΩ and 3 kΩ, with the parts that each number comes from.</p>{{table_equations}}</div>
+
+<h3>3.2 Capacitors and inductors over time</h3>
+<p>A transient is a series of DC problems. Over a step of length <i>h</i>, a capacitor's law <math><mrow><mi>i</mi><mo>=</mo><mi>C</mi><mspace width="0.15em"/><mi>d</mi><mi>v</mi><mo>/</mo><mi>d</mi><mi>t</mi></mrow></math> becomes, for backward Euler and for the trapezoidal method,</p>
+<math display="block"><mrow><msub><mi>i</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mfrac><mi>C</mi><mi>h</mi></mfrac><mo>(</mo><msub><mi>v</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>v</mi><mi>n</mi></msub><mo>)</mo><mspace width="2.5em"/><msub><mi>i</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mfrac><mrow><mn>2</mn><mi>C</mi></mrow><mi>h</mi></mfrac><mo>(</mo><msub><mi>v</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>v</mi><mi>n</mi></msub><mo>)</mo><mo>−</mo><msub><mi>i</mi><mi>n</mi></msub></mrow></math>
+<p>Either way the capacitor acts as a resistor beside a known current, and an inductor is the mirror image. For very short steps <i>C</i>/<i>h</i> is huge while the two voltages are nearly equal, so their difference loses digits. Komvos therefore solves for the <i>change</i> during the step instead of the new value.</p>
+
+<h3>3.3 Diodes and transistors</h3>
+<p>A diode follows the Shockley equation, and the transistor the Ebers–Moll model [6], which is two such junctions sharing a base:</p>
+<math display="block"><mrow><mi>i</mi><mo>=</mo><msub><mi>I</mi><mi>S</mi></msub><mrow><mo>(</mo><msup><mi>e</mi><mrow><mi>v</mi><mo>/</mo><mi>N</mi><msub><mi>V</mi><mi>T</mi></msub></mrow></msup><mo>−</mo><mn>1</mn><mo>)</mo></mrow></mrow></math>
+<p>The temperature is fixed at 27 °C. <b>Junctions store no charge in this model.</b> A real transistor switches off with a delay and loses gain at high frequency, and this one does neither.</p>
+
+<h3>3.4 Frequency response</h3>
+<p>For AC, the solver finds the DC state, replaces every junction by its tangent there, and solves one complex system per frequency, in which a capacitor has the admittance <i>jωC</i> and an inductor 1/<i>jωL</i>. The result holds for small signals only. Extra frequencies are added wherever a straight line between neighbours would miss the curve.</p>
+</section>
+
+<section>
+<h2>4. Solver</h2>
+<h3>4.1 Dense and sparse elimination</h3>
+<p>The first version stored the whole matrix and factored it with partial pivoting. That code remains, as the reference for tests and as the default up to 40 unknowns. But a node usually touches only a few parts, so most of a large matrix is zero. In the {{grid_unknowns}}-unknown grid of section 7, {{grid_zero}} of the dense matrix never needs to be stored, even after elimination has filled some zeros in.</p>
+<p>The sparse solver stores the other numbers only. Eliminating in a poor order creates many new ones, so it uses Markowitz's rule [7]: prefer the pivot whose row and column are shortest, as long as it is at least a tenth of the largest number in its row. Finding this order is slow, but the pattern of zeros stays the same through a whole transient or sweep. The order is therefore kept and only the numbers are worked out again. If a pivot becomes too small, a new order is chosen.</p>
+<p>The looser choice of pivots costs some rounding. The solver makes up for it with one round of <i>iterative refinement</i>: it computes what the equations still miss, solves for that with the same factors, and adds it.</p>
+
+<h3>4.2 Newton's method and junction limiting</h3>
+<p>With junctions the equations are curved. Newton's method replaces each curve by its tangent, solves, and repeats. Two conditions must both hold before it stops: the voltages have settled, and the tangents give the currents of the real curves.</p>
+<p>The exponential makes the plain method fragile, because a tangent taken near 0 V can suggest several volts across a diode, where the current would be astronomical. Like SPICE, Komvos <i>limits</i> how far a junction may move in one iteration. If that is not enough it adds a small leak to every node and removes it in stages (gmin stepping), then raises the sources from zero (source stepping), then lets the circuit settle in imaginary time.</p>
+<p>Table {{tab_newton}} compares Newton with and without limiting, with the other aids switched off. On {{newton_plain_failed}} of the {{newton_circuits}} DC validation circuits with junctions, the plain method fails. Where both succeed they take the same number of iterations on every validation circuit, so limiting costs nothing there.</p>
+<p>Even with every aid, {{harsh_failed}} of the {{harsh_total}} harsh circuits remain unsolved. For those the user gets an error, which usually names the part in the way, and no numbers.</p>
+<div class="table"><p class="caption"><b>Table {{tab_newton}}.</b> DC circuits solved. The harsh set has up to six junctions between any nodes, often with nothing to limit their current.</p>{{table_newton}}</div>
+
+<h3>4.3 Choosing time steps</h3>
+<p>The first step, and the first after every corner of a pulse, uses backward Euler, which damps the false ringing that the trapezoidal method can show after a jump. All other steps are trapezoidal. After each step the solver estimates the error it made. If that is too large it discards the step and tries a shorter one, and if it is small the next step grows. It lands exactly on the corners of pulses (Figure {{fig_wave}}).</p>
+<figure>{{figure_wave}}<figcaption><b>Figure {{fig_wave}}.</b> A 1 kΩ, 100 nF circuit driven by a pulse train: {{wave_steps}} steps, each drawn as a dot at its length.</figcaption></figure>
+
+<h3>4.4 When is an answer accepted?</h3>
+<p>Every result carries a status: solved, warning or failed. Three checks decide it. The answer must satisfy the equations; the currents at each node, added up part by part without using the matrix, must balance; and the estimated effect of rounding must be small. The last uses Higham's estimator [8], which needs only a few extra solves. Above one part in a million it gives a warning, and above 0.1% the result is withheld.</p>
+</section>
+
+<section>
+<h2>5. Software design</h2>
+<p>The solver is a library that takes a netlist and returns numbers. It knows nothing about the screen (Figure {{fig_architecture}}). The same source builds as a native program, for tests with address and undefined-behaviour sanitizers, and through Emscripten as WebAssembly [9]. In the browser it runs in a Web Worker, so a long calculation never freezes the page and can be cancelled.</p>
+<figure>{{figure_architecture}}<figcaption><b>Figure {{fig_architecture}}.</b> The parts of Komvos.</figcaption></figure>
+<p>An automatic test runs the validation circuits through both builds. Linear circuits must agree to 1 part in 10<sup>12</sup>. For transients with junctions the waves are compared at the same moments instead, because the two builds use different exponential functions, whose last digits may differ and shift the time steps slightly.</p>
+<p>The code that fills the matrix can also list what each part added. <i>Show the maths</i> uses that list, so the table on the screen cannot drift away from what was solved (Figure {{fig_maths}}).</p>
+<figure>{{picture_maths}}<figcaption><b>Figure {{fig_maths}}.</b> The equations of the divider in Table {{tab_equations}}, as shown on the site, which names the nodes itself.</figcaption></figure>
+</section>
+
+<section>
+<h2>6. Validation</h2>
+<h3>6.1 Method</h3>
+<p>There are {{n_circuits}} circuits: {{n_dc}} for DC, {{n_transient}} for transients and {{n_ac}} for AC. They include awkward cases, such as resistances a billion times apart, a resonance with a very sharp peak, and circuits with up to {{largest_unknowns}} unknowns. Each list was fixed before Komvos solved it, and nothing has been removed.</p>
+<p>Where a textbook formula exists, the results are compared with it to a strict limit. All circuits are also compared with ngspice, run with tight tolerances and the same parameters, temperature and starting conditions. The targets were set in advance: 0.1% for DC and AC, and 1% of the signal's peak-to-peak range for transients. The reference changed once: on a circuit with two very different speeds the programs differed by 2.8%, and the exact formula showed that ngspice's first step had been too long. It was then given ten times more steps, on every circuit.</p>
+
+<h3>6.2 Results</h3>
+<div class="table"><p class="caption"><b>Table {{tab_accuracy}}.</b> Worst error over all circuits, voltages and currents, relative to the value or, for transients, to its range. Values near zero are held to a fixed limit instead, such as 10<sup>−15</sup> A, so the worst relative error may exceed the relative limit without a miss. Appendix A lists every circuit.</p>{{table_accuracy}}</div>
+<figure>{{figure_accuracy}}<figcaption><b>Figure {{fig_accuracy}}.</b> Worst difference from ngspice for each circuit, in the order of Appendix A. Exact agreement is drawn at the left edge.</figcaption></figure>
+<p><b>The known miss.</b> The DC circuit <i>10-extreme-values</i> has a source that delivers 20 nA, which the solver finds as the difference between terms of 10 A. Neighbouring double-precision numbers near 10 V are 1.8&nbsp;×&nbsp;10<sup>−15</sup>&nbsp;V apart, which is already 9 parts in 10<sup>8</sup> of that current. The result misses the limit of 1 part in 10<sup>9</sup>. Komvos marks it with a warning, and the limit was not changed.</p>
+<p><b>Circuits with junctions</b> differ from ngspice by a few parts in 10 million, far more than from their exact answers. This is about what the slightly older value of the Boltzmann constant in ngspice {{ngspice}} would cause.</p>
+
+<h3>6.3 Random circuits</h3>
+<p>Hand-picked circuits show only what their author thought of. Scripts therefore also generate circuits from fixed seeds and compare them with ngspice:</p>
+{{list_random}}
+
+<h3>6.4 Error against step size</h3>
+<p>With step control switched off, the theory predicts how the error should shrink. Halving the step should halve the error of backward Euler, a first-order method, and quarter that of the trapezoidal method, a second-order one. Figure {{fig_steps}} confirms it for three circuits with exact formulas. The measured orders over the four finest halvings are {{orders_euler}} for backward Euler, and {{orders_trapezoidal}} for the trapezoidal method.</p>
+<figure>{{figure_steps}}<figcaption><b>Figure {{fig_steps}}.</b> Worst error of any voltage or current, as a share of its range, for 50 to 12,800 equal steps.</figcaption></figure>
+</section>
+
+<section>
+<h2>7. Performance</h2>
+<p>All times were measured on one computer: {{processor}}, {{system}}, {{native_compiler}}, {{wasm_compiler}} and {{browser}}. It was in normal use, not idle. Each time is the median of nine measurements of at least 20 ms. A set of timings is discarded if two native runs, made before and after the browser's, differ by more than 5%. Between the fastest and the slowest of the nine there was typically {{spread_typical}}, and at most {{spread_worst}}.</p>
+<h3>7.1 Dense against sparse</h3>
+<p>Figure {{fig_speed}} shows the time to factor and solve the equations of one time step.</p>
+<ul>
+<li>With the order known, sparse is faster from the smallest circuit measured. At {{grid_unknowns}} unknowns it takes {{grid_sparse}} instead of {{grid_dense}}.</li>
+<li>A single solve must also find the order, and then dense wins on the grid up to {{first_dense_wins}} unknowns, and sparse from {{first_sparse_wins}}.</li>
+<li>Between the two largest sizes, the sparse time grows as <i>n</i><sup>{{growth_ladder}}</sup> for ladders and <i>n</i><sup>{{growth_grid}}</sup> for grids, where elimination fills in more zeros.</li>
+<li>Our dense code skips multipliers that are zero, so on these circuits it grows more slowly than the <i>n</i><sup>3</sup> of a full matrix.</li>
+</ul>
+<figure>{{figure_speed}}<figcaption><b>Figure {{fig_speed}}.</b> Resistors between neighbouring joints, and a capacitor from each joint to ground. "First time" includes finding the order of elimination.</figcaption></figure>
+<p>The gain on a whole run is smaller (Table {{tab_whole}}): these circuits have fewer unknowns, and checking and storing the results takes the same time either way. Up to 40 unknowns the solver keeps the dense method. The difference there is a few microseconds per step, and dense pivoting is the stricter of the two.</p>
+<div class="table"><p class="caption"><b>Table {{tab_whole}}.</b> Complete transients, from netlist text to waveforms.</p>{{table_whole}}</div>
+
+<h3>7.2 Native against WebAssembly</h3>
+<p>The browser takes {{ratio_low}} to {{ratio_high}} times as long (Table {{tab_native}}). Native runs before and after the browser's agree within {{native_drift}}, so differences of a few percent mean little. A study of larger programs [10] found WebAssembly about 1.5 times slower on average. Two things may explain the smaller gap here, though we did not test them: the solver spends its time in short loops over numbers, and the native build gives up combined multiply-and-add instructions so that both builds round alike. The browser figures also exclude loading, and the first runs, during which Chrome is still optimising the code.</p>
+<div class="table"><p class="caption"><b>Table {{tab_native}}.</b> The same work natively and in {{browser}}, in a Web Worker. The small print gives the fastest and slowest of nine.</p>{{table_native}}</div>
+</section>
+
+<section>
+<h2>8. Limitations</h2>
+<ul>
+<li><b>No charge storage in junctions.</b> Switching speed and high-frequency gain of diode and transistor circuits are not realistic.</li>
+<li><b>Ideal models.</b> There is no breakdown, no series resistance and no temperature other than 27 °C. Komvos warns about voltages and currents that no real part would survive.</li>
+<li><b>Agreement is not realism.</b> ngspice was given the same ideal models. The comparison shows that the equations are solved correctly, not that a built circuit would behave the same.</li>
+<li><b>Not every circuit can be solved</b> (Table {{tab_newton}}). Some with junctions and nothing to limit the current are refused.</li>
+<li><b>The error estimate is an estimate.</b> It covers rounding and unfinished iterations, not the error of the time steps, which is controlled step by step. A narrow AC resonance that leaves no trace at the frequencies tried first can be missed.</li>
+<li><b>Few parts.</b> There are no PNP transistors, MOSFETs, op-amps, transformers or digital parts.</li>
+<li><b>Speed was measured on one computer and one browser.</b> Safari, Firefox and real phones were not tested.</li>
+</ul>
+</section>
+
+<section>
+<h2>9. Conclusion</h2>
+<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next step for realism would be charge storage in the junctions, followed by a MOSFET and an ideal op-amp.</p>
+</section>
+
+<section>
+<h2>Making this report</h2>
+<p>The tables, the figures and the measured results are written by scripts in <code>report/</code> of the <a href="https://github.com/alexkalamp/komvos">repository</a>, from saved measurements and validation results. The exceptions are the 2.8% in section 6.1, from an earlier stage, and the arithmetic about the known miss. The saved ngspice results can be regenerated too. Alex Kalampoukas set the direction, made the design decisions and approved each stage. The code, tests and text were written with Claude, an AI model by Anthropic.</p>
+</section>
+
+<section>
+<h2>References</h2>
+<ol class="references">
+<li>L. W. Nagel, <i>SPICE2: A Computer Program to Simulate Semiconductor Circuits</i>, Memorandum UCB/ERL M520, University of California, Berkeley, 1975.</li>
+<li>ngspice, open-source mixed-level circuit simulator, version {{ngspice}}. ngspice.sourceforge.io</li>
+<li>P. Falstad and I. Sharp, <i>CircuitJS1</i>. github.com/pfalstad/circuitjs1</li>
+<li><i>EEcircuit</i>, a circuit simulator in the browser based on ngspice. github.com/eelab-dev/EEcircuit</li>
+<li>C.-W. Ho, A. E. Ruehli and P. A. Brennan, "The modified nodal approach to network analysis", <i>IEEE Transactions on Circuits and Systems</i>, vol. 22, no. 6, pp. 504–509, 1975.</li>
+<li>J. J. Ebers and J. L. Moll, "Large-signal behavior of junction transistors", <i>Proceedings of the IRE</i>, vol. 42, no. 12, pp. 1761–1772, 1954.</li>
+<li>H. M. Markowitz, "The elimination form of the inverse and its application to linear programming", <i>Management Science</i>, vol. 3, no. 3, pp. 255–269, 1957.</li>
+<li>N. J. Higham, "FORTRAN codes for estimating the one-norm of a real or complex matrix, with applications to condition estimation", <i>ACM Transactions on Mathematical Software</i>, vol. 14, no. 4, pp. 381–396, 1988.</li>
+<li>A. Haas et al., "Bringing the web up to speed with WebAssembly", <i>Proceedings of PLDI 2017</i>, pp. 185–200, 2017.</li>
+<li>A. Jangda, B. Powers, E. D. Berger and A. Guha, "Not so fast: analyzing the performance of WebAssembly vs. native code", <i>USENIX Annual Technical Conference</i>, pp. 107–120, 2019.</li>
+</ol>
+</section>
+
+<section class="appendix">
+<h2>Appendix A. Every validation circuit</h2>
+<p>"Exact" is the worst relative error against a formula, where one exists. For transients, errors are a share of the signal's range. The netlists are in <code>validation/</code>.</p>
+{{table_circuits}}
+</section>
+</body>
+</html>

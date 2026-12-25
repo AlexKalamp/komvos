@@ -1,0 +1,43 @@
+@page { size: A4; margin: 20mm 20mm 18mm; }
+@font-face { font-family: Barlow; font-weight: 400; src: url("{{font_400}}") format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url("{{font_600}}") format("woff2"); }
+:root { color-scheme: light; }
+body { max-width: 170mm; margin: 0 auto; background: #fff; color: #17303a; font: 10.5pt/1.5 Charter, "Bitstream Charter", Georgia, serif; }
+h1, h2, h3, header .by, table, .caption, figcaption, svg text { font-family: Barlow, sans-serif; }
+h1 { font-size: 23pt; line-height: 1.15; margin: 0 0 6pt; text-wrap: balance; }
+h2 { font-size: 15pt; line-height: 1.2; margin: 20pt 0 5pt; }
+h3 { font-size: 11.5pt; margin: 13pt 0 3pt; }
+h2, h3 { break-after: avoid; }
+p { margin: 0 0 7pt; orphans: 3; widows: 3; }
+a { color: #1f5fae; text-decoration: none; }
+code { font: 0.88em ui-monospace, Menlo, monospace; }
+header { margin-bottom: 14pt; }
+.by { color: #526a72; margin: 0; }
+.abstract { background: #eef4f1; padding: 9pt 13pt 4pt; border-radius: 5px; }
+.abstract h2 { margin-top: 0; font-size: 12pt; }
+math { font-size: 1.05em; }
+math[display="block"] { margin: 7pt 0 9pt; }
+ul, ol { margin: 0 0 7pt; padding-left: 16pt; }
+li { margin-bottom: 3pt; }
+figure { margin: 10pt 0 12pt; break-inside: avoid; }
+figure svg, figure img { display: block; width: 100%; }
+figure img { width: 68%; margin: 0 auto; border: 1px solid #cbd8d3; border-radius: 5px; }
+svg text { font-size: 11px; font-variant-numeric: tabular-nums; }
+figcaption, .caption { font-size: 9pt; line-height: 1.4; color: #526a72; }
+figcaption { margin-top: 5pt; }
+.caption { margin-bottom: 3pt; break-after: avoid; }
+figcaption b, .caption b { color: #17303a; }
+.table { margin: 9pt 0 12pt; break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; font-size: 9pt; line-height: 1.35; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; border-bottom: 1px solid #526a72; vertical-align: bottom; }
+td, th { padding: 2.5pt 8pt 2.5pt 0; }
+td { border-bottom: 1px solid #dfe8e4; }
+td.n, th.n { text-align: right; }
+td small { display: block; color: #526a72; font-size: 7.5pt; }
+.appendix table { font-size: 8pt; margin-bottom: 10pt; }
+.appendix td, .appendix th { padding-block: 1.4pt; }
+tr { break-inside: avoid; }
+thead { display: table-header-group; }
+.references li { font-size: 9.5pt; }
+sup { line-height: 0; }
+.b { font-weight: bold; }
