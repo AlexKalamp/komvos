@@ -4,11 +4,36 @@
 #include <cmath>
 
 namespace komvos {
+namespace {
+
+bool determinant_is_negative(Matrix a) {
+    bool negative = false;
+    const std::size_t n = a.size();
+    for (std::size_t k = 0; k < n; ++k) {
+        std::size_t pivot = k;
+        for (std::size_t i = k + 1; i < n; ++i)
+            if (std::abs(a(i, k)) > std::abs(a(pivot, k))) pivot = i;
+        if (a(pivot, k) == 0.0) return false;
+        if (pivot != k) {
+            for (std::size_t j = 0; j < n; ++j) std::swap(a(k, j), a(pivot, j));
+            negative = !negative;
+        }
+        if (a(k, k) < 0.0) negative = !negative;
+        for (std::size_t i = k + 1; i < n; ++i) {
+            const double factor = a(i, k) / a(k, k);
+            for (std::size_t j = k; j < n; ++j) a(i, j) -= factor * a(k, j);
+        }
+    }
+    return negative;
+}
+
+}  // namespace
+
 
 bool Newton::solve(const Terms& base, const std::vector<double>& guess, const std::vector<double>& from, bool help) {
     used = Help::None;
     iterations = 0;
-    if (settings_.only == Help::None && iterate(base, guess, from)) return true;
+    if (settings_.only == Help::None && converge(base, guess, from)) return true;
     if (!solution.volts.empty()) asked_ = solution.volts;
     if (devices_.empty() || !help || !settings_.help) return false;
     const auto may_try = [this](Help h) { return settings_.only == Help::None || settings_.only == h; };
@@ -26,6 +51,7 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
     terms = base;
     std::vector<double> before;  // node voltages of the previous iteration
     double last_change = INFINITY;
+    std::vector<char> turned(at.size(), false);
     for (int i = 0; i < settings_.max_iterations; ++i) {
         failure = Code::SingularMatrix;
         devices_.linearise(at, terms);
@@ -50,7 +76,7 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         before = solution.volts;
 
         std::vector<double> wanted = devices_.voltages(solution.volts);
-        const bool held_back = settings_.limit_junctions && devices_.limit(at, wanted);
+        const bool held_back = settings_.limit_junctions && devices_.limit(at, wanted, turned);
         if (record) {
             const double gap = devices_.mismatch(mna_, solution, at, terms, settings_.device_tolerance).largest;
             record->push_back({{solution.volts.begin() + 1, solution.volts.end()}, change_now, gap, held_back, used});
@@ -61,6 +87,84 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         }
         at = std::move(wanted);
     }
+    return false;
+}
+
+// With positive feedback the equations can have a solution that no real circuit
+// stays in, like a pencil standing on its tip: a Schmitt trigger with its output
+// half way. A real output takes a moment to follow its input, so call the lag of
+// each T and see whether a small error grows. With s_i the slope of op-amp i and
+// B_ij how much output j moves the input of i,
+//     T_i dy_i/dt = -y_i + s_i sum_j B_ij y_j.
+// If det(I - s B) is negative, this has an odd number of growing solutions exp(+a t),
+// whatever the lags are. Two such circuits side by side would make it positive
+// again, so look at every group of op-amps that affect each other separately.
+std::vector<std::size_t> Newton::unstable() const {
+    std::vector<std::size_t> active;  // the others are at a limit, where nothing moves them
+    for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
+        if (circuit_.parts[k].kind == PartKind::OpAmp && terms.slope[k] > 1e-9) active.push_back(k);
+    const std::size_t n = active.size();
+    if (n == 0) return {};
+
+    // Everything else in the circuit, with the outputs held by fixed sources.
+    Terms held = terms;
+    for (std::size_t k : active) held.slope[k] = 0.0;
+    const SparseMatrix a = mna_.matrix(held);
+    Factors factors(solver_);
+    if (!factors.factor(a)) return {};
+    Matrix loop(n);  // I - s B
+    std::vector<char> reaches(n * n, false);
+    for (std::size_t j = 0; j < n; ++j) {
+        std::vector<double> one(mna_.size(), 0.0);
+        one[*mna_.branch_row(active[j])] = 1.0;
+        const std::vector<double> moved = factors.solve(one);
+        const auto volts = [&](NodeId node) { return node == ground ? 0.0 : moved[node - 1]; };
+        for (std::size_t i = 0; i < n; ++i) {
+            const Part& p = circuit_.parts[active[i]];
+            const double gain = terms.slope[active[i]] * (volts(p.a) - volts(p.b));
+            loop(i, j) = (i == j ? 1.0 : 0.0) - gain;
+            reaches[i * n + j] = i == j || std::abs(gain) > 1e-6;  // less is rounding
+        }
+    }
+    for (std::size_t m = 0; m < n; ++m)
+        for (std::size_t i = 0; i < n; ++i)
+            for (std::size_t j = 0; j < n && reaches[i * n + m]; ++j) reaches[i * n + j] |= reaches[m * n + j];
+
+    std::vector<char> seen(n, false);
+    for (std::size_t first = 0; first < n; ++first) {
+        if (seen[first]) continue;
+        std::vector<std::size_t> group;
+        for (std::size_t i = 0; i < n; ++i)
+            if (reaches[first * n + i] && reaches[i * n + first]) group.push_back(i);
+        Matrix part(group.size());
+        for (std::size_t i = 0; i < group.size(); ++i) {
+            seen[group[i]] = true;
+            for (std::size_t j = 0; j < group.size(); ++j) part(i, j) = loop(group[i], group[j]);
+        }
+        if (!determinant_is_negative(std::move(part))) continue;
+        std::vector<std::size_t> out;
+        for (std::size_t i : group) out.push_back(active[i]);
+        return out;
+    }
+    return {};
+}
+
+// The outputs are limited, so where such a solution exists there are always at
+// least two others that last. Find one by giving an op-amp a push.
+bool Newton::converge(const Terms& base, const std::vector<double>& guess, const std::vector<double>& at) {
+    if (!iterate(base, guess, at)) return false;
+    for (std::size_t round = 0; round <= devices_.opamps(); ++round) {
+        const std::vector<std::size_t> group = unstable();
+        if (group.empty()) return true;
+        const std::vector<double> balanced = devices_.voltages(solution.volts);
+        const auto push = [&](int side) {
+            std::vector<double> pushed = balanced;
+            devices_.push(pushed, group.front(), side);
+            return iterate(base, guess, pushed) && unstable() != group;
+        };
+        if (!push(+1) && !push(-1)) break;
+    }
+    failure = Code::NoConvergence;
     return false;
 }
 
@@ -86,7 +190,7 @@ bool Newton::step_gmin(const Terms& base, const std::vector<double>& guess) {
             if (factor < 1.05) return false;
         }
     }
-    return iterate(base, guess, at);
+    return converge(base, guess, at);
 }
 
 // With every source at zero the solution is known. Turn them up in steps, each
@@ -109,7 +213,7 @@ bool Newton::step_sources(const Terms& base, const std::vector<double>& guess) {
             if (step < 1e-6) return false;
         }
     }
-    return true;
+    return converge(base, guess, at);
 }
 
 // A real circuit always finds a state, because the charge at its nodes cannot
@@ -131,7 +235,7 @@ bool Newton::settle(const Terms& base, const std::vector<double>& guess) {
         const int before = iterations;
         if (iterate(helped, guess, junctions())) {
             helped.shunt_to.assign(solution.volts.begin() + 1, solution.volts.end());
-            if (helped.shunt < 1e-14) return iterate(base, guess, junctions());
+            if (helped.shunt < 1e-14) return converge(base, guess, junctions());
             // Slow down while much is happening.
             helped.shunt /= iterations - before <= 10 ? 2.0 : 1.2;
         } else {
@@ -149,7 +253,10 @@ Diagnostic Newton::explain(const std::string& when) const {
     std::string names;
     for (const std::string& p : parts) names += (names.empty() ? "" : ", ") + p;
     std::string message = "no solution found" + when;
-    message += parts.empty() ? ": the diode and transistor currents did not settle. Check the values, or add resistance in series with the junctions"
+    const bool only_opamps = std::none_of(circuit_.parts.begin(), circuit_.parts.end(),
+                                          [](const Part& p) { return p.kind == PartKind::Diode || p.kind == PartKind::Npn; });
+    message += only_opamps     ? ": the op-amp outputs did not settle. Check the feedback around them"
+               : parts.empty() ? ": the diode and transistor currents did not settle. Check the values, or add resistance in series with the junctions"
                              : ": nothing limits the current through " + names + "; add a resistor in series";
     return {Severity::Error, Code::NoConvergence, std::move(message), 0, std::move(parts), {}};
 }
@@ -157,9 +264,7 @@ Diagnostic Newton::explain(const std::string& when) const {
 Mna::Rounding Newton::left_over() const {
     if (devices_.empty()) return {};
     const std::size_t voltages = circuit_.nodes.size() - 1;
-    std::vector<double> missing(mna_.size(), 0.0);
-    for (std::size_t i = 0; i < voltages; ++i) missing[i] = mismatch.by_node[i + 1];
-    const std::vector<double> error = lu.solve(missing);
+    const std::vector<double> error = lu.solve(mismatch.by_equation);
     Mna::Rounding out{0.0, mismatch.largest};
     for (std::size_t i = 0; i < error.size(); ++i) {
         double& worst = i < voltages ? out.volts : out.amperes;

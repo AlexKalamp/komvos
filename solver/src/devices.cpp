@@ -23,46 +23,83 @@ double diode(const Model& m, double v) {
     return m.saturation * std::expm1(v / (m.emission * thermal_voltage)) + junction_gmin * v;
 }
 
+double middle(const Model& m) { return m.high / 2.0 + m.low / 2.0; }
+double half(const Model& m) { return m.high / 2.0 - m.low / 2.0; }
+
+double opamp(const Model& m, double v) { return middle(m) + half(m) * std::tanh(m.gain * v / half(m)); }
+
+// How fast tanh rises. It reaches zero far from the middle.
+double tanh_slope(double x) {
+    const double c = std::cosh(x);
+    return 1.0 / c / c;
+}
+
+// An op-amp's tangents are of little use far from where they touch: steep in
+// the middle, and flat at the limits. All voltages here are in units of the scale,
+// and outputs run from -1 to 1. Returns true if it changed `wanted`.
+bool limit_opamp(double at, double& wanted, char& turned) {
+    if (std::abs(wanted - at) <= 0.1) return false;
+    const double output = std::tanh(at) + (wanted - at) * tanh_slope(at);  // where the tangent leads
+    if (std::abs(output) < 1.0) {
+        // Go to where the CURVE has this output, as for a junction.
+        wanted = std::atanh(output);
+        return true;
+    }
+    if ((wanted > 0.0) == (output > 0.0)) return false;  // at that limit, or beyond it
+    // At one limit, but the circuit answers with an input for the other. With
+    // positive feedback it stays there. With negative feedback it would come
+    // back again, and then the answer lies between.
+    if (!turned) {
+        turned = true;
+        return false;
+    }
+    wanted = 0.0;
+    return true;
+}
+
 }  // namespace
 
 Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
-    const auto add = [this](const std::string& part, NodeId plus, NodeId minus, double saturation, double scale, bool starts_on) {
+    const auto add = [this](std::size_t k, NodeId plus, NodeId minus, double saturation, double scale, bool starts_on) {
         const double knee = std::max(0.0, scale * std::log(scale / (std::numbers::sqrt2 * saturation)));
-        junctions_.push_back({part, plus, minus, saturation, scale, knee, starts_on});
+        controls_.push_back({circuit_.parts[k].name, k, false, plus, minus, scale, saturation, knee, starts_on});
     };
-    for (const Part& p : circuit.parts) {
+    for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
+        const Part& p = circuit.parts[k];
         if (p.kind == PartKind::Diode) {
-            add(p.name, p.a, p.b, p.model.saturation, p.model.emission * thermal_voltage, true);
+            add(k, p.a, p.b, p.model.saturation, p.model.emission * thermal_voltage, true);
         } else if (p.kind == PartKind::Npn) {
-            add(p.name, p.b, p.c, p.model.saturation, thermal_voltage, true);
-            add(p.name, p.b, p.a, p.model.saturation, thermal_voltage, false);
+            add(k, p.b, p.c, p.model.saturation, thermal_voltage, true);
+            add(k, p.b, p.a, p.model.saturation, thermal_voltage, false);
+        } else if (p.kind == PartKind::OpAmp) {
+            controls_.push_back({p.name, k, true, p.a, p.b, half(p.model) / p.model.gain});
         }
     }
 }
 
 std::vector<double> Devices::voltages(const std::vector<double>& node_volts) const {
     std::vector<double> out;
-    for (const Junction& j : junctions_) out.push_back(node_volts[j.plus] - node_volts[j.minus]);
+    for (const Control& j : controls_) out.push_back(node_volts[j.plus] - node_volts[j.minus]);
     return out;
 }
 
 std::vector<std::string> Devices::overdriven(const std::vector<double>& node_volts) const {
     std::vector<std::string> out;
-    for (const Junction& j : junctions_)
-        if (node_volts[j.plus] - node_volts[j.minus] > 2.0 * std::max(1.0, j.scale / thermal_voltage) && (out.empty() || out.back() != j.part))
+    for (const Control& j : controls_)
+        if (!j.opamp && node_volts[j.plus] - node_volts[j.minus] > 2.0 * std::max(1.0, j.scale / thermal_voltage) && (out.empty() || out.back() != j.part))
             out.push_back(j.part);
     return out;
 }
 
 std::vector<double> Devices::starting_point() const {
     std::vector<double> out;
-    for (const Junction& j : junctions_) out.push_back(j.starts_on ? j.knee : 0.0);
+    for (const Control& j : controls_) out.push_back(j.starts_on ? j.knee : 0.0);
     return out;
 }
 
 std::vector<double> Devices::conducting(double amperes) const {
     std::vector<double> out;
-    for (const Junction& j : junctions_) out.push_back(j.starts_on ? j.scale * std::log1p(amperes / j.saturation) : 0.0);
+    for (const Control& j : controls_) out.push_back(j.starts_on ? j.scale * std::log1p(amperes / j.saturation) : 0.0);
     return out;
 }
 
@@ -72,7 +109,7 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         if (p.kind == PartKind::Diode) {
-            const Junction& junction = junctions_[j];
+            const Control& junction = controls_[j];
             const double v = at[j++];
             terms.slope[k] = junction.saturation / junction.scale * std::exp(v / junction.scale) + junction_gmin;
             terms.start[k] = v;
@@ -85,6 +122,11 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
             const auto [collector, base] = transistor(m, vbe, vbc);
             terms.transistors.push_back({vbe, vbc, collector, base, f, -r - r / m.reverse_gain - junction_gmin,
                                          f / m.forward_gain + junction_gmin, r / m.reverse_gain + junction_gmin});
+        } else if (p.kind == PartKind::OpAmp) {
+            const double v = at[j++];
+            terms.slope[k] = p.model.gain * tanh_slope(p.model.gain * v / half(p.model));  // volts per volt
+            terms.start[k] = v;
+            terms.offset[k] = opamp(p.model, v);
         }
     }
 }
@@ -93,10 +135,17 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
 // overshoots wildly: it asks for a voltage at which the real current would be
 // astronomical. Take the voltage where the CURVE gives the current that the
 // tangent predicted, which grows with the logarithm instead.
-bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted) const {
+bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned) const {
     bool held_back = false;
-    for (std::size_t i = 0; i < junctions_.size(); ++i) {
-        const Junction& j = junctions_[i];
+    for (std::size_t i = 0; i < controls_.size(); ++i) {
+        const Control& j = controls_[i];
+        if (j.opamp) {
+            double x = wanted[i] / j.scale;
+            if (!limit_opamp(at[i] / j.scale, x, turned[i])) continue;
+            wanted[i] = x * j.scale;
+            held_back = true;
+            continue;
+        }
         const double step = wanted[i] - at[i];
         if (!(wanted[i] > j.knee && std::abs(step) > 2.0 * j.scale)) continue;
         if (at[i] > 0.0) wanted[i] = step > -j.scale ? at[i] + j.scale * std::log1p(step / j.scale) : j.knee;
@@ -106,9 +155,14 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted) 
     return held_back;
 }
 
+void Devices::push(std::vector<double>& at, std::size_t part, int side) const {
+    for (std::size_t i = 0; i < controls_.size(); ++i)
+        if (controls_[i].index == part) at[i] = 100.0 * side * controls_[i].scale;  // where the curve is flat
+}
+
 Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, const std::vector<double>& at,
                                     const Terms& terms, double tolerance) const {
-    Mismatch out{true, std::vector<double>(circuit_.nodes.size(), 0.0), std::vector<double>(circuit_.nodes.size(), 0.0), 0.0};
+    Mismatch out{true, std::vector<double>(mna.size(), 0.0), std::vector<double>(circuit_.nodes.size(), 0.0), 0.0};
     constexpr double epsilon = std::numeric_limits<double>::epsilon();
     const auto& volts = solution.volts;
     const auto compare = [&](double real, double line, double rounding, NodeId from, NodeId to) {
@@ -116,8 +170,8 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
         // Written so that a NaN fails.
         if (!(difference <= tolerance * std::abs(real) + 16.0 * epsilon * rounding + negligible_current)) out.within = false;
         // What leaves one node enters the other.
-        out.by_node[from] += missing;
-        out.by_node[to] -= missing;
+        if (from != ground) out.by_equation[from - 1] += missing;
+        if (to != ground) out.by_equation[to - 1] -= missing;
         out.total[from] += difference;
         out.total[to] += difference;
         out.largest = std::max(out.largest, difference);
@@ -141,6 +195,13 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             const double saturation = p.model.saturation * (1.0 + 1.0 / p.model.reverse_gain);
             compare(collector, solution.amperes[first], std::abs(t.collector_vbe) * e + std::abs(t.collector_vbc) * c + saturation, p.a, p.c);
             compare(base, solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation, p.b, p.c);
+        } else if (p.kind == PartKind::OpAmp) {
+            // In volts, at the output. See Mna for the equation and its scale.
+            const double real = opamp(p.model, volts[p.a] - volts[p.b]), missing = real - volts[p.c];
+            const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j++]);
+            const double rounding = terms.slope[k] * size + std::abs(p.model.low) + std::abs(p.model.high);
+            if (!(std::abs(missing) <= tolerance * std::abs(real) + 16.0 * epsilon * rounding)) out.within = false;
+            out.by_equation[*mna.branch_row(k)] = -missing * Mna::row_scale(terms.slope[k]);
         }
     }
     return out;

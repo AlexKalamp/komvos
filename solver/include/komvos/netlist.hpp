@@ -10,18 +10,21 @@
 
 namespace komvos {
 
-enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn };
+enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp };
 
 // Index into Circuit::nodes. Ground is always node 0.
 using NodeId = std::size_t;
 inline constexpr NodeId ground = 0;
 
-// The numbers behind a diode or transistor. Defaults are those of SPICE.
+// The numbers behind a diode, transistor or op-amp. The first four defaults are those of SPICE.
 struct Model {
     double saturation = 1e-14;   // IS, in amperes; 1e-16 by default for a transistor
     double emission = 1.0;       // N; diodes only
     double forward_gain = 100.0; // BF; transistors only
     double reverse_gain = 1.0;   // BR; transistors only
+    double gain = 1e6;           // GAIN, in volts per volt; op-amps only, as are the output's limits:
+    double low = -15.0;          // LOW, in volts
+    double high = 15.0;          // HIGH, in volts
 };
 
 // Sign convention, the same as SPICE, for every two-terminal part:
@@ -32,12 +35,15 @@ struct Model {
 // A diode's a is its anode, so its current is positive when it conducts.
 // A transistor has a = collector, b = base, c = emitter, and three currents,
 // each positive INTO its terminal, so they add up to zero.
+// An op-amp has a = non-inverting input (+), b = inverting input (-), c = output.
+// The inputs carry no current. Its one current is positive INTO the output, and
+// returns through ground: no supply pins are drawn.
 struct Part {
     PartKind kind = PartKind::Resistor;
     std::string name;
     NodeId a = ground;   // first node in the netlist ("+" for a voltage source)
     NodeId b = ground;   // second node ("-" for a voltage source)
-    NodeId c = ground;   // transistors only
+    NodeId c = ground;   // transistors and op-amps only
     double value = 0.0;  // ohm, farad or henry; resistors, capacitors and inductors only
     Waveform waveform;   // sources only
     // Sources only: size and phase of the sine used in AC analysis, which has
@@ -46,13 +52,23 @@ struct Part {
     double ac_phase = 0.0;
     // Capacitor voltage V(a) - V(b), or inductor current from a to b.
     std::optional<double> initial;
-    Model model;         // diodes and transistors only
+    Model model;         // diodes, transistors and op-amps only
     int line = 0;        // netlist line, 1-based
 };
 
-// The nodes a part is connected to: two, or three for a transistor.
+// The nodes a part is connected to: two, or three for a transistor or op-amp.
 inline std::vector<NodeId> terminals(const Part& p) {
-    if (p.kind == PartKind::Npn) return {p.a, p.b, p.c};
+    if (p.kind == PartKind::Npn || p.kind == PartKind::OpAmp) return {p.a, p.b, p.c};
+    return {p.a, p.b};
+}
+
+// The nodes between which a part's current flows, positive from the first to the
+// second. Not for transistors, which have three currents.
+struct CurrentPath {
+    NodeId from, to;
+};
+inline CurrentPath current_path(const Part& p) {
+    if (p.kind == PartKind::OpAmp) return {p.c, ground};
     return {p.a, p.b};
 }
 
@@ -93,6 +109,7 @@ struct ParseResult {
 //   Iname from to source
 //   Dname anode cathode model
 //   Qname collector base emitter model
+//   Xname in+ in- out model
 // where source is one of
 //   [DC] value
 //   SIN(offset amplitude frequency)
@@ -101,12 +118,14 @@ struct ParseResult {
 // Models, which may come before or after the parts that use them, are
 //   .model name D(IS=amperes N=number)
 //   .model name NPN(IS=amperes BF=number BR=number)
+//   .model name OPAMP(GAIN=number LOW=volts HIGH=volts)
 // Other model parameters are refused rather than ignored.
 // "*" starts a comment line and ";" a comment at the end of a line. Ground is
 // "0" or "gnd". ".tran step stop [uic]" asks for a transient analysis,
 // ".ac dec|oct|lin points start stop" for a frequency sweep, ".op" is
 // accepted, and ".end" ends the netlist. Unlike SPICE, the first line is NOT a
-// title: it is read like any other. Pulse edges must take some time.
+// title: it is read like any other. Pulse edges must take some time. SPICE has no
+// OPAMP model; there, X calls a subcircuit, which can be written to do the same.
 ParseResult parse_netlist(std::string_view text);
 
 }  // namespace komvos

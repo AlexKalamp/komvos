@@ -60,15 +60,10 @@ double second_difference(double t0, double y0, double t1, double y1, double t2, 
     return ((y2 - y1) / (t2 - t1) - (y1 - y0) / (t1 - t0)) / (t2 - t0);
 }
 
-bool has_junctions(const Circuit& circuit) {
-    return std::any_of(circuit.parts.begin(), circuit.parts.end(),
-                       [](const Part& p) { return p.kind == PartKind::Diode || p.kind == PartKind::Npn; });
-}
-
 class Simulation {
 public:
     Simulation(const Circuit& circuit, const TransientSettings& settings, Capture* capture)
-        : capture_(capture), circuit_(circuit), settings_(settings), mna_(circuit, has_junctions(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
+        : capture_(capture), circuit_(circuit), settings_(settings), mna_(circuit, has_curves(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
           newton_(circuit, mna_, settings.checks), nonlinear_(!newton_.devices().empty()), lu_(settings.checks.linear) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
@@ -80,6 +75,7 @@ public:
             double& expected = p.kind == PartKind::VoltageSource || p.kind == PartKind::Capacitor ? expected_voltage_ : expected_current_;
             if (is_source(p)) expected = std::max(expected, largest_value(p.waveform));
             else expected = std::max(expected, std::abs(p.initial.value_or(0.0)));
+            if (p.kind == PartKind::OpAmp) expected_voltage_ = std::max({expected_voltage_, std::abs(p.model.low), std::abs(p.model.high)});
         }
         result_.nodes.assign(circuit.nodes.begin() + 1, circuit.nodes.end());
         for (const CurrentName& c : current_names(circuit)) {
@@ -286,7 +282,7 @@ private:
     void save(double time) {
         if (!capture_ || captured_ || time < capture_->time) return;
         captured_ = true;
-        *capture_ = {nonlinear_ ? newton_.terms : terms_, solution_, capture_->iterations, time, solved_step_, solved_method_, has_junctions(circuit_)};
+        *capture_ = {nonlinear_ ? newton_.terms : terms_, solution_, capture_->iterations, time, solved_step_, solved_method_, has_curves(circuit_)};
     }
 
     // Makes the last solution the new starting point.
@@ -444,6 +440,23 @@ private:
         return worst;
     }
 
+    // The same for the first step after a corner, which has no point before it to
+    // draw the parabola through: solve half way there as well. Solves that
+    // step only, so solve the whole step after it.
+    MaybeFailure first_curve_error(double time, double h, double end, Method method, double& error) {
+        if (auto failure = solve_step(time + h / 2.0, h / 2.0, method, true)) return failure;
+        const std::vector<double> middle = next_.signals;
+        if (auto failure = solve_step(end, h, method)) return failure;
+        const std::vector<double>& start = history_.back().signals;
+        error = 0.0;
+        for (std::size_t i = 0; i < middle.size(); ++i) {
+            const double floor = 1e-3 * (i < circuit_.nodes.size() ? largest_voltage_ : largest_current_);
+            const double size = std::max({signal_peaks_[i], std::abs(next_.signals[i]), floor});
+            error = std::max(error, std::abs((start[i] + next_.signals[i]) / 2.0 - middle[i]) / (settings_.curve_tolerance * size));
+        }
+        return std::nullopt;
+    }
+
     void note_peaks() {
         for (std::size_t i = 0; i < memories_.size(); ++i) peaks_[i] = std::max(peaks_[i], std::abs(memories_[i].state));
         const std::vector<double>& signals = history_.back().signals;
@@ -451,8 +464,8 @@ private:
     }
 
     // A capacitor voltage or coil current that changes in no time at all needs a
-    // huge current or voltage. Only junctions can do that: they conduct without
-    // limit forwards and block almost perfectly backwards. Backward Euler finds
+    // huge current or voltage. Junctions can do that, since they conduct without
+    // limit forwards and block almost perfectly backwards, and so can op-amps. Backward Euler finds
     // where the change ends, since the way there is soon forgotten, but the
     // spike itself has no meaningful height. Say so, once per part.
     void note_instant_changes(double time) {
@@ -462,9 +475,11 @@ private:
             const double dust = m.capacitor ? dust_scale : leakage_scale;
             if (std::abs(next_.states[i] - m.state) <= std::max(0.01 * size, dust)) continue;
             const Part& p = circuit_.parts[m.part];
-            // Straight across a source is different: it simply takes that voltage.
+            // Straight across a source or an op-amp's output is different: it simply takes that voltage.
             const bool across_source = std::any_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& s) {
-                return s.kind == PartKind::VoltageSource && ((s.a == p.a && s.b == p.b) || (s.a == p.b && s.b == p.a));
+                const auto [from, to] = current_path(s);
+                return (s.kind == PartKind::VoltageSource || s.kind == PartKind::OpAmp) &&
+                       ((from == p.a && to == p.b) || (from == p.b && to == p.a));
             });
             if (m.capacitor && across_source) continue;
             const auto same = [&](const Diagnostic& d) { return d.parts == std::vector<std::string>{p.name}; };
@@ -472,7 +487,7 @@ private:
             result_.diagnostics.push_back(
                 {Severity::Warning, Code::Unrealistic,
                  m.capacitor ? p.name + " charges or discharges instantly at " + at(time) +
-                                   ", because no resistance limits its current through a diode or transistor; add a resistor in series"
+                                   ", because no resistance limits its current through a diode, transistor or op-amp; add a resistor in series"
                              : "the current of " + p.name + " is cut off instantly at " + at(time) +
                                    ", which would make a large voltage spike; give it another path, such as a diode across the coil",
                  p.line, {p.name}, {}});
@@ -543,7 +558,9 @@ private:
             // trapezoidal method would start. Elsewhere trapezoidal is more
             // accurate.
             const Method method = after_corner || ringing ? Method::BackwardEuler : Method::Trapezoidal;
-            if (auto failure = solve_step(next_time, h, method)) {
+            double bend = 0.0;
+            const bool first = nonlinear_ && history_.size() < 2;
+            if (auto failure = first ? first_curve_error(time, h, next_time, method, bend) : solve_step(next_time, h, method)) {
                 // Nearer to the last solution, the tangents fit better.
                 if (failure->code != Code::NoConvergence) return failure;
                 ++result_.rejected_steps;
@@ -559,7 +576,7 @@ private:
             const double error = step_error(h, method);
             const double order = method == Method::BackwardEuler ? 2.0 : 3.0;
             double factor = error > 0.0 ? 0.9 * std::pow(error, -1.0 / order) : 3.0;
-            const double bend = curve_error(h);
+            if (!first) bend = curve_error(h);
             if (error <= 1.0 && bend > 1.0 && h > shortest_for_curves) {
                 ++result_.rejected_steps;
                 h = std::max(shortest_for_curves, h * std::clamp(0.9 / std::sqrt(bend), 0.1, 0.5));

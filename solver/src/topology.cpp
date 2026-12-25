@@ -42,15 +42,18 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
     const auto joins = [analysis](const Part& p) {
         return p.kind != PartKind::CurrentSource && !(p.kind == PartKind::Capacitor && analysis == Analysis::Dc);
     };
+    // An op-amp fixes its output against ground, and its inputs connect to nothing.
     Groups groups(circuit.nodes.size());
     for (const Part& p : circuit.parts)
-        if (joins(p))
+        if (p.kind == PartKind::OpAmp) groups.join(p.c, ground);
+        else if (joins(p))
             for (NodeId n : terminals(p)) groups.join(p.a, n);
 
     struct Island {
         std::vector<std::string> nodes, parts;
         bool has_current_source = false;
         bool has_capacitor = false;
+        bool has_opamp = false;
     };
     std::map<std::size_t, Island> islands;  // by group
     for (NodeId n = 1; n < circuit.nodes.size(); ++n)
@@ -62,6 +65,7 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
             it->second.parts.push_back(p.name);
             it->second.has_current_source |= p.kind == PartKind::CurrentSource;
             it->second.has_capacitor |= !joins(p) && p.kind == PartKind::Capacitor;
+            it->second.has_opamp |= p.kind == PartKind::OpAmp;
         };
         std::vector<std::size_t> touched;
         for (NodeId n : terminals(p)) touched.push_back(groups.find(n));
@@ -76,6 +80,8 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
                        ? " except through a current source, which does not set a voltage; add a resistor to ground"
                    : island.has_capacitor
                        ? " for steady current, which capacitors block; add a resistor to ground"
+                   : island.has_opamp
+                       ? ", because the inputs of an op-amp carry no current; connect them to something that sets their voltage"
                        : "; connect them to the rest of the circuit";
         message += " (parts: " + list(island.parts) + ")";
         out.push_back({Severity::Error, Code::FloatingNode, std::move(message), 0, std::move(island.parts),
@@ -90,42 +96,50 @@ void find_voltage_loops(const Circuit& circuit, Analysis analysis, std::vector<D
     Groups groups(circuit.nodes.size());
     std::vector<std::vector<std::pair<NodeId, const Part*>>> links(circuit.nodes.size());
     for (const Part& source : circuit.parts) {
-        if (source.kind != PartKind::VoltageSource && !(source.kind == PartKind::Inductor && analysis == Analysis::Dc))
+        if (source.kind != PartKind::VoltageSource && source.kind != PartKind::OpAmp &&
+            !(source.kind == PartKind::Inductor && analysis == Analysis::Dc))
             continue;
-        if (groups.join(source.a, source.b)) {
-            links[source.a].emplace_back(source.b, &source);
-            links[source.b].emplace_back(source.a, &source);
+        const auto [from, to] = current_path(source);
+        if (groups.join(from, to)) {
+            links[from].emplace_back(to, &source);
+            links[to].emplace_back(from, &source);
             continue;
         }
         // Breadth-first search from a, remembering how each node was reached.
-        std::map<NodeId, std::pair<NodeId, const Part*>> reached{{source.a, {source.a, nullptr}}};
-        std::queue<NodeId> queue({source.a});
-        while (!queue.empty() && !reached.contains(source.b)) {
+        std::map<NodeId, std::pair<NodeId, const Part*>> reached{{from, {from, nullptr}}};
+        std::queue<NodeId> queue({from});
+        while (!queue.empty() && !reached.contains(to)) {
             const NodeId n = queue.front();
             queue.pop();
             for (const auto& [next, part] : links[n])
                 if (reached.emplace(next, std::pair{n, part}).second) queue.push(next);
         }
-        std::vector<std::string> parts{source.name}, nodes{circuit.nodes[source.b]};
-        for (NodeId n = source.b; n != source.a; n = reached.at(n).first) {
+        std::vector<std::string> parts{source.name}, nodes{circuit.nodes[to]};
+        for (NodeId n = to; n != from; n = reached.at(n).first) {
             parts.push_back(reached.at(n).second->name);
             nodes.push_back(circuit.nodes[reached.at(n).first]);
         }
         // List the sources in netlist order, which is how people think of them.
         std::vector<std::string> ordered;
-        bool has_inductor = false;
+        bool has_inductor = false, has_opamp = false;
         for (const Part& p : circuit.parts) {
             if (std::find(parts.begin(), parts.end(), p.name) == parts.end()) continue;
             ordered.push_back(p.name);
             has_inductor |= p.kind == PartKind::Inductor;
+            has_opamp |= p.kind == PartKind::OpAmp;
         }
         parts = std::move(ordered);
         std::string message =
-            parts.size() == 1
+            parts.size() == 1 && has_opamp
+                ? "the output of " + source.name + " is connected to ground, so it cannot set its voltage"
+            : parts.size() == 1
                 ? source.name + " has both ends on node " + nodes[0]
             : has_inductor
                 ? list(parts) + " form a loop with no resistance, because inductors are plain wires in DC; add a "
                   "resistor in series"
+            : has_opamp
+                ? list(parts) + " fix the same voltage twice, because the output of an op-amp is a voltage source to ground; "
+                  "remove one or add a resistor in series"
                 : "voltage sources " + list(parts) + " form a loop, so their currents cannot be determined; "
                   "remove one or add a resistor in series";
         out.push_back({Severity::Error, Code::VoltageSourceLoop, std::move(message), source.line,

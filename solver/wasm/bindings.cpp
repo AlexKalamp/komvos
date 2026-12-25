@@ -37,6 +37,7 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::CurrentSource: return "current-source";
         case komvos::PartKind::Diode: return "diode";
         case komvos::PartKind::Npn: return "npn";
+        case komvos::PartKind::OpAmp: return "opamp";
     }
     return "?";
 }

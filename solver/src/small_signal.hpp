@@ -11,14 +11,14 @@ namespace komvos {
 
 // Around its DC solution a circuit answers a small signal in proportion, so
 // every part becomes a straight line through zero:
-//   resistor, diode, transistor:  the slope of its curve at the DC solution
+//   resistor, diode, transistor, op-amp:  the slope of its curve at the DC solution
 //   capacitor:  i = (j w C) v      inductor:  v = (j w L) i      w = 2 pi f
 //   source:     its AC value, which is zero for a plain DC supply
 class SmallSignal {
 public:
     explicit SmallSignal(const Circuit& circuit) : circuit_(circuit), plain_(circuit), branches_(circuit, true) {}
 
-    // Checks the circuit and, if it has diodes or transistors, finds the DC
+    // Checks the circuit and, if it has diodes, transistors or op-amps, finds the DC
     // solution. Returns false if that fails. Either way, adds to diagnostics.
     bool prepare(const DcSettings& settings, std::vector<Diagnostic>& diagnostics);
 
@@ -53,7 +53,7 @@ private:
     const Mna plain_, branches_;
     // One for each form. They remember a good order from one frequency to the next.
     std::optional<ComplexFactors> plain_lu_, branches_lu_;
-    std::vector<double> diode_slopes_;  // by part; empty for a linear circuit
+    std::vector<double> curve_slopes_;  // by part, for diodes and op-amps; empty for a linear circuit
 };
 
 }  // namespace komvos

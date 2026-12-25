@@ -1,7 +1,8 @@
 #pragma once
-// Diodes and transistors: their curves, and the straight lines that stand in
+// Diodes, transistors and op-amps: their curves, and the straight lines that stand in
 // for them during one Newton iteration. Private to the solver.
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -28,43 +29,55 @@ inline constexpr double dust_scale = 1e-6;  // volts
 // a node held by gmin alone by less than 1 uV.
 inline constexpr double negligible_current = 1e-18;  // amperes
 
-// Every nonlinear current is a sum of junction currents,
+// Diodes and transistors: every current is a sum of junction currents,
 //   I(v) = IS (exp(v / (N Vt)) - 1).
 //   Diode:  i = I(v) + gmin v
 //   Transistor (Ebers-Moll, transport form), with F = I(vbe) and R = I(vbc):
 //     ic = F - R - R / BR - gmin vbc
 //     ib = F / BF + R / BR + gmin vbe + gmin vbc
 //     ie = -(ic + ib)
+// Op-amp: the output VOLTAGE follows a curve of the input voltage,
+//   V(out) = middle + half tanh(GAIN v / half),   v = V(in+) - V(in-)
+//   middle = (HIGH + LOW) / 2,   half = (HIGH - LOW) / 2
+// so it rises by GAIN volts per volt in the middle and never passes its limits.
 // No charge is stored, so nothing here depends on time.
 class Devices {
 public:
     explicit Devices(const Circuit& circuit);
-    bool empty() const { return junctions_.empty(); }
+    bool empty() const { return controls_.empty(); }
 
-    // Junction voltages, in a fixed order: one per diode (anode to cathode), two
-    // per transistor (base to emitter, base to collector).
+    // The voltages that the curves depend on, in netlist order: one per diode
+    // (anode to cathode), two per transistor (base to emitter, base to
+    // collector), one per op-amp (in+ to in-).
     std::vector<double> voltages(const std::vector<double>& node_volts) const;
     // Where to begin when nothing is known: diodes and base-emitter junctions
-    // at the knee of their curve.
+    // at the knee of their curve, op-amps in the middle of theirs.
     std::vector<double> starting_point() const;
     // Junctions as in a working circuit, carrying the given current.
     std::vector<double> conducting(double amperes) const;
 
-    // Replaces each curve by its tangent at these junction voltages.
+    // Replaces each curve by its tangent at these voltages.
     void linearise(const std::vector<double>& at, Terms& terms) const;
 
     // Moves from `at` towards `wanted`, but not so far that the exponential
-    // explodes. Returns true if any junction was held back.
-    bool limit(const std::vector<double>& at, std::vector<double>& wanted) const;
+    // explodes or an op-amp swings between its limits for ever. Returns true if
+    // any was held back.
+    //   turned: by voltage; whether an op-amp has already swung over. All false at first.
+    bool limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned) const;
+
+    std::size_t opamps() const { return static_cast<std::size_t>(std::count_if(controls_.begin(), controls_.end(), [](const Control& c) { return c.opamp; })); }
+    // Moves an op-amp to its upper (+1) or lower (-1) limit.
+    void push(std::vector<double>& at, std::size_t part, int side) const;
 
     struct Mismatch {
         bool within = false;            // every current within the tolerance
-        std::vector<double> by_node;    // net current missing at each node, in amperes, positive leaving it
-        std::vector<double> total;      // the same, but adding magnitudes
-        double largest = 0.0;
+        // What the solution leaves over in each of Mna's equations when the real
+        // curves take the place of the tangents.
+        std::vector<double> by_equation;
+        std::vector<double> total;  // current missing at each node, adding magnitudes, in amperes
+        double largest = 0.0;       // of all currents, in amperes
     };
-    // Compares the currents of a solution, which lie on the tangents, with the
-    // real curves.
+    // Compares a solution, which lies on the tangents, with the real curves.
     Mismatch mismatch(const Mna& mna, const Solution& solution, const std::vector<double>& at, const Terms& terms,
                       double tolerance) const;
 
@@ -73,16 +86,18 @@ public:
     std::vector<std::string> overdriven(const std::vector<double>& node_volts) const;
 
 private:
-    struct Junction {
+    struct Control {
         std::string part;
+        std::size_t index;  // of the part
+        bool opamp;
         NodeId plus, minus;
-        double saturation;  // amperes
-        double scale;       // N Vt, in volts
-        double knee;        // volts; where the curve bends most
-        bool starts_on;
+        double scale;             // volts: N Vt for a junction, half / GAIN for an op-amp
+        double saturation = 0.0;  // the rest is for junctions: amperes
+        double knee = 0.0;        // volts; where the curve bends most
+        bool starts_on = false;
     };
     const Circuit& circuit_;
-    std::vector<Junction> junctions_;
+    std::vector<Control> controls_;
 };
 
 }  // namespace komvos

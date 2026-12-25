@@ -19,6 +19,7 @@ template <class T>
 double Mna::row_scale(T slope) {
     return 1.0 / std::max(1.0, std::abs(slope));
 }
+template double Mna::row_scale(double);
 template double Mna::row_scale(Complex);
 
 double largest_magnitude(const std::vector<double>& values) {
@@ -143,6 +144,16 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& 
             terminal(p.a, t.collector_vbe, t.collector_vbc);
             terminal(p.b, t.base_vbe, t.base_vbc);
             terminal(p.c, -t.collector_vbe - t.base_vbe, -t.collector_vbc - t.base_vbc);
+        } else if (p.kind == PartKind::OpAmp) {
+            // The current leaves c, and ground takes it.
+            const std::size_t row = branch_row_[k];
+            const double scale = scaled ? row_scale(slope[k]) : 1.0;
+            if (p.c != ground) {
+                add_entry(k, p.c - 1, row, T(1.0));
+                add_entry(k, row, p.c - 1, T(scale));
+            }
+            if (p.a != ground) add_entry(k, row, p.a - 1, -slope[k] * scale);
+            if (p.b != ground) add_entry(k, row, p.b - 1, slope[k] * scale);
         } else if (has_branch(p)) {
             // The current leaves a and enters b.
             const std::size_t row = branch_row_[k];
@@ -213,8 +224,15 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
             continue;
         }
         const double slope = terms.slope[k], v = volts(p.a) - volts(p.b);
-        double leaving = 0.0, size = 0.0;  // current from a to b that the guess gives
-        if (has_branch(p)) {
+        double leaving = 0.0, size = 0.0;  // current along its path that the guess gives
+        if (p.kind == PartKind::OpAmp) {
+            const std::size_t row = branch_row_[k];
+            const double rise = slope * (v - terms.start[k]);
+            b.values[row] = (terms.offset[k] - (volts(p.c) - rise)) * row_scale(slope);
+            b.size[row] = (std::abs(slope * v) + std::abs(rise) + std::abs(volts(p.c))) * row_scale(slope);
+            leaving = guess[row];
+            size = std::abs(leaving);
+        } else if (has_branch(p)) {
             const std::size_t row = branch_row_[k];
             const double i = guess[row], drop = slope * (i - terms.start[k]);
             b.values[row] = (terms.offset[k] - (v - drop)) * row_scale(slope);
@@ -227,8 +245,9 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
             leaving = line + terms.offset[k];
             size = std::abs(line);
         }
-        leave(p.a, leaving, size);
-        leave(p.b, -leaving, size);
+        const auto [from, to] = current_path(p);
+        leave(from, leaving, size);
+        leave(to, -leaving, size);
     }
     if (terms.shunt > 0.0)
         for (std::size_t i = 0; i < voltages_; ++i) b.values[i] -= terms.shunt * (guess[i] - (terms.shunt_to.empty() ? 0.0 : terms.shunt_to[i]));
@@ -324,12 +343,13 @@ Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vec
             // A tangent touches its curve at start, away from the guess.
             part_noise = terms.slope[k] * (volts_change + (p.kind == PartKind::Diode ? std::abs(terms.start[k]) : 0.0));
         }
-        net[p.a] += amperes;
-        net[p.b] -= amperes;
-        term_size[p.a] += size;
-        term_size[p.b] += size;
-        noise[p.a] += floor * part_noise;
-        noise[p.b] += floor * part_noise;
+        const auto [from, to] = current_path(p);
+        net[from] += amperes;
+        net[to] -= amperes;
+        term_size[from] += size;
+        term_size[to] += size;
+        noise[from] += floor * part_noise;
+        noise[to] += floor * part_noise;
     }
     // Ground has no equation of its own: its imbalance is the sum of the
     // rounding left at all the other nodes, so its allowance is the sum of theirs.

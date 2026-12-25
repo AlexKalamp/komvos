@@ -63,7 +63,7 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
     for (const NodeVoltage& v : dc.voltages) volts.push_back(v.volts);
     Terms terms = plain_.dc_terms();
     devices.linearise(devices.voltages(volts), terms);
-    diode_slopes_ = std::move(terms.slope);
+    curve_slopes_ = std::move(terms.slope);
     transistors = std::move(terms.transistors);
     return true;
 }
@@ -82,7 +82,8 @@ std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branch
             case PartKind::Resistor: out.emplace_back(1.0 / p.value); break;
             case PartKind::Capacitor: out.push_back(capacitor_branches ? Complex(0.0, -1.0 / (w * p.value)) : Complex(0.0, w * p.value)); break;
             case PartKind::Inductor: out.emplace_back(0.0, w * p.value); break;
-            case PartKind::Diode: out.emplace_back(diode_slopes_[k]); break;
+            case PartKind::Diode:
+            case PartKind::OpAmp: out.emplace_back(curve_slopes_[k]); break;
             default: out.emplace_back(0.0);
         }
     }
@@ -165,8 +166,9 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
             for (std::size_t i = 0; i < 3; ++i) leave(nodes[i], point.amperes[first + i], conductance * most_volts);
         } else {
             const double term = mna.branch_row(k) ? 0.0 : std::abs(slope[k]) * most_volts;
-            leave(p.a, point.amperes[first], term);
-            leave(p.b, -point.amperes[first], term);
+            const auto [from, to] = current_path(p);
+            leave(from, point.amperes[first], term);
+            leave(to, -point.amperes[first], term);
         }
     }
     double all = 0.0;

@@ -1,6 +1,7 @@
 #pragma once
 // The circuit equations, shared by every analysis. Private to the solver.
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -16,11 +17,12 @@ namespace komvos {
 // netlist order. With v = V(a) - V(b) and i flowing from a to b:
 //   resistor, capacitor (*), current source, diode:  i = slope * (v - start) + offset
 //   inductor, voltage source:                    v = slope * (i - start) + offset
+//   op-amp:                                 V(c) = slope * (v - start) + offset
 // (*) or the second form: see Mna.
 // start is where a capacitor or inductor was at the previous time. It is kept
 // apart from offset because a short time step makes slope huge: v and start are
 // then almost equal, and slope * v - slope * start would lose every digit.
-// For a diode it is the voltage at which the tangent touches the curve.
+// For a diode or op-amp it is the voltage at which the tangent touches the curve.
 //
 // The two tangents of a transistor: currents into the collector and base near
 // one pair of junction voltages. Slopes are in siemens.
@@ -50,12 +52,14 @@ struct Solution {
 };
 
 // Modified Nodal Analysis: A x = b. The unknowns x are the voltage of every
-// node but ground, then the current of every voltage source and inductor.
+// node but ground, then the current of every voltage source, inductor and op-amp output.
 //   Node row:    sum of currents leaving the node through its parts = 0, with
 //                the known part of each current moved to b.
 //   Branch row:  V(a) - V(b) - slope * (i - start) = offset, divided by |slope|
 //                when that is above 1. A short time step makes an inductor's
 //                slope huge, and elimination would then lose digits elsewhere.
+//                For an op-amp:  V(c) - slope * (V(a) - V(b) - start) = offset,
+//                divided in the same way because of its huge gain.
 // We solve for the change from a guess: A * change = b - A * guess. The guess is
 // zero for DC and the previous time in a transient, where the change is small
 // and so is the rounding in it.
@@ -145,20 +149,24 @@ private:
     void stamp(const std::vector<T>& slope, const std::vector<TransistorLine>& transistors, bool scaled, Add&& add) const;
 
     bool has_branch(const Part& p) const {
-        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || (capacitor_branches_ && p.kind == PartKind::Capacitor);
+        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::OpAmp || (capacitor_branches_ && p.kind == PartKind::Capacitor);
     }
 
     const Circuit& circuit_;
     const bool capacitor_branches_;
     std::size_t voltages_ = 0;             // node-voltage unknowns
     std::size_t size_ = 0;
-    std::vector<std::size_t> branch_row_;  // by part; used by sources and inductors
+    std::vector<std::size_t> branch_row_;  // by part; used where has_branch
     std::vector<std::size_t> first_current_;
     // Where the matrix has numbers. Every node has one on the diagonal, for shunts.
     std::shared_ptr<const Pattern> pattern_;
     std::vector<std::size_t> diagonal_;  // of each node, among the stored numbers
     std::vector<std::size_t> places_;    // of each call to add in stamp(), likewise
 };
+
+// Parts that follow a curve, so that the circuit needs Newton's method.
+inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || p.kind == PartKind::Npn || p.kind == PartKind::OpAmp; }
+inline bool has_curves(const Circuit& circuit) { return std::any_of(circuit.parts.begin(), circuit.parts.end(), is_curved); }
 
 inline bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }
 
