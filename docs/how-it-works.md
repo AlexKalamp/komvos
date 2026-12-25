@@ -492,3 +492,69 @@ chosen step. This uses a second worker, so looking at the maths never interrupts
 | Adding frequencies where curves bend | Sharp peaks are never missed between two solved neighbours that show them | A peak much narrower than the first spacing that leaves no trace in its neighbours can still be missed |
 | Running again to explain a transient | No matrices to store | A long run takes as long again |
 | Decibels, not plain sizes | 1 µV and 1 V fit on one plot | You must know that 20 dB is ten times |
+
+## Milestone 7: large circuits, measurements and the report
+
+### Why a sparse matrix? (`sparse.cpp`)
+
+In a large circuit each node touches only a few parts, so nearly every number in the matrix
+is zero. The dense solver stores the zeros anyway. The new **sparse** solver keeps only the
+other numbers.
+
+The difficulty is **fill-in**: eliminating one unknown can turn zeros into numbers. How many
+depends on the order. Think of a star, one centre joined to 100 points. Remove the centre
+first and every point becomes linked to every other. Remove the points first and nothing
+new appears.
+
+- **Markowitz's rule** chooses the next unknown: prefer the row and column with the fewest
+  numbers, because they can cause the least fill-in.
+- **But the number we divide by must not be tiny**, or rounding errors grow. It must be at
+  least a tenth of the largest in its row.
+- **The order is kept.** Finding it is slow, but through a transient only the values change,
+  not the pattern. Later steps reuse the order and only redo the arithmetic. If a value has
+  become too small to divide by, a new order is found.
+
+This rule is looser than the dense solver's, and it showed: some very short time steps failed
+our equation check. We did not loosen the check. The solver now works out what the equations
+still miss, solves for that and adds it, which is **iterative refinement** as in AC.
+
+Up to 40 unknowns the dense solver is still used. There the difference is microseconds.
+
+### What we measured
+
+- **Dense against sparse.** For one time step of a grid with 902 unknowns: about 6 ms dense,
+  0.17 ms sparse. The very first solve must also find the order, so for a single solve of a
+  grid with 291 unknowns, dense still wins. Whole transients with 40 to 50 unknowns became
+  twice as fast.
+- **Step size.** Halve the step and backward Euler's error halves, while the trapezoidal
+  error drops to a quarter. The measured orders are 0.97 to 1.00 and 1.96 to 2.02.
+- **Junction limiting.** Of 3000 harsh random circuits, Newton solves 2760 with limiting and
+  1269 without. With every aid on it solves 2776. The other 224 get an error, no numbers.
+- **Native against browser.** WebAssembly in Chrome takes 0.93 to 1.12 times as long.
+  Differences of a few percent are noise: two native runs differ by up to 3%.
+
+The timings come from one computer. Each is the middle one of nine, and the report gives the
+spread. The measuring script throws a set away if its native runs disagree by more than 5%.
+
+### Can the sparse solver be trusted?
+
+- Five large circuits were added, and their ngspice results saved, before it solved them.
+- Every validation circuit also runs with the sparse solver forced on. All results pass.
+- On 3000 harsh circuits the two solvers gave the same status on all but 31, which are cases
+  on the edge of solvable. Neither is always the better one.
+
+### The report (`report/`)
+
+`report/build.py` fills a text template with numbers, draws the figures and prints a PDF.
+Measured results are not typed by hand, apart from one from an earlier stage. The script stops if a validation circuit starts to
+fail, or if certain claims in the text stop being true.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Our own sparse solver | Large circuits in reasonable time, and it can be explained | More code than the dense one, and probably slower than a specialised library |
+| Keeping the dense solver | A simple reference that checks the sparse one | Two solvers to maintain |
+| Reusing the order | 13 to 30 times faster than finding it again on circuits over 100 unknowns | Must notice when the order no longer suits the values |
+| Limit raised to 20,000 unknowns | A DC grid of 10,000 takes half a second | Long transients of such circuits still need more memory than we allow, and are refused with a reason |
+| Report from scripts | Numbers cannot go stale | A changed result can mean rewriting a sentence |

@@ -6,10 +6,41 @@ A circuit simulator with its own C++ solver, running in the browser.
 
 **[Try it live](https://alexkalamp.github.io/komvos/)**
 
-**Current state: Milestone 6 of 8.** You can draw a circuit of resistors, capacitors,
-inductors, diodes, NPN transistors and sources. Komvos shows its DC voltages and currents,
-plots how they change over time or with frequency, shows the equations behind every
-answer, and puts the circuit in a link. Large circuits and the full report come next.
+![Komvos solving a bridge, a rectifier and a filter](assets/demo.png)
+
+Draw a circuit of resistors, capacitors, inductors, diodes, NPN transistors and sources.
+Komvos shows its DC voltages and currents, plots how they change over time or with
+frequency, shows the equations behind every answer, and puts the circuit in a link.
+
+**[Read the report (PDF)](report/komvos-report.pdf)**: how the solver works, how accurate
+it is and how fast.
+
+**Current state: Milestone 7 of 8.** Installing the site and using it offline comes next.
+
+## How accurate is it?
+
+64 circuits, chosen before their results were seen, against ngspice 47:
+
+| Analysis | Circuits | Worst difference | Limit |
+|---|---|---|---|
+| DC | 26 | 1 part in a million | 0.1% |
+| Transient | 21 | 0.13% of the signal's range | 1% |
+| AC | 17 | 5 parts in 10 million | 0.1% |
+
+39 of them also have an exact formula, with much stricter limits. One misses: a source whose
+20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
+about it. Every result is listed for [DC](validation/results.md),
+[transients](validation/results-transient.md) and [AC](validation/results-ac.md).
+
+## Limits
+
+- **Diodes and transistors store no charge**, so fast switching and high-frequency gain are
+  not realistic. They also never break down, and are always at 27 °C.
+- ngspice was given the same ideal models. The table shows that the equations are solved
+  correctly, not that a circuit you build will behave the same.
+- Some circuits with nothing to limit a junction's current are refused, with an error.
+- There are no PNP transistors, MOSFETs, op-amps or digital parts yet.
+- Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
 ## Build and run
 
@@ -93,13 +124,9 @@ Q1 c b e   QX                           ; collector, base, emitter, model
 - Diodes and transistors are ideal models at 27 °C. They store no charge and never break
   down, so do not rely on them for fast switching or high frequencies.
 
-## Accuracy
+## Remaking the results
 
-[validation/results.md](validation/results.md) compares every validation circuit
-with exact formulas and ngspice, including misses.
-[validation/results-transient.md](validation/results-transient.md) does the same for
-waveforms, and [validation/results-ac.md](validation/results-ac.md) for AC sweeps. To
-rebuild them:
+The accuracy tables:
 
 ```sh
 python3 validation/make_reference.py        # needs ngspice
@@ -112,6 +139,12 @@ python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits
 ```
+
+Small circuits use a dense matrix. To test the sparse one on all of them, add
+`--komvos validation/komvos-sparse` to the three `validate` scripts, or set
+`KOMVOS=validation/komvos-sparse` for the random ones.
+
+The report and its measurements: see [report/README.md](report/README.md).
 
 See [docs/how-it-works.md](docs/how-it-works.md) for an explanation of the solver.
 

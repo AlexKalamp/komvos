@@ -39,5 +39,7 @@ A circuit simulator in the browser, with its own C++ solver compiled to WebAssem
 - Accuracy table: `python3 validation/validate.py` (`--write` saves it; `validation/make_reference.py` reruns ngspice)
 - Transient table: `python3 validation/validate_transient.py` (`--write` saves it; `validation/make_transient_reference.py` reruns ngspice; `validation/random_circuits.py` compares random circuits, `--junctions` adds diodes and transistors)
 - AC table: `python3 validation/validate_ac.py` (`--write` saves it; `validation/make_ac_reference.py` reruns ngspice; `validation/random_ac.py` compares random circuits)
+- Sparse solver on every circuit: add `--komvos validation/komvos-sparse` to the three `validate` scripts, or set `KOMVOS` to it for the random ones
+- Report: `python3 report/build.py` remakes the PDF from saved data. `report/README.md` lists the measuring scripts
 - Site: `cd web && npm run dev` (compiles the WebAssembly first)
 - Site tests: `cd web && npm test`, then `npm run build && npm run test:browser`
