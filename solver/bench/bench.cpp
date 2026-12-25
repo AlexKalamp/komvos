@@ -121,7 +121,10 @@ std::string bench_run(const std::string& netlist, const std::string& method) {
     const auto times = measure([&] {
         const ParseResult parsed = parse_netlist(netlist);
         if (!parsed.ok()) throw std::runtime_error("bad netlist");
-        unknowns = Mna(parsed.circuit).size();
+        // A transient with junctions also solves for the current of each capacitor.
+        const auto& parts = parsed.circuit.parts;
+        const bool junctions = std::any_of(parts.begin(), parts.end(), [](const auto& p) { return p.kind == PartKind::Diode || p.kind == PartKind::Npn; });
+        unknowns = Mna(parsed.circuit, junctions && transient_settings(parsed)).size();
         Status status = Status::Failed;
         if (auto run = transient_settings(parsed)) {
             run->checks = checks;

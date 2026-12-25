@@ -1,0 +1,434 @@
+[
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 50,
+  "step": 0.0001,
+  "status": "solved",
+  "error": 0.01778367176819622
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 100,
+  "step": 5e-05,
+  "status": "solved",
+  "error": 0.009071160817922244
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 200,
+  "step": 2.5e-05,
+  "status": "solved",
+  "error": 0.004582054303251806
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 400,
+  "step": 1.25e-05,
+  "status": "solved",
+  "error": 0.0023028602885937946
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 800,
+  "step": 6.25e-06,
+  "status": "solved",
+  "error": 0.0011544153100882806
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 1600,
+  "step": 3.125e-06,
+  "status": "solved",
+  "error": 0.0005779567412220806
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 3200,
+  "step": 1.5625e-06,
+  "status": "solved",
+  "error": 0.00028916538652497124
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 6400,
+  "step": 7.8125e-07,
+  "status": "solved",
+  "error": 0.00014462880780813676
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "euler",
+  "steps": 12800,
+  "step": 3.90625e-07,
+  "status": "solved",
+  "error": 7.232524497673896e-05
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 50,
+  "step": 0.0001,
+  "status": "solved",
+  "error": 0.004282340694124121
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 100,
+  "step": 5e-05,
+  "status": "solved",
+  "error": 0.0011593346537850568
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 200,
+  "step": 2.5e-05,
+  "status": "solved",
+  "error": 0.00030187319678004866
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 400,
+  "step": 1.25e-05,
+  "status": "solved",
+  "error": 7.703461062479589e-05
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 800,
+  "step": 6.25e-06,
+  "status": "solved",
+  "error": 1.9455372707816066e-05
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 1600,
+  "step": 3.125e-06,
+  "status": "solved",
+  "error": 4.8854054635703326e-06
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 3200,
+  "step": 1.5625e-06,
+  "status": "solved",
+  "error": 1.22076315126907e-06
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 6400,
+  "step": 7.8125e-07,
+  "status": "solved",
+  "error": 3.0181629920852464e-07
+ },
+ {
+  "circuit": "01-rc-charging",
+  "method": "trapezoidal",
+  "steps": 12800,
+  "step": 3.90625e-07,
+  "status": "solved",
+  "error": 7.172955949518284e-08
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 50,
+  "step": 2e-05,
+  "status": "solved",
+  "error": 0.30537593018396497
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 100,
+  "step": 1e-05,
+  "status": "solved",
+  "error": 0.19865880574261444
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 200,
+  "step": 5e-06,
+  "status": "solved",
+  "error": 0.11534751965355314
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 400,
+  "step": 2.5e-06,
+  "status": "solved",
+  "error": 0.062922809417378
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 800,
+  "step": 1.25e-06,
+  "status": "solved",
+  "error": 0.033165939963820716
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 1600,
+  "step": 6.25e-07,
+  "status": "solved",
+  "error": 0.017203262803275995
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 3200,
+  "step": 3.125e-07,
+  "status": "solved",
+  "error": 0.008763615339767654
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 6400,
+  "step": 1.5625e-07,
+  "status": "solved",
+  "error": 0.004423090400322673
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "euler",
+  "steps": 12800,
+  "step": 7.8125e-08,
+  "status": "solved",
+  "error": 0.0022219675930867755
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 50,
+  "step": 2e-05,
+  "status": "solved",
+  "error": 0.11146200984507919
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 100,
+  "step": 1e-05,
+  "status": "solved",
+  "error": 0.0322109741832698
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 200,
+  "step": 5e-06,
+  "status": "solved",
+  "error": 0.008260930800975032
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 400,
+  "step": 2.5e-06,
+  "status": "solved",
+  "error": 0.002079362296848996
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 800,
+  "step": 1.25e-06,
+  "status": "solved",
+  "error": 0.0005199027458368059
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 1600,
+  "step": 6.25e-07,
+  "status": "solved",
+  "error": 0.00012987774920539534
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 3200,
+  "step": 3.125e-07,
+  "status": "solved",
+  "error": 3.244618928807636e-05
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 6400,
+  "step": 1.5625e-07,
+  "status": "solved",
+  "error": 8.102055343651465e-06
+ },
+ {
+  "circuit": "03-rlc-underdamped",
+  "method": "trapezoidal",
+  "steps": 12800,
+  "step": 7.8125e-08,
+  "status": "solved",
+  "error": 2.0181477953235916e-06
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 50,
+  "step": 0.0001,
+  "status": "solved",
+  "error": 0.11939506293779997
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 100,
+  "step": 5e-05,
+  "status": "solved",
+  "error": 0.06322623573213336
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 200,
+  "step": 2.5e-05,
+  "status": "solved",
+  "error": 0.03251209406964956
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 400,
+  "step": 1.25e-05,
+  "status": "solved",
+  "error": 0.01645298324515724
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 800,
+  "step": 6.25e-06,
+  "status": "solved",
+  "error": 0.008281857405090461
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 1600,
+  "step": 3.125e-06,
+  "status": "solved",
+  "error": 0.004154815044627993
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 3200,
+  "step": 1.5625e-06,
+  "status": "solved",
+  "error": 0.0020810570854100006
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 6400,
+  "step": 7.8125e-07,
+  "status": "solved",
+  "error": 0.0010414355753454426
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "euler",
+  "steps": 12800,
+  "step": 3.90625e-07,
+  "status": "solved",
+  "error": 0.0005209443912886554
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 50,
+  "step": 0.0001,
+  "status": "solved",
+  "error": 0.014091253283212552
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 100,
+  "step": 5e-05,
+  "status": "solved",
+  "error": 0.006099868022770242
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 200,
+  "step": 2.5e-05,
+  "status": "solved",
+  "error": 0.0024256848466857705
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 400,
+  "step": 1.25e-05,
+  "status": "solved",
+  "error": 0.0007498005767573723
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 800,
+  "step": 6.25e-06,
+  "status": "solved",
+  "error": 0.00020811143587139838
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 1600,
+  "step": 3.125e-06,
+  "status": "solved",
+  "error": 5.4820838886291365e-05
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 3200,
+  "step": 1.5625e-06,
+  "status": "solved",
+  "error": 1.4083250780567935e-05
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 6400,
+  "step": 7.8125e-07,
+  "status": "solved",
+  "error": 3.5840436794949837e-06
+ },
+ {
+  "circuit": "06-rc-sine",
+  "method": "trapezoidal",
+  "steps": 12800,
+  "step": 3.90625e-07,
+  "status": "solved",
+  "error": 9.190527866934696e-07
+ }
+]

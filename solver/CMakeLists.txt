@@ -58,10 +58,12 @@ if(EMSCRIPTEN)
   return()
 endif()
 
-# The same benchmarks natively.
+# The same benchmarks natively, and the numerical experiments of report/.
 add_executable(komvos_bench EXCLUDE_FROM_ALL bench/bench.cpp)
 target_include_directories(komvos_bench PRIVATE src)
 target_link_libraries(komvos_bench PRIVATE komvos_solver komvos_options)
+add_executable(komvos_experiments EXCLUDE_FROM_ALL bench/experiments.cpp)
+target_link_libraries(komvos_experiments PRIVATE komvos_solver komvos_options)
 
 add_executable(komvos cli/main.cpp)
 target_link_libraries(komvos PRIVATE komvos_solver komvos_options)

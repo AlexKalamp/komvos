@@ -1,0 +1,70 @@
+{
+ "netlist": "* Voltage divider: 10 V across 1k and 3k\nV1 in 0 10\nR1 in out 1k\nR2 out 0 3k\n.end\n",
+ "unknowns": [
+  {
+   "name": "in",
+   "voltage": true,
+   "value": 10
+  },
+  {
+   "name": "out",
+   "voltage": true,
+   "value": 7.5
+  },
+  {
+   "name": "V1",
+   "voltage": false,
+   "value": -0.0025000000000000005
+  }
+ ],
+ "entries": [
+  {
+   "part": "V1",
+   "row": 0,
+   "column": 2,
+   "value": 1
+  },
+  {
+   "part": "V1",
+   "row": 2,
+   "column": 0,
+   "value": 1
+  },
+  {
+   "part": "R1",
+   "row": 0,
+   "column": 0,
+   "value": 0.001
+  },
+  {
+   "part": "R1",
+   "row": 1,
+   "column": 1,
+   "value": 0.001
+  },
+  {
+   "part": "R1",
+   "row": 0,
+   "column": 1,
+   "value": -0.001
+  },
+  {
+   "part": "R1",
+   "row": 1,
+   "column": 0,
+   "value": -0.001
+  },
+  {
+   "part": "R2",
+   "row": 1,
+   "column": 1,
+   "value": 0.0003333333333333333
+  },
+  {
+   "part": "V1",
+   "row": 2,
+   "column": 3,
+   "value": 10
+  }
+ ]
+}

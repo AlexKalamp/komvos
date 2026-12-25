@@ -1,0 +1,635 @@
+{
+ "machine": {
+  "processor": "Apple M1",
+  "system": "macOS 27.3",
+  "native_compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "wasm_compiler": "Emscripten 7.0.5-git",
+  "browser": "Chrome 159.0.8154.113"
+ },
+ "equations": [
+  {
+   "kind": "ladder",
+   "size": 10,
+   "method": "dense",
+   "unknowns": 12,
+   "stored": 144,
+   "samples": 9,
+   "median": 7.43024e-07,
+   "fastest": 6.45902e-07,
+   "slowest": 1.27958e-06
+  },
+  {
+   "kind": "ladder",
+   "size": 30,
+   "method": "dense",
+   "unknowns": 32,
+   "stored": 1024,
+   "samples": 9,
+   "median": 3.34745e-06,
+   "fastest": 3.28639e-06,
+   "slowest": 3.44246e-06
+  },
+  {
+   "kind": "ladder",
+   "size": 100,
+   "method": "dense",
+   "unknowns": 102,
+   "stored": 10404,
+   "samples": 9,
+   "median": 4.06411e-05,
+   "fastest": 4.06207e-05,
+   "slowest": 4.07793e-05
+  },
+  {
+   "kind": "ladder",
+   "size": 300,
+   "method": "dense",
+   "unknowns": 302,
+   "stored": 91204,
+   "samples": 9,
+   "median": 0.000377133,
+   "fastest": 0.000375061,
+   "slowest": 0.000382713
+  },
+  {
+   "kind": "ladder",
+   "size": 1000,
+   "method": "dense",
+   "unknowns": 1002,
+   "stored": 1004004,
+   "samples": 9,
+   "median": 0.00416275,
+   "fastest": 0.00414277,
+   "slowest": 0.00467828
+  },
+  {
+   "kind": "grid",
+   "size": 3,
+   "method": "dense",
+   "unknowns": 11,
+   "stored": 121,
+   "samples": 9,
+   "median": 6.2194e-07,
+   "fastest": 6.21052e-07,
+   "slowest": 6.24308e-07
+  },
+  {
+   "kind": "grid",
+   "size": 5,
+   "method": "dense",
+   "unknowns": 27,
+   "stored": 729,
+   "samples": 9,
+   "median": 3.02921e-06,
+   "fastest": 3.02648e-06,
+   "slowest": 3.05591e-06
+  },
+  {
+   "kind": "grid",
+   "size": 10,
+   "method": "dense",
+   "unknowns": 102,
+   "stored": 10404,
+   "samples": 9,
+   "median": 4.92694e-05,
+   "fastest": 4.87374e-05,
+   "slowest": 5.03496e-05
+  },
+  {
+   "kind": "grid",
+   "size": 17,
+   "method": "dense",
+   "unknowns": 291,
+   "stored": 84681,
+   "samples": 9,
+   "median": 0.000457659,
+   "fastest": 0.000457448,
+   "slowest": 0.000460248
+  },
+  {
+   "kind": "grid",
+   "size": 30,
+   "method": "dense",
+   "unknowns": 902,
+   "stored": 813604,
+   "samples": 9,
+   "median": 0.00589565,
+   "fastest": 0.00589163,
+   "slowest": 0.00592189
+  },
+  {
+   "kind": "ladder",
+   "size": 10,
+   "method": "sparse-first",
+   "unknowns": 12,
+   "stored": 34,
+   "samples": 9,
+   "median": 6.16895e-06,
+   "fastest": 6.15883e-06,
+   "slowest": 6.17615e-06
+  },
+  {
+   "kind": "ladder",
+   "size": 30,
+   "method": "sparse-first",
+   "unknowns": 32,
+   "stored": 94,
+   "samples": 9,
+   "median": 1.55122e-05,
+   "fastest": 1.54431e-05,
+   "slowest": 1.55363e-05
+  },
+  {
+   "kind": "ladder",
+   "size": 100,
+   "method": "sparse-first",
+   "unknowns": 102,
+   "stored": 304,
+   "samples": 9,
+   "median": 4.89649e-05,
+   "fastest": 4.89108e-05,
+   "slowest": 5.02469e-05
+  },
+  {
+   "kind": "ladder",
+   "size": 300,
+   "method": "sparse-first",
+   "unknowns": 302,
+   "stored": 904,
+   "samples": 9,
+   "median": 0.000148706,
+   "fastest": 0.000148208,
+   "slowest": 0.000149782
+  },
+  {
+   "kind": "ladder",
+   "size": 1000,
+   "method": "sparse-first",
+   "unknowns": 1002,
+   "stored": 3004,
+   "samples": 9,
+   "median": 0.000551763,
+   "fastest": 0.000545453,
+   "slowest": 0.000576122
+  },
+  {
+   "kind": "ladder",
+   "size": 3000,
+   "method": "sparse-first",
+   "unknowns": 3002,
+   "stored": 9004,
+   "samples": 9,
+   "median": 0.00157877,
+   "fastest": 0.00157689,
+   "slowest": 0.00158449
+  },
+  {
+   "kind": "ladder",
+   "size": 10000,
+   "method": "sparse-first",
+   "unknowns": 10002,
+   "stored": 30004,
+   "samples": 9,
+   "median": 0.0056498,
+   "fastest": 0.00564332,
+   "slowest": 0.00571757
+  },
+  {
+   "kind": "grid",
+   "size": 3,
+   "method": "sparse-first",
+   "unknowns": 11,
+   "stored": 50,
+   "samples": 9,
+   "median": 7.80841e-06,
+   "fastest": 7.77735e-06,
+   "slowest": 7.95183e-06
+  },
+  {
+   "kind": "grid",
+   "size": 5,
+   "method": "sparse-first",
+   "unknowns": 27,
+   "stored": 186,
+   "samples": 9,
+   "median": 2.43707e-05,
+   "fastest": 2.4004e-05,
+   "slowest": 2.60948e-05
+  },
+  {
+   "kind": "grid",
+   "size": 10,
+   "method": "sparse-first",
+   "unknowns": 102,
+   "stored": 1219,
+   "samples": 9,
+   "median": 0.0001954,
+   "fastest": 0.000193593,
+   "slowest": 0.000202321
+  },
+  {
+   "kind": "grid",
+   "size": 17,
+   "method": "sparse-first",
+   "unknowns": 291,
+   "stored": 4734,
+   "samples": 9,
+   "median": 0.00090519,
+   "fastest": 0.000903046,
+   "slowest": 0.000908055
+  },
+  {
+   "kind": "grid",
+   "size": 30,
+   "method": "sparse-first",
+   "unknowns": 902,
+   "stored": 19809,
+   "samples": 9,
+   "median": 0.00408983,
+   "fastest": 0.00407275,
+   "slowest": 0.00424907
+  },
+  {
+   "kind": "grid",
+   "size": 55,
+   "method": "sparse-first",
+   "unknowns": 3027,
+   "stored": 95020,
+   "samples": 9,
+   "median": 0.0233066,
+   "fastest": 0.0230856,
+   "slowest": 0.0242844
+  },
+  {
+   "kind": "grid",
+   "size": 100,
+   "method": "sparse-first",
+   "unknowns": 10002,
+   "stored": 432071,
+   "samples": 9,
+   "median": 0.138697,
+   "fastest": 0.137737,
+   "slowest": 0.140789
+  },
+  {
+   "kind": "ladder",
+   "size": 10,
+   "method": "sparse",
+   "unknowns": 12,
+   "stored": 34,
+   "samples": 9,
+   "median": 5.13886e-07,
+   "fastest": 5.13617e-07,
+   "slowest": 5.15504e-07
+  },
+  {
+   "kind": "ladder",
+   "size": 30,
+   "method": "sparse",
+   "unknowns": 32,
+   "stored": 94,
+   "samples": 9,
+   "median": 1.26231e-06,
+   "fastest": 1.23379e-06,
+   "slowest": 1.4055e-06
+  },
+  {
+   "kind": "ladder",
+   "size": 100,
+   "method": "sparse",
+   "unknowns": 102,
+   "stored": 304,
+   "samples": 9,
+   "median": 3.95522e-06,
+   "fastest": 3.94021e-06,
+   "slowest": 4.08329e-06
+  },
+  {
+   "kind": "ladder",
+   "size": 300,
+   "method": "sparse",
+   "unknowns": 302,
+   "stored": 904,
+   "samples": 9,
+   "median": 1.11108e-05,
+   "fastest": 1.09974e-05,
+   "slowest": 1.12563e-05
+  },
+  {
+   "kind": "ladder",
+   "size": 1000,
+   "method": "sparse",
+   "unknowns": 1002,
+   "stored": 3004,
+   "samples": 9,
+   "median": 3.77697e-05,
+   "fastest": 3.76922e-05,
+   "slowest": 3.80774e-05
+  },
+  {
+   "kind": "ladder",
+   "size": 3000,
+   "method": "sparse",
+   "unknowns": 3002,
+   "stored": 9004,
+   "samples": 9,
+   "median": 0.000112827,
+   "fastest": 0.000112541,
+   "slowest": 0.00011724
+  },
+  {
+   "kind": "ladder",
+   "size": 10000,
+   "method": "sparse",
+   "unknowns": 10002,
+   "stored": 30004,
+   "samples": 9,
+   "median": 0.000392147,
+   "fastest": 0.000391137,
+   "slowest": 0.000397351
+  },
+  {
+   "kind": "grid",
+   "size": 3,
+   "method": "sparse",
+   "unknowns": 11,
+   "stored": 50,
+   "samples": 9,
+   "median": 5.64703e-07,
+   "fastest": 5.62921e-07,
+   "slowest": 5.7099e-07
+  },
+  {
+   "kind": "grid",
+   "size": 5,
+   "method": "sparse",
+   "unknowns": 27,
+   "stored": 186,
+   "samples": 9,
+   "median": 1.48646e-06,
+   "fastest": 1.48389e-06,
+   "slowest": 1.49307e-06
+  },
+  {
+   "kind": "grid",
+   "size": 10,
+   "method": "sparse",
+   "unknowns": 102,
+   "stored": 1219,
+   "samples": 9,
+   "median": 7.39307e-06,
+   "fastest": 7.3623e-06,
+   "slowest": 7.66366e-06
+  },
+  {
+   "kind": "grid",
+   "size": 17,
+   "method": "sparse",
+   "unknowns": 291,
+   "stored": 4734,
+   "samples": 9,
+   "median": 3.19583e-05,
+   "fastest": 3.19068e-05,
+   "slowest": 3.2283e-05
+  },
+  {
+   "kind": "grid",
+   "size": 30,
+   "method": "sparse",
+   "unknowns": 902,
+   "stored": 19809,
+   "samples": 9,
+   "median": 0.000171041,
+   "fastest": 0.000169734,
+   "slowest": 0.0001744
+  },
+  {
+   "kind": "grid",
+   "size": 55,
+   "method": "sparse",
+   "unknowns": 3027,
+   "stored": 95020,
+   "samples": 9,
+   "median": 0.00128826,
+   "fastest": 0.00128341,
+   "slowest": 0.00129294
+  },
+  {
+   "kind": "grid",
+   "size": 100,
+   "method": "sparse",
+   "unknowns": 10002,
+   "stored": 432071,
+   "samples": 9,
+   "median": 0.0091984,
+   "fastest": 0.00918024,
+   "slowest": 0.00922543
+  }
+ ],
+ "whole": [
+  {
+   "circuit": "transient/20-long-rc-line",
+   "method": "dense",
+   "unknowns": 47,
+   "stored": 0,
+   "samples": 9,
+   "median": 0.0346956,
+   "fastest": 0.0346443,
+   "slowest": 0.034955
+  },
+  {
+   "circuit": "transient/20-long-rc-line",
+   "method": "sparse",
+   "unknowns": 47,
+   "stored": 0,
+   "samples": 9,
+   "median": 0.017743,
+   "fastest": 0.0176377,
+   "slowest": 0.0181902
+  },
+  {
+   "circuit": "transient/21-diode-line",
+   "method": "dense",
+   "unknowns": 42,
+   "stored": 0,
+   "samples": 9,
+   "median": 0.0464762,
+   "fastest": 0.0463684,
+   "slowest": 0.0467436
+  },
+  {
+   "circuit": "transient/21-diode-line",
+   "method": "sparse",
+   "unknowns": 42,
+   "stored": 0,
+   "samples": 9,
+   "median": 0.022605,
+   "fastest": 0.0223991,
+   "slowest": 0.0228912
+  }
+ ],
+ "runs": [
+  {
+   "circuit": "circuits/09-r2r-ladder",
+   "native": {
+    "unknowns": 12,
+    "stored": 0,
+    "samples": 9,
+    "median": 1.64041e-05,
+    "fastest": 1.61454e-05,
+    "slowest": 1.69495e-05
+   },
+   "browser": {
+    "unknowns": 12,
+    "stored": 0,
+    "samples": 9,
+    "median": 1.56286e-05,
+    "fastest": 1.55133e-05,
+    "slowest": 1.57439e-05
+   },
+   "native_again": {
+    "unknowns": 12,
+    "stored": 0,
+    "samples": 9,
+    "median": 1.61316e-05,
+    "fastest": 1.60222e-05,
+    "slowest": 1.6208e-05
+   }
+  },
+  {
+   "circuit": "circuits/25-large-grid",
+   "native": {
+    "unknowns": 227,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.00108602,
+    "fastest": 0.00106026,
+    "slowest": 0.00115025
+   },
+   "browser": {
+    "unknowns": 227,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.00118182,
+    "fastest": 0.00117727,
+    "slowest": 0.00121818
+   },
+   "native_again": {
+    "unknowns": 227,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.00106348,
+    "fastest": 0.0010551,
+    "slowest": 0.00107058
+   }
+  },
+  {
+   "circuit": "transient/14-bridge-rectifier",
+   "native": {
+    "unknowns": 5,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.00840018,
+    "fastest": 0.00825388,
+    "slowest": 0.00895607
+   },
+   "browser": {
+    "unknowns": 5,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.00876667,
+    "fastest": 0.00866667,
+    "slowest": 0.0089
+   },
+   "native_again": {
+    "unknowns": 5,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.008238,
+    "fastest": 0.00820927,
+    "slowest": 0.00833019
+   }
+  },
+  {
+   "circuit": "transient/17-common-emitter",
+   "native": {
+    "unknowns": 9,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.00378045,
+    "fastest": 0.00375577,
+    "slowest": 0.00379345
+   },
+   "browser": {
+    "unknowns": 9,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.0035125,
+    "fastest": 0.0034875,
+    "slowest": 0.0035375
+   },
+   "native_again": {
+    "unknowns": 9,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.00380745,
+    "fastest": 0.00379808,
+    "slowest": 0.0038351
+   }
+  },
+  {
+   "circuit": "transient/21-diode-line",
+   "native": {
+    "unknowns": 42,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.022627,
+    "fastest": 0.0225225,
+    "slowest": 0.0234302
+   },
+   "browser": {
+    "unknowns": 42,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.0237,
+    "fastest": 0.0235,
+    "slowest": 0.0239
+   },
+   "native_again": {
+    "unknowns": 42,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.0225343,
+    "fastest": 0.0224474,
+    "slowest": 0.0227028
+   }
+  },
+  {
+   "circuit": "ac/08-butterworth-ladder",
+   "native": {
+    "unknowns": 7,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.000409001,
+    "fastest": 0.000404919,
+    "slowest": 0.00045225
+   },
+   "browser": {
+    "unknowns": 7,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.000460377,
+    "fastest": 0.000456604,
+    "slowest": 0.000492453
+   },
+   "native_again": {
+    "unknowns": 7,
+    "stored": 0,
+    "samples": 9,
+    "median": 0.000405819,
+    "fastest": 0.000405368,
+    "slowest": 0.000407754
+   }
+  }
+ ]
+}

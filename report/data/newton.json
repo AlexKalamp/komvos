@@ -1,0 +1,8244 @@
+{
+ "validation": [
+  {
+   "circuit": "12-diode-forward",
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "13-diode-reverse",
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "14-diode-faint",
+   "limited": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 14,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "15-diode-heavy",
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "16-bridge-rectifier",
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "17-diode-chain",
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "18-diodes-opposed",
+   "limited": {
+    "status": "solved",
+    "iterations": 28
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 28
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 28,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "19-npn-amplifier",
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "20-npn-saturated",
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "21-npn-off",
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "22-npn-backwards",
+   "limited": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 14,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "23-darlington",
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "24-long-tailed-pair",
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "circuit": "26-diode-grid",
+   "limited": {
+    "status": "solved",
+    "iterations": 13
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 13
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 13,
+    "help": "none"
+   },
+   "refused": false
+  }
+ ],
+ "random": [
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 16
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 16,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 22
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 17
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 43
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 15
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 15,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 19
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 77
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 19,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 17
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 17,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 14,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 16
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 16,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 13
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 18
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 18,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 15
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 15,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 17
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 17,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 33
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 17
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 28
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 16
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 16,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 14,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 22
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 13
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 13,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 86
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 22
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 14,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 31
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 15
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 15,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 87
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 42
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 25
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 52
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 16
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 16,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 13
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 13,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 15
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 55
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 15,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 20
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 16
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 16,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 40
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 16
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 53
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 16,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 19
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 15
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 18
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 18,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 43
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 34
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 19
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 52
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 17
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 17,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 1
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 13
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 23
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 16
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 16,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 94
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 14,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 33
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 89
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 65
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 14
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 15
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 71
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 17
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 98
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 17,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 31
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 45
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 10
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 10,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 23
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 13
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 100
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 13,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 17
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 70
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 17,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 11,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 12
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 12,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 11
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 7
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 7,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 14
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 5
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 5,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 6
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 6,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 3
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 3,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 9
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 9,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 2
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 2,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 8
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 8,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  },
+  {
+   "limited": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "plain": {
+    "status": "solved",
+    "iterations": 4
+   },
+   "normal": {
+    "status": "solved",
+    "iterations": 4,
+    "help": "none"
+   },
+   "refused": false
+  },
+  {
+   "limited": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "plain": {
+    "status": "failed",
+    "iterations": 0
+   },
+   "normal": {
+    "status": "failed",
+    "iterations": 0,
+    "help": "none"
+   },
+   "refused": true
+  }
+ ]
+}
