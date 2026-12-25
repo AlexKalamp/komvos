@@ -125,9 +125,9 @@ def newton_table(newton):
 
     validation = [[None if r[k]["status"] == "failed" else r[k]["iterations"] for k in ("limited", "plain", "normal")] for r in newton["validation"]]
     sets = {"Validation circuits": validation, "Random": [r for r in newton["random"] if r != "refused"], "Random, harsh": [r for r in newton["harsh"] if r != "refused"]}
-    both = [r for r in validation if None not in r[:2]]
-    if any(r[0] != r[1] for r in both):
-        sys.exit("limiting changed the number of iterations of a validation circuit; section 4.2 says that it does not")
+    changed = [r["circuit"] for r, v in zip(newton["validation"], validation) if None not in v[:2] and v[0] != v[1]]
+    if changed != ["35-voltage-regulator"]:
+        sys.exit(f"limiting changed the number of iterations of {changed}; section 4.2 names only the voltage regulator")
     header = ["", "Circuits", "Solved with limiting", "Solved without", "Solved with every aid", "Iterations with: median (most)", "Iterations without: median (most)"]
     return table(header, [row(t, r) for t, r in sets.items()], range(1, 7)), validation, sets["Random, harsh"]
 
@@ -199,6 +199,7 @@ def main():
         "spread_typical": share(median(spreads)), "spread_worst": share(max(spreads)),
         "orders_euler": listed(orders["euler"]), "orders_trapezoidal": listed(orders["trapezoidal"]),
         "newton_circuits": len(newton_validation), "newton_plain_failed": sum(r[1] is None for r in newton_validation),
+        **{f"regulator_{k}": next(r for r in newton["validation"] if r["circuit"] == "35-voltage-regulator")[k]["iterations"] for k in ("limited", "plain")},
         "harsh_total": f"{len(harsh):,}", "harsh_failed": sum(r[2] is None for r in harsh),
         "wave_steps": len(wave["times"]) - 1,
         **{k: machine[k] for k in ("processor", "system", "wasm_compiler", "browser")}, "native_compiler": machine["native_compiler"].split(" (")[0],

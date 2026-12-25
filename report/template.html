@@ -13,7 +13,7 @@
 
 <section class="abstract">
 <h2>Abstract</h2>
-<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, sources, diodes and NPN transistors. This report describes the method and measures it. {{n_circuits}} validation circuits, all chosen before their results were seen, agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. One circuit misses a much stricter limit against its exact formula, and is reported as such. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
+<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, sources, diodes, NPN transistors and ideal op-amps. This report describes the method and measures it. {{n_circuits}} validation circuits, all chosen before their results were seen, agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. One circuit misses a much stricter limit against its exact formula, and is reported as such. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
 </section>
 
 <section>
@@ -48,8 +48,13 @@
 <math display="block"><mrow><mi>i</mi><mo>=</mo><msub><mi>I</mi><mi>S</mi></msub><mrow><mo>(</mo><msup><mi>e</mi><mrow><mi>v</mi><mo>/</mo><mi>N</mi><msub><mi>V</mi><mi>T</mi></msub></mrow></msup><mo>−</mo><mn>1</mn><mo>)</mo></mrow></mrow></math>
 <p>The temperature is fixed at 27 °C. <b>Junctions store no charge in this model.</b> A real transistor switches off with a delay and loses gain at high frequency, and this one does neither.</p>
 
-<h3>3.4 Frequency response</h3>
-<p>For AC, the solver finds the DC state, replaces every junction by its tangent there, and solves one complex system per frequency, in which a capacitor has the admittance <i>jωC</i> and an inductor 1/<i>jωL</i>. The result holds for small signals only. Extra frequencies are added wherever a straight line between neighbours would miss the curve.</p>
+<h3>3.4 Op-amps</h3>
+<p>The op-amp is an ideal one with limits. Its output depends only on the difference <i>d</i> between its inputs, which carry no current:</p>
+<math display="block"><mrow><msub><mi>v</mi><mtext>out</mtext></msub><mo>=</mo><mi>M</mi><mo>+</mo><mi>H</mi><mspace width="0.15em"/><mi>tanh</mi><mo>(</mo><mi>G</mi><mi>d</mi><mo>/</mo><mi>H</mi><mo>)</mo></mrow></math>
+<p><i>G</i> is the gain, a million unless changed, <i>M</i> the middle of the two output limits and <i>H</i> half the distance between them. The output current is one more unknown, and returns through ground. <b>There are no supply pins, no limit on that current and no delay.</b></p>
+
+<h3>3.5 Frequency response</h3>
+<p>For AC, the solver finds the DC state, replaces every junction and op-amp by its tangent there, and solves one complex system per frequency, in which a capacitor has the admittance <i>jωC</i> and an inductor 1/<i>jωL</i>. The result holds for small signals only. Extra frequencies are added wherever a straight line between neighbours would miss the curve.</p>
 </section>
 
 <section>
@@ -62,9 +67,11 @@
 <h3>4.2 Newton's method and junction limiting</h3>
 <p>With junctions the equations are curved. Newton's method replaces each curve by its tangent, solves, and repeats. Two conditions must both hold before it stops: the voltages have settled, and the tangents give the currents of the real curves.</p>
 <p>The exponential makes the plain method fragile, because a tangent taken near 0 V can suggest several volts across a diode, where the current would be astronomical. Like SPICE, Komvos <i>limits</i> how far a junction may move in one iteration. If that is not enough it adds a small leak to every node and removes it in stages (gmin stepping), then raises the sources from zero (source stepping), then lets the circuit settle in imaginary time.</p>
-<p>Table {{tab_newton}} compares Newton with and without limiting, with the other aids switched off. On {{newton_plain_failed}} of the {{newton_circuits}} DC validation circuits with junctions, the plain method fails. Where both succeed they take the same number of iterations on every validation circuit, so limiting costs nothing there.</p>
+<p>Table {{tab_newton}} compares Newton with and without limiting, with the other aids switched off. On {{newton_plain_failed}} of the {{newton_circuits}} DC validation circuits with junctions, the plain method fails. Where both succeed they take the same number of iterations on every validation circuit but one, so limiting costs nothing there. The exception is a voltage regulator with an op-amp: {{regulator_limited}} iterations with limiting and {{regulator_plain}} without.</p>
 <p>Even with every aid, {{harsh_failed}} of the {{harsh_total}} harsh circuits remain unsolved. For those the user gets an error, which usually names the part in the way, and no numbers.</p>
 <div class="table"><p class="caption"><b>Table {{tab_newton}}.</b> DC circuits solved. The harsh set has up to six junctions between any nodes, often with nothing to limit their current.</p>{{table_newton}}</div>
+
+<p>Op-amps bring a different problem. With feedback to the + input, as in a Schmitt trigger, the equations have three solutions: the output at either limit, or balanced exactly in between. The balanced one satisfies every equation, but no real circuit stays there, just as a pencil does not stay on its tip. Komvos recognises such a state by the sign of a small determinant built from the gains around the loop, pushes the op-amp towards a limit and solves again. This is also why its oscillators start by themselves.</p>
 
 <h3>4.3 Choosing time steps</h3>
 <p>The first step, and the first after every corner of a pulse, uses backward Euler, which damps the false ringing that the trapezoidal method can show after a jump. All other steps are trapezoidal. After each step the solver estimates the error it made. If that is too large it discards the step and tries a shorter one, and if it is small the next step grows. It lands exactly on the corners of pulses (Figure {{fig_wave}}).</p>
@@ -88,6 +95,7 @@
 <h3>6.1 Method</h3>
 <p>There are {{n_circuits}} circuits: {{n_dc}} for DC, {{n_transient}} for transients and {{n_ac}} for AC. They include awkward cases, such as resistances a billion times apart, a resonance with a very sharp peak, and circuits with up to {{largest_unknowns}} unknowns. Each list was fixed before Komvos solved it, and nothing has been removed.</p>
 <p>Where a textbook formula exists, the results are compared with it to a strict limit. All circuits are also compared with ngspice, run with tight tolerances and the same parameters, temperature and starting conditions. The targets were set in advance: 0.1% for DC and AC, and 1% of the signal's peak-to-peak range for transients. The reference changed once: on a circuit with two very different speeds the programs differed by 2.8%, and the exact formula showed that ngspice's first step had been too long. It was then given ten times more steps, on every circuit.</p>
+<p>Two circuits, a Schmitt trigger and an oscillator, have an output that jumps in no time. There, a tiny difference in when it jumps is a full-size difference in voltage. For these two, a value also counts as right if the Komvos waveform has it within 0.01% of the run of that instant. This rule was set before their results were seen. It is why their errors in Appendix A are close to zero.</p>
 
 <h3>6.2 Results</h3>
 <div class="table"><p class="caption"><b>Table {{tab_accuracy}}.</b> Worst error over all circuits, voltages and currents, relative to the value or, for transients, to its range. Values near zero are held to a fixed limit instead, such as 10<sup>−15</sup> A, so the worst relative error may exceed the relative limit without a miss. Appendix A lists every circuit.</p>{{table_accuracy}}</div>
@@ -98,6 +106,7 @@
 <h3>6.3 Random circuits</h3>
 <p>Hand-picked circuits show only what their author thought of. Scripts therefore also generate circuits from fixed seeds and compare them with ngspice:</p>
 {{list_random}}
+<p>With feedback to the + input, an op-amp circuit can have several valid solutions, and two programs may pick different ones. Every op-amp answer at DC is therefore also put back into the circuit's equations by the test script, and none failed. "Refused" means that Komvos said it found no solution.</p>
 
 <h3>6.4 Error against step size</h3>
 <p>With step control switched off, the theory predicts how the error should shrink. Halving the step should halve the error of backward Euler, a first-order method, and quarter that of the trapezoidal method, a second-order one. Figure {{fig_steps}} confirms it for three circuits with exact formulas. The measured orders over the four finest halvings are {{orders_euler}} for backward Euler, and {{orders_trapezoidal}} for the trapezoidal method.</p>
@@ -129,17 +138,18 @@
 <ul>
 <li><b>No charge storage in junctions.</b> Switching speed and high-frequency gain of diode and transistor circuits are not realistic.</li>
 <li><b>Ideal models.</b> There is no breakdown, no series resistance and no temperature other than 27 °C. Komvos warns about voltages and currents that no real part would survive.</li>
+<li><b>The op-amp is ideal.</b> Real ones need time to change their output, and can deliver only some tens of milliamperes.</li>
 <li><b>Agreement is not realism.</b> ngspice was given the same ideal models. The comparison shows that the equations are solved correctly, not that a built circuit would behave the same.</li>
-<li><b>Not every circuit can be solved</b> (Table {{tab_newton}}). Some with junctions and nothing to limit the current are refused.</li>
+<li><b>Not every circuit can be solved</b> (Table {{tab_newton}}). Some with junctions and nothing to limit the current are refused, and so are a few tangled op-amp circuits.</li>
 <li><b>The error estimate is an estimate.</b> It covers rounding and unfinished iterations, not the error of the time steps, which is controlled step by step. A narrow AC resonance that leaves no trace at the frequencies tried first can be missed.</li>
-<li><b>Few parts.</b> There are no PNP transistors, MOSFETs, op-amps, transformers or digital parts.</li>
+<li><b>Few parts.</b> There are no PNP transistors, MOSFETs, transformers or digital parts.</li>
 <li><b>Speed was measured on one computer and one browser.</b> Safari, Firefox and real phones were not tested.</li>
 </ul>
 </section>
 
 <section>
 <h2>9. Conclusion</h2>
-<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next step for realism would be charge storage in the junctions, followed by a MOSFET and an ideal op-amp.</p>
+<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next step for realism would be charge storage in the junctions, followed by a MOSFET.</p>
 </section>
 
 <section>
