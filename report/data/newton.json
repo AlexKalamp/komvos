@@ -31,6 +31,34 @@
   { "circuit": "34-precision-diode", "limited": { "status": "solved", "iterations": 12 }, "plain": { "status": "solved", "iterations": 12 }, "normal": { "status": "solved", "iterations": 12, "help": "none" }, "refused": false
   },
   { "circuit": "35-voltage-regulator", "limited": { "status": "solved", "iterations": 4 }, "plain": { "status": "solved", "iterations": 28 }, "normal": { "status": "solved", "iterations": 4, "help": "none" }, "refused": false
+  },
+  { "circuit": "38-nmos-switch", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "solved", "iterations": 8 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
+  },
+  { "circuit": "39-nmos-off", "limited": { "status": "solved", "iterations": 3 }, "plain": { "status": "solved", "iterations": 3 }, "normal": { "status": "solved", "iterations": 3, "help": "none" }, "refused": false
+  },
+  { "circuit": "40-nmos-amplifier", "limited": { "status": "solved", "iterations": 4 }, "plain": { "status": "solved", "iterations": 5 }, "normal": { "status": "solved", "iterations": 4, "help": "none" }, "refused": false
+  },
+  { "circuit": "41-pmos-high-side", "limited": { "status": "solved", "iterations": 7 }, "plain": { "status": "solved", "iterations": 8 }, "normal": { "status": "solved", "iterations": 7, "help": "none" }, "refused": false
+  },
+  { "circuit": "42-diode-connected", "limited": { "status": "solved", "iterations": 3 }, "plain": { "status": "solved", "iterations": 6 }, "normal": { "status": "solved", "iterations": 3, "help": "none" }, "refused": false
+  },
+  { "circuit": "43-current-mirror", "limited": { "status": "solved", "iterations": 4 }, "plain": { "status": "solved", "iterations": 5 }, "normal": { "status": "solved", "iterations": 4, "help": "none" }, "refused": false
+  },
+  { "circuit": "44-cmos-inverter", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "solved", "iterations": 10 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
+  },
+  { "circuit": "45-cmos-nand", "limited": { "status": "solved", "iterations": 18 }, "plain": { "status": "solved", "iterations": 20 }, "normal": { "status": "solved", "iterations": 18, "help": "none" }, "refused": false
+  },
+  { "circuit": "46-nmos-backwards", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "solved", "iterations": 7 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
+  },
+  { "circuit": "47-source-follower", "limited": { "status": "solved", "iterations": 4 }, "plain": { "status": "solved", "iterations": 4 }, "normal": { "status": "solved", "iterations": 4, "help": "none" }, "refused": false
+  },
+  { "circuit": "48-differential-pair", "limited": { "status": "solved", "iterations": 7 }, "plain": { "status": "solved", "iterations": 7 }, "normal": { "status": "solved", "iterations": 7, "help": "none" }, "refused": false
+  },
+  { "circuit": "49-transmission-gate", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "solved", "iterations": 5 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
+  },
+  { "circuit": "50-current-sink", "limited": { "status": "solved", "iterations": 3 }, "plain": { "status": "solved", "iterations": 3 }, "normal": { "status": "solved", "iterations": 3, "help": "none" }, "refused": false
+  },
+  { "circuit": "51-depletion-limiter", "limited": { "status": "solved", "iterations": 5 }, "plain": { "status": "solved", "iterations": 4 }, "normal": { "status": "solved", "iterations": 5, "help": "none" }, "refused": false
   }
  ],
  "random": [
@@ -1027,7 +1055,7 @@
   ],
   [ 13, null, 13
   ],
-  [ 19, null, 19
+  [ 399, null, 399
   ],
   [ 17, null, 17
   ],
@@ -2411,7 +2439,7 @@
   ],
   [ 17, null, 17
   ],
-  [ 15, null, 15
+  [ 215, null, 215
   ],
   [ 11, 11, 11
   ],
@@ -4385,7 +4413,7 @@
   ],
   [ 11, null, 11
   ],
-  [ 19, null, 19
+  [ 43, null, 43
   ],
   [ 12, 20, 12
   ],
@@ -6077,7 +6105,7 @@
   ],
   [ 3, 3, 3
   ],
-  [ 12, null, 12
+  [ 54, null, 54
   ],
   [ null, null, null
   ],

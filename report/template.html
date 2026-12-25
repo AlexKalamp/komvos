@@ -13,7 +13,7 @@
 
 <section class="abstract">
 <h2>Abstract</h2>
-<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, sources, diodes, NPN transistors and ideal op-amps. This report describes the method and measures it. {{n_circuits}} validation circuits, all chosen before their results were seen, agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. One circuit misses a much stricter limit against its exact formula, and is reported as such. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
+<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, sources, diodes, NPN transistors, MOSFETs and ideal op-amps. This report describes the method and measures it. {{n_circuits}} validation circuits, all chosen before their results were seen, agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. One circuit misses a much stricter limit against its exact formula, and is reported as such. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
 </section>
 
 <section>
@@ -48,44 +48,50 @@
 <math display="block"><mrow><mi>i</mi><mo>=</mo><msub><mi>I</mi><mi>S</mi></msub><mrow><mo>(</mo><msup><mi>e</mi><mrow><mi>v</mi><mo>/</mo><mi>N</mi><msub><mi>V</mi><mi>T</mi></msub></mrow></msup><mo>−</mo><mn>1</mn><mo>)</mo></mrow></mrow></math>
 <p>The temperature is fixed at 27 °C. <b>Junctions store no charge in this model.</b> A real transistor switches off with a delay and loses gain at high frequency, and this one does neither.</p>
 
-<h3>3.4 Op-amps</h3>
+<h3>3.4 MOSFETs</h3>
+<p>The MOSFET follows the square law of Shichman and Hodges [7], which is level 1 in SPICE. For an NMOS, let <i>x</i> be the gate-to-source voltage less the threshold, and <i>y</i> the gate-to-drain voltage less the threshold, each replaced by zero if negative. The current from drain to source is</p>
+<math display="block"><mrow><msub><mi>i</mi><mi>D</mi></msub><mo>=</mo><mfrac><msub><mi>K</mi><mi>P</mi></msub><mn>2</mn></mfrac><mo>(</mo><msup><mi>x</mi><mn>2</mn></msup><mo>−</mo><msup><mi>y</mi><mn>2</mn></msup><mo>)</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>λ</mi><mo>|</mo><msub><mi>v</mi><mrow><mi>D</mi><mi>S</mi></mrow></msub><mo>|</mo><mo>)</mo></mrow></math>
+<p>plus a leak of 10<sup>−12</sup> S. This one formula covers the off state, the linear region, saturation and current in reverse. A PMOS is its mirror image. The body is joined to the source. <b>The model stores no charge and leaves out the diode that a real MOSFET has between source and drain</b>, which the user can draw beside it. That diode was switched off in ngspice too.</p>
+
+<h3>3.5 Op-amps</h3>
 <p>The op-amp is an ideal one with limits. Its output depends only on the difference <i>d</i> between its inputs, which carry no current:</p>
 <math display="block"><mrow><msub><mi>v</mi><mtext>out</mtext></msub><mo>=</mo><mi>M</mi><mo>+</mo><mi>H</mi><mspace width="0.15em"/><mi>tanh</mi><mo>(</mo><mi>G</mi><mi>d</mi><mo>/</mo><mi>H</mi><mo>)</mo></mrow></math>
 <p><i>G</i> is the gain, a million unless changed, <i>M</i> the middle of the two output limits and <i>H</i> half the distance between them. The output current is one more unknown, and returns through ground. <b>There are no supply pins, no limit on that current and no delay.</b></p>
 
-<h3>3.5 Frequency response</h3>
-<p>For AC, the solver finds the DC state, replaces every junction and op-amp by its tangent there, and solves one complex system per frequency, in which a capacitor has the admittance <i>jωC</i> and an inductor 1/<i>jωL</i>. The result holds for small signals only. Extra frequencies are added wherever a straight line between neighbours would miss the curve.</p>
+<h3>3.6 Frequency response</h3>
+<p>For AC, the solver finds the DC state, replaces every diode, transistor and op-amp by its tangent there, and solves one complex system per frequency, in which a capacitor has the admittance <i>jωC</i> and an inductor 1/<i>jωL</i>. The result holds for small signals only. Extra frequencies are added wherever a straight line between neighbours would miss the curve.</p>
 </section>
 
 <section>
 <h2>4. Solver</h2>
 <h3>4.1 Dense and sparse elimination</h3>
 <p>The first version stored the whole matrix and factored it with partial pivoting. That code remains, as the reference for tests and as the default up to 40 unknowns. But a node usually touches only a few parts, so most of a large matrix is zero. In the {{grid_unknowns}}-unknown grid of section 7, {{grid_zero}} of the dense matrix never needs to be stored, even after elimination has filled some zeros in.</p>
-<p>The sparse solver stores the other numbers only. Eliminating in a poor order creates many new ones, so it uses Markowitz's rule [7]: prefer the pivot whose row and column are shortest, as long as it is at least a tenth of the largest number in its row. Finding this order is slow, but the pattern of zeros stays the same through a whole transient or sweep. The order is therefore kept and only the numbers are worked out again. If a pivot becomes too small, a new order is chosen.</p>
+<p>The sparse solver stores the other numbers only. Eliminating in a poor order creates many new ones, so it uses Markowitz's rule [8]: prefer the pivot whose row and column are shortest, as long as it is at least a tenth of the largest number in its row. Finding this order is slow, but the pattern of zeros stays the same through a whole transient or sweep. The order is therefore kept and only the numbers are worked out again. If a pivot becomes too small, a new order is chosen.</p>
 <p>The looser choice of pivots costs some rounding. The solver makes up for it with one round of <i>iterative refinement</i>: it computes what the equations still miss, solves for that with the same factors, and adds it.</p>
 
-<h3>4.2 Newton's method and junction limiting</h3>
-<p>With junctions the equations are curved. Newton's method replaces each curve by its tangent, solves, and repeats. Two conditions must both hold before it stops: the voltages have settled, and the tangents give the currents of the real curves.</p>
+<h3>4.2 Newton's method and limiting</h3>
+<p>With diodes and transistors the equations are curved. Newton's method replaces each curve by its tangent, solves, and repeats. Two conditions must both hold before it stops: the voltages have settled, and the tangents give the currents of the real curves.</p>
 <p>The exponential makes the plain method fragile, because a tangent taken near 0 V can suggest several volts across a diode, where the current would be astronomical. Like SPICE, Komvos <i>limits</i> how far a junction may move in one iteration. If that is not enough it adds a small leak to every node and removes it in stages (gmin stepping), then raises the sources from zero (source stepping), then lets the circuit settle in imaginary time.</p>
-<p>Table {{tab_newton}} compares Newton with and without limiting, with the other aids switched off. On {{newton_plain_failed}} of the {{newton_circuits}} DC validation circuits with junctions, the plain method fails. Where both succeed they take the same number of iterations on every validation circuit but one, so limiting costs nothing there. The exception is a voltage regulator with an op-amp: {{regulator_limited}} iterations with limiting and {{regulator_plain}} without.</p>
+<p>Table {{tab_newton}} compares Newton with and without limiting, with the other aids switched off. On {{newton_plain_failed}} of the {{newton_circuits}} DC validation circuits with diodes or transistors, the plain method fails. All of these have junctions. Where both succeed on a circuit with junctions, they take the same number of iterations every time but once, so limiting costs nothing there. The exception is a voltage regulator with an op-amp: {{regulator_limited}} iterations with limiting and {{regulator_plain}} without. A MOSFET's curve is a parabola and far gentler, but it is flat below the threshold, where a tangent says nothing about what follows. Limiting its gate saves iterations on {{mosfet_fewer}} of the {{mosfet_circuits}} circuits whose only curved parts are MOSFETs, and costs one more on {{mosfet_more}}.</p>
 <p>Even with every aid, {{harsh_failed}} of the {{harsh_total}} harsh circuits remain unsolved. For those the user gets an error, which usually names the part in the way, and no numbers.</p>
 <div class="table"><p class="caption"><b>Table {{tab_newton}}.</b> DC circuits solved. The harsh set has up to six junctions between any nodes, often with nothing to limit their current.</p>{{table_newton}}</div>
 
 <p>Op-amps bring a different problem. With feedback to the + input, as in a Schmitt trigger, the equations have three solutions: the output at either limit, or balanced exactly in between. The balanced one satisfies every equation, but no real circuit stays there, just as a pencil does not stay on its tip. Komvos recognises such a state by the sign of a small determinant built from the gains around the loop, pushes the op-amp towards a limit and solves again. This is also why its oscillators start by themselves.</p>
+<p>Transistors can balance too, in a latch. There Komvos imagines the same small capacitance at every node and repeats one step of backward Euler on a disturbance of the solution, for a range of step lengths. A disturbance that keeps its shape and grows shows that the state would not last. The solver then follows it to a state that does, and warns that the circuit has more than one.</p>
 
 <h3>4.3 Choosing time steps</h3>
 <p>The first step, and the first after every corner of a pulse, uses backward Euler, which damps the false ringing that the trapezoidal method can show after a jump. All other steps are trapezoidal. After each step the solver estimates the error it made. If that is too large it discards the step and tries a shorter one, and if it is small the next step grows. It lands exactly on the corners of pulses (Figure {{fig_wave}}).</p>
 <figure>{{figure_wave}}<figcaption><b>Figure {{fig_wave}}.</b> A 1 kΩ, 100 nF circuit driven by a pulse train: {{wave_steps}} steps, each drawn as a dot at its length.</figcaption></figure>
 
 <h3>4.4 When is an answer accepted?</h3>
-<p>Every result carries a status: solved, warning or failed. Three checks decide it. The answer must satisfy the equations; the currents at each node, added up part by part without using the matrix, must balance; and the estimated effect of rounding must be small. The last uses Higham's estimator [8], which needs only a few extra solves. Above one part in a million it gives a warning, and above 0.1% the result is withheld.</p>
+<p>Every result carries a status: solved, warning or failed. Three checks decide it. The answer must satisfy the equations; the currents at each node, added up part by part without using the matrix, must balance; and the estimated effect of rounding must be small. The last uses Higham's estimator [9], which needs only a few extra solves. Above one part in a million it gives a warning, and above 0.1% the result is withheld.</p>
 </section>
 
 <section>
 <h2>5. Software design</h2>
-<p>The solver is a library that takes a netlist and returns numbers. It knows nothing about the screen (Figure {{fig_architecture}}). The same source builds as a native program, for tests with address and undefined-behaviour sanitizers, and through Emscripten as WebAssembly [9]. In the browser it runs in a Web Worker, so a long calculation never freezes the page and can be cancelled. After the first visit a service worker keeps the site on the device, so it also works without a connection.</p>
+<p>The solver is a library that takes a netlist and returns numbers. It knows nothing about the screen (Figure {{fig_architecture}}). The same source builds as a native program, for tests with address and undefined-behaviour sanitizers, and through Emscripten as WebAssembly [10]. In the browser it runs in a Web Worker, so a long calculation never freezes the page and can be cancelled. After the first visit a service worker keeps the site on the device, so it also works without a connection.</p>
 <figure>{{figure_architecture}}<figcaption><b>Figure {{fig_architecture}}.</b> The parts of Komvos.</figcaption></figure>
-<p>An automatic test runs the validation circuits through both builds. Linear circuits must agree to 1 part in 10<sup>12</sup>. For transients with junctions the waves are compared at the same moments instead, because the two builds use different exponential functions, whose last digits may differ and shift the time steps slightly.</p>
+<p>An automatic test runs the validation circuits through both builds. Linear circuits must agree to 1 part in 10<sup>12</sup>. For transients with curved parts the waves are compared at the same moments instead, because the two builds use different exponential functions, whose last digits may differ and shift the time steps slightly.</p>
 <p>The code that fills the matrix can also list what each part added. <i>Show the maths</i> uses that list, so the table on the screen cannot drift away from what was solved (Figure {{fig_maths}}).</p>
 <figure>{{picture_maths}}<figcaption><b>Figure {{fig_maths}}.</b> The equations of the divider in Table {{tab_equations}}, as shown on the site, which names the nodes itself.</figcaption></figure>
 </section>
@@ -101,7 +107,7 @@
 <div class="table"><p class="caption"><b>Table {{tab_accuracy}}.</b> Worst error over all circuits, voltages and currents, relative to the value or, for transients, to its range. Values near zero are held to a fixed limit instead, such as 10<sup>−15</sup> A, so the worst relative error may exceed the relative limit without a miss. Appendix A lists every circuit.</p>{{table_accuracy}}</div>
 <figure>{{figure_accuracy}}<figcaption><b>Figure {{fig_accuracy}}.</b> Worst difference from ngspice for each circuit, in the order of Appendix A. Exact agreement is drawn at the left edge.</figcaption></figure>
 <p><b>The known miss.</b> The DC circuit <i>10-extreme-values</i> has a source that delivers 20 nA, which the solver finds as the difference between terms of 10 A. Neighbouring double-precision numbers near 10 V are 1.8&nbsp;×&nbsp;10<sup>−15</sup>&nbsp;V apart, which is already 9 parts in 10<sup>8</sup> of that current. The result misses the limit of 1 part in 10<sup>9</sup>. Komvos marks it with a warning, and the limit was not changed.</p>
-<p><b>Circuits with junctions</b> differ from ngspice by a few parts in 10 million, far more than from their exact answers. This is about what the slightly older value of the Boltzmann constant in ngspice {{ngspice}} would cause.</p>
+<p><b>Circuits with diodes and NPN transistors</b> differ from ngspice by a few parts in 10 million, far more than from their exact answers. This is about what the slightly older value of the Boltzmann constant in ngspice {{ngspice}} would cause.</p>
 
 <h3>6.3 Random circuits</h3>
 <p>Hand-picked circuits show only what their author thought of. Scripts therefore also generate circuits from fixed seeds and compare them with ngspice:</p>
@@ -129,27 +135,28 @@
 <div class="table"><p class="caption"><b>Table {{tab_whole}}.</b> Complete transients, from netlist text to waveforms.</p>{{table_whole}}</div>
 
 <h3>7.2 Native against WebAssembly</h3>
-<p>The browser takes {{ratio_low}} to {{ratio_high}} times as long (Table {{tab_native}}). Native runs before and after the browser's agree within {{native_drift}}, so differences of a few percent mean little. A study of larger programs [10] found WebAssembly about 1.5 times slower on average. Two things may explain the smaller gap here, though we did not test them: the solver spends its time in short loops over numbers, and the native build gives up combined multiply-and-add instructions so that both builds round alike. The browser figures also exclude loading, and the first runs, during which Chrome is still optimising the code.</p>
+<p>The browser takes {{ratio_low}} to {{ratio_high}} times as long (Table {{tab_native}}). Native runs before and after the browser's agree within {{native_drift}}, so differences of a few percent mean little. A study of larger programs [11] found WebAssembly about 1.5 times slower on average. Two things may explain the smaller gap here, though we did not test them: the solver spends its time in short loops over numbers, and the native build gives up combined multiply-and-add instructions so that both builds round alike. The browser figures also exclude loading, and the first runs, during which Chrome is still optimising the code.</p>
 <div class="table"><p class="caption"><b>Table {{tab_native}}.</b> The same work natively and in {{browser}}, in a Web Worker. The small print gives the fastest and slowest of nine.</p>{{table_native}}</div>
 </section>
 
 <section>
 <h2>8. Limitations</h2>
 <ul>
-<li><b>No charge storage in junctions.</b> Switching speed and high-frequency gain of diode and transistor circuits are not realistic.</li>
+<li><b>No charge storage in diodes and transistors.</b> Switching speed and high-frequency gain of such circuits are not realistic.</li>
 <li><b>Ideal models.</b> There is no breakdown, no series resistance and no temperature other than 27 °C. Komvos warns about voltages and currents that no real part would survive.</li>
+<li><b>The MOSFET is a textbook one.</b> It has no diode between source and drain unless one is drawn, no current below its threshold and no body effect. It does not describe the very small transistors of modern chips.</li>
 <li><b>The op-amp is ideal.</b> Real ones need time to change their output, and can deliver only some tens of milliamperes.</li>
 <li><b>Agreement is not realism.</b> ngspice was given the same ideal models. The comparison shows that the equations are solved correctly, not that a built circuit would behave the same.</li>
 <li><b>Not every circuit can be solved</b> (Table {{tab_newton}}). Some with junctions and nothing to limit the current are refused, and so are a few tangled op-amp circuits.</li>
 <li><b>The error estimate is an estimate.</b> It covers rounding and unfinished iterations, not the error of the time steps, which is controlled step by step. A narrow AC resonance that leaves no trace at the frequencies tried first can be missed.</li>
-<li><b>Few parts.</b> There are no PNP transistors, MOSFETs, transformers or digital parts.</li>
+<li><b>Few parts.</b> There are no PNP transistors, transformers or digital parts.</li>
 <li><b>Speed was measured on one computer and one browser.</b> Safari, Firefox and real phones were not tested.</li>
 </ul>
 </section>
 
 <section>
 <h2>9. Conclusion</h2>
-<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next step for realism would be charge storage in the junctions, followed by a MOSFET.</p>
+<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next step for realism would be charge storage in diodes and transistors, which sets how fast real ones switch.</p>
 </section>
 
 <section>
@@ -166,6 +173,7 @@
 <li><i>EEcircuit</i>, a circuit simulator in the browser based on ngspice. github.com/eelab-dev/EEcircuit</li>
 <li>C.-W. Ho, A. E. Ruehli and P. A. Brennan, "The modified nodal approach to network analysis", <i>IEEE Transactions on Circuits and Systems</i>, vol. 22, no. 6, pp. 504–509, 1975.</li>
 <li>J. J. Ebers and J. L. Moll, "Large-signal behavior of junction transistors", <i>Proceedings of the IRE</i>, vol. 42, no. 12, pp. 1761–1772, 1954.</li>
+<li>H. Shichman and D. A. Hodges, "Modeling and simulation of insulated-gate field-effect transistor switching circuits", <i>IEEE Journal of Solid-State Circuits</i>, vol. 3, no. 3, pp. 285–289, 1968.</li>
 <li>H. M. Markowitz, "The elimination form of the inverse and its application to linear programming", <i>Management Science</i>, vol. 3, no. 3, pp. 255–269, 1957.</li>
 <li>N. J. Higham, "FORTRAN codes for estimating the one-norm of a real or complex matrix, with applications to condition estimation", <i>ACM Transactions on Mathematical Software</i>, vol. 14, no. 4, pp. 381–396, 1988.</li>
 <li>A. Haas et al., "Bringing the web up to speed with WebAssembly", <i>Proceedings of PLDI 2017</i>, pp. 185–200, 2017.</li>

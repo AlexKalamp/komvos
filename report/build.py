@@ -22,6 +22,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
 
+# DC validation circuits whose only curved parts are MOSFETs.
+MOSFETS = {p.stem for p in (ROOT / "validation" / "circuits").glob("*.cir")
+           if {line[0].upper() for line in p.read_text().splitlines() if line} & set("DQXM") == {"M"}}
+
+
 def data(name):
     return json.loads((HERE / "data" / f"{name}.json").read_text())
 
@@ -125,9 +130,11 @@ def newton_table(newton):
 
     validation = [[None if r[k]["status"] == "failed" else r[k]["iterations"] for k in ("limited", "plain", "normal")] for r in newton["validation"]]
     sets = {"Validation circuits": validation, "Random": [r for r in newton["random"] if r != "refused"], "Random, harsh": [r for r in newton["harsh"] if r != "refused"]}
-    changed = [r["circuit"] for r, v in zip(newton["validation"], validation) if None not in v[:2] and v[0] != v[1]]
+    changed = [r["circuit"] for r, v in zip(newton["validation"], validation) if None not in v[:2] and v[0] != v[1] and r["circuit"] not in MOSFETS]
     if changed != ["35-voltage-regulator"]:
         sys.exit(f"limiting changed the number of iterations of {changed}; section 4.2 names only the voltage regulator")
+    if any(v[1] is None or v[0] > v[1] + 1 for r, v in zip(newton["validation"], validation) if r["circuit"] in MOSFETS):
+        sys.exit("limiting cost a MOSFET circuit more than one iteration, or one needs it; section 4.2 says otherwise")
     header = ["", "Circuits", "Solved with limiting", "Solved without", "Solved with every aid", "Iterations with: median (most)", "Iterations without: median (most)"]
     return table(header, [row(t, r) for t, r in sets.items()], range(1, 7)), validation, sets["Random, harsh"]
 
@@ -137,6 +144,7 @@ def main():
     dc, transient, ac = acc
     equations, runs, machine = timings["equations"], timings["runs"], timings["machine"]
     newton_html, newton_validation, harsh = newton_table(newton)
+    mosfets = [v for r, v in zip(newton["validation"], newton_validation) if r["circuit"] in MOSFETS]
 
     def timing(kind, method):
         return [r for r in equations if r["kind"] == kind and r["method"] == method]
@@ -200,6 +208,7 @@ def main():
         "orders_euler": listed(orders["euler"]), "orders_trapezoidal": listed(orders["trapezoidal"]),
         "newton_circuits": len(newton_validation), "newton_plain_failed": sum(r[1] is None for r in newton_validation),
         **{f"regulator_{k}": next(r for r in newton["validation"] if r["circuit"] == "35-voltage-regulator")[k]["iterations"] for k in ("limited", "plain")},
+        "mosfet_circuits": len(mosfets), "mosfet_fewer": sum(v[0] < v[1] for v in mosfets), "mosfet_more": {1: "one", 2: "two", 3: "three"}[sum(v[0] > v[1] for v in mosfets)],
         "harsh_total": f"{len(harsh):,}", "harsh_failed": sum(r[2] is None for r in harsh),
         "wave_steps": len(wave["times"]) - 1,
         **{k: machine[k] for k in ("processor", "system", "wasm_compiler", "browser")}, "native_compiler": machine["native_compiler"].split(" (")[0],

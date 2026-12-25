@@ -10,13 +10,15 @@ takes a few minutes and needs ngspice.
 The circuits were chosen before any result was seen:
   step size   three validation circuits with an exact formula: a decay, a
               ringing and a sine
-  Newton      every DC validation circuit with a diode or transistor, and the DC
+  Newton      every DC validation circuit with a diode or transistor (an NPN or
+              a MOSFET), and the DC
               state of the first 500 circuits of validation/random_circuits.py,
               and 3000 harsher ones: up to six junctions between any nodes, often
               with nothing to limit their current
 """
 
 import json
+import os
 import random
 import re
 import subprocess
@@ -82,7 +84,7 @@ def newton():
     validation = []
     for path in sorted((ROOT / "validation" / "circuits").glob("*.cir")):
         netlist = path.read_text()
-        if re.search(r"^[DQ]", netlist, re.MULTILINE | re.IGNORECASE):
+        if re.search(r"^[DQM]", netlist, re.MULTILINE | re.IGNORECASE):
             validation.append({"circuit": path.stem, **run(netlist, "newton")})
     with ThreadPoolExecutor(6) as pool:
         moderate = list(pool.map(lambda seed: run(make_circuit(seed, True)[0], "newton"), range(RANDOM)))
@@ -106,10 +108,14 @@ def wave():
 def compare_random():
     """Each script ends with a summary that starts with the number of circuits."""
     scripts = {"linear": ["random_circuits.py"], "junctions": ["random_circuits.py", "--junctions"],
-               "ac": ["random_ac.py"], "opamps": ["random_opamps.py"]}
+               "ac": ["random_ac.py"], "opamps": ["random_opamps.py"], "mosfets": ["random_mosfets.py"]}
+
+    environment = {**os.environ, "KOMVOS": str(PROGRAM.with_name("komvos"))}
 
     def summary(command):
-        done = subprocess.run([sys.executable, *command], cwd=ROOT / "validation", capture_output=True, text=True)
+        done = subprocess.run([sys.executable, *command], cwd=ROOT / "validation", capture_output=True, text=True, env=environment)
+        if "against ngspice" not in done.stdout:
+            sys.exit(f"{command[0]} stopped early: {done.stderr}")
         lines = done.stdout.strip().splitlines()
         start = max(i for i, line in enumerate(lines) if "against ngspice" in line)
         return "; ".join(line.strip() for line in lines[start:])
