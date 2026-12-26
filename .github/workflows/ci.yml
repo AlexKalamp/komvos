@@ -29,10 +29,12 @@ jobs:
           python3 validation/validate.py
           python3 validation/validate_transient.py
           python3 validation/validate_ac.py
+          python3 validation/validate_sweeps.py
           # Again with the sparse solver for every circuit, however small.
           python3 validation/validate.py --komvos validation/komvos-sparse
           python3 validation/validate_transient.py --komvos validation/komvos-sparse
           python3 validation/validate_ac.py --komvos validation/komvos-sparse
+          python3 validation/validate_sweeps.py --komvos validation/komvos-sparse
 
       - name: Build the site and test it
         working-directory: web
