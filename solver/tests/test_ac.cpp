@@ -244,3 +244,22 @@ TEST_CASE("AC on netlist lines") {
         CHECK_FALSE(parse_netlist("V1 a 0 5\n" + bad + "\n").ok());
     }
 }
+
+TEST_CASE("AC where no current flows") {
+    std::mt19937_64 random(1);
+    std::uniform_real_distribution<double> decade(1.0, 5.0), level(0.1, 20.0);
+    const auto ohms = [&] { return std::to_string(std::pow(10.0, decade(random))); };
+    for (int i = 0; i < 200; ++i) {
+        const std::string v = std::to_string(level(random));
+        const std::string netlist = "V1 a 0 AC " + v + "\nR1 a b " + ohms() + "\nR2 b c " + ohms() + "\nC1 b d 1u\n.ac dec 3 1 1meg\n";
+        CAPTURE(netlist);
+        const auto r = run(netlist);
+        // A capacitor that conducts many thousand times better than the resistor feeding it costs
+        // digits, and then a warning is right. A refusal is not.
+        REQUIRE(r.status != Status::Failed);
+        for (const char* node : {"b", "c", "d"})
+            for (const Complex& z : volts(r, node)) CHECK(std::abs(z - std::stod(v)) <= std::max(1e-12, r.estimated_error) * std::stod(v));
+        for (const auto& part : r.currents)
+            for (const Complex& z : part) CHECK(std::abs(z) <= 1e-6 * std::stod(v) / 1e5);
+    }
+}

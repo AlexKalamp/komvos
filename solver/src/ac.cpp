@@ -223,6 +223,23 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     }
     if (!passed) return fail(Code::Inaccurate, "the solution does not satisfy the circuit equations closely enough" + at + advice);
     point.estimated_error = lu.error_bound(bound, scale);
+    if (!(point.estimated_error <= settings.fail_error)) {
+        const auto error = [&](bool of_volts) {
+            for (std::size_t i = 0; i < size; ++i) scale[i] = (i < voltages) == of_volts ? 1.0 : 0.0;
+            return lu.error_bound(bound, scale);
+        };
+        const double volts = error(true);
+        double amperes = error(false);
+        for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
+            if (circuit_.parts[k].kind == PartKind::Resistor) amperes = std::max(amperes, std::abs(slope[k]) * volts);
+        const Sizes sizes = sizes_that_matter(circuit_, most_volts, most_amperes, volts, amperes);
+        if (sizes.no_volts || sizes.no_amperes) {
+            point.estimated_error = std::max(volts / sizes.volts, amperes / sizes.amperes);
+            // As for DC: what is lost in the rounding is reported as zero.
+            if (sizes.no_volts) std::fill(point.volts.begin(), point.volts.end(), Complex{});
+            if (sizes.no_amperes) std::fill(point.amperes.begin(), point.amperes.end(), Complex{});
+        }
+    }
     if (!(point.estimated_error <= settings.fail_error))
         return fail(Code::Inaccurate, "estimated rounding error " + number(point.estimated_error) + " is too large" + at + advice);
     point.volt_error = point.estimated_error * most_volts;

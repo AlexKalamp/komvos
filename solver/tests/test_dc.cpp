@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
+#include <random>
 #include <string>
 
 #include "komvos/dc.hpp"
@@ -152,4 +154,25 @@ TEST_CASE("DC uses a source's value at time zero") {
     const auto r = solve_dc("V1 a 0 SIN(3 1 1k)\nR1 a 0 1k\n");
     REQUIRE(r.status == Status::Solved);
     CHECK_THAT(volts(r, "a"), WithinRel(3.0, 1e-14));
+}
+
+TEST_CASE("where no current flows, its rounding is no reason to refuse") {
+    // A chain that ends in the air. Every node is at the source's voltage, exactly.
+    std::mt19937_64 random(1);
+    std::uniform_real_distribution<double> decade(0.0, 7.0), level(0.1, 20.0);
+    for (int i = 0; i < 500; ++i) {
+        const double v = level(random);
+        const std::string netlist = "V1 a 0 " + std::to_string(v) + "\nR1 a b " + std::to_string(std::pow(10.0, decade(random))) + "\nR2 b c " +
+                                    std::to_string(std::pow(10.0, decade(random))) + "\nR3 b d " + std::to_string(std::pow(10.0, decade(random))) + "\n";
+        CAPTURE(netlist);
+        const auto r = solve_dc(netlist);
+        REQUIRE(r.status == Status::Solved);
+        // The error may be no larger than the solver says.
+        for (const char* node : {"a", "b", "c", "d"}) CHECK_THAT(volts(r, node), WithinRel(std::stod(std::to_string(v)), std::max(1e-14, r.estimated_error)));
+        for (const auto& c : r.currents) CHECK(std::abs(c.amperes) <= 1e-9 * v / 1e7);
+    }
+    // A small current that does flow must not be taken for none.
+    const auto r = solve_dc("V1 a 0 10\nR1 a b 1\nR2 b 0 1g\n");
+    REQUIRE(r.status != Status::Failed);
+    CHECK_THAT(amperes(r, "R2"), WithinRel(10.0 / (1e9 + 1.0), 1e-6));
 }

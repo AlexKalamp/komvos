@@ -117,7 +117,7 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     if (!solved)
         return fail(std::move(result), Code::Inaccurate, "the solution overflowed; the part values are too extreme");
 
-    const Solution& solution = newton.solution;
+    Solution solution = newton.solution;
     const double largest_voltage = largest_magnitude(solution.volts);
     const double largest_current = largest_magnitude(solution.amperes);
     const auto check = [&] {
@@ -145,6 +145,16 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     if (junctions) {
         const Mna::Rounding more = newton.left_over();
         result.estimated_error += std::max(more.volts / volts, more.amperes / amperes);
+    }
+    if (!junctions && !(result.estimated_error <= settings.fail_error)) {
+        const Mna::Rounding error = mna.rounding(newton.lu, checks.equation_bound, solution);
+        const Sizes sizes = sizes_that_matter(circuit, volts, amperes, error.volts, error.amperes);
+        if (sizes.no_volts || sizes.no_amperes) {
+            result.estimated_error = std::max(error.volts / sizes.volts, error.amperes / sizes.amperes);
+            // What is lost in the rounding is reported as the zero it stands for.
+            if (sizes.no_volts) std::fill(solution.volts.begin(), solution.volts.end(), 0.0);
+            if (sizes.no_amperes) std::fill(solution.amperes.begin(), solution.amperes.end(), 0.0);
+        }
     }
     if (!(result.estimated_error <= settings.fail_error))
         return fail(result, Code::Inaccurate,

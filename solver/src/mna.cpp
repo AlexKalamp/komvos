@@ -441,4 +441,17 @@ Mna::Rounding Mna::rounding(const Factors& lu, const std::vector<double>& equati
     return out;
 }
 
+Sizes sizes_that_matter(const Circuit& circuit, double largest_voltage, double largest_current, double volt_error, double ampere_error) {
+    double least = INFINITY, most = 0.0;
+    for (const Part& p : circuit.parts)
+        if (p.kind == PartKind::Resistor) {
+            least = std::min(least, p.value);
+            most = std::max(most, p.value);
+        }
+    if (most == 0.0) least = most = 1e6;  // no resistors: a cautious guess
+    if (largest_current <= ampere_error) return {largest_voltage, largest_voltage / most, false, true};
+    if (largest_voltage <= volt_error) return {largest_current * least, largest_current, true, false};
+    return {largest_voltage, largest_current};
+}
+
 }  // namespace komvos

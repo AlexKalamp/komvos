@@ -228,4 +228,15 @@ std::vector<double> volts_across(const Circuit& circuit, const std::vector<doubl
 
 double largest_magnitude(const std::vector<double>& values);
 
+// The sizes against which rounding errors are judged: normally the largest voltage and
+// current. If every current is smaller than its own rounding error, then none flows, or
+// it is lost in the rounding. The size is then the current that the largest voltage would
+// drive through the largest resistor, which is the smallest that could matter. Likewise
+// for voltages, with the smallest resistor.
+struct Sizes {
+    double volts, amperes;
+    bool no_volts = false, no_amperes = false;  // lost in the rounding
+};
+Sizes sizes_that_matter(const Circuit& circuit, double largest_voltage, double largest_current, double volt_error, double ampere_error);
+
 }  // namespace komvos

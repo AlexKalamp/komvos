@@ -333,23 +333,11 @@ private:
     // Compares the rounding with the largest voltage and current of the run.
     // That has to wait until the end: early on, both can still be tiny.
     MaybeFailure judge_rounding() {
-        double volts = nonlinear_ ? std::max(largest_voltage_, dust_scale) : largest_voltage_;
-        double amperes = nonlinear_ ? std::max(largest_current_, leakage_scale(largest_voltage_)) : largest_current_;
-        // If every current is smaller than its own rounding error, then none
-        // flows, or it is lost in the rounding. Compare with the current that the
-        // largest voltage would drive through the largest resistor, which is the
-        // smallest that could matter. Likewise for voltages.
-        double least = INFINITY, most = 0.0;
-        for (const Part& p : circuit_.parts)
-            if (p.kind == PartKind::Resistor) {
-                least = std::min(least, p.value);
-                most = std::max(most, p.value);
-            }
-        if (most == 0.0) least = most = 1e6;  // no resistors: a cautious guess
-        if (amperes <= result_.current_error) amperes = volts / most;
-        else if (volts <= result_.voltage_error) volts = amperes * least;
+        const double most_volts = nonlinear_ ? std::max(largest_voltage_, dust_scale) : largest_voltage_;
+        const double most_amperes = nonlinear_ ? std::max(largest_current_, leakage_scale(largest_voltage_)) : largest_current_;
+        const Sizes sizes = sizes_that_matter(circuit_, most_volts, most_amperes, result_.voltage_error, result_.current_error);
         const auto share = [](double error, double size) { return error == 0.0 ? 0.0 : error / size; };
-        const double v = share(result_.voltage_error, volts), i = share(result_.current_error, amperes);
+        const double v = share(result_.voltage_error, sizes.volts), i = share(result_.current_error, sizes.amperes);
         result_.estimated_error = v > i ? v : i;
         if (v <= settings_.checks.fail_error && i <= settings_.checks.fail_error) return std::nullopt;
         return Failure{Code::Inaccurate, "estimated rounding error " + number(result_.estimated_error) +
