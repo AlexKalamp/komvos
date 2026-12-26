@@ -3,12 +3,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <numbers>
 #include <utility>
 
 #include "capture.hpp"
 #include "coils.hpp"
+#include "komvos/live.hpp"
 #include "komvos/lu.hpp"
+#include "komvos/sweep.hpp"
 #include "komvos/topology.hpp"
 #include "mna.hpp"
 #include "newton.hpp"
@@ -65,9 +68,10 @@ double second_difference(double t0, double y0, double t1, double y1, double t2, 
 
 class Simulation {
 public:
-    Simulation(const Circuit& circuit, const TransientSettings& settings, Capture* capture)
-        : capture_(capture), circuit_(circuit), settings_(settings), mna_(circuit, has_curves(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
-          newton_(circuit, mna_, settings.checks), shown_(circuit), cores_(coupled_coils(circuit)), nonlinear_(!newton_.devices().empty()), lu_(settings.checks.linear) {
+    // live: without an end. See live.hpp.
+    Simulation(const Circuit& circuit, const TransientSettings& settings, Capture* capture, bool live = false)
+        : capture_(capture), live_(live), circuit_(circuit), given_(circuit), settings_(settings), mna_(circuit_, has_curves(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
+          newton_(circuit_, mna_, settings_.checks), shown_(circuit), cores_(coupled_coils(circuit)), nonlinear_(!newton_.devices().empty()), lu_(settings.checks.linear) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
             if (p.kind == PartKind::Capacitor || p.kind == PartKind::Inductor)
@@ -79,12 +83,12 @@ public:
         if (std::any_of(memories_.begin(), memories_.end(), [](const Memory& m) { return m.kind == Memory::Charge; }))
             terms_.charging.resize(newton_.devices().size());
         // Known before the first step, and needed there: a sine starts at zero.
-        for (const Part& p : circuit.parts) {
-            double& expected = p.kind == PartKind::VoltageSource || p.kind == PartKind::Capacitor ? expected_voltage_ : expected_current_;
-            if (is_source(p)) expected = std::max(expected, largest_value(p.waveform));
-            else expected = std::max(expected, std::abs(p.initial.value_or(0.0)));
-            if (p.kind == PartKind::OpAmp) expected_voltage_ = std::max({expected_voltage_, std::abs(p.model.low), std::abs(p.model.high)});
-        }
+        for (const Part& p : circuit.parts)
+            if (p.initial) {
+                double& expected = p.kind == PartKind::Capacitor ? expected_voltage_ : expected_current_;
+                expected = std::max(expected, std::abs(*p.initial));
+            }
+        expect_sources();
         result_.nodes = shown_.node_names;
         for (const CurrentName& c : shown_.current_names) {
             result_.parts.push_back(c.part);
@@ -98,46 +102,140 @@ public:
     }
 
     TransientResult run() {
-        const double stop = settings_.stop;
-        if (!std::isfinite(stop) || stop <= 0.0 || !(settings_.max_step >= 0.0))
-            return fail({Code::InvalidTime, "the stop time must be greater than zero"});
-        if (mna_.size() > settings_.checks.max_unknowns)
-            return fail({Code::TooLarge, "the circuit has " + std::to_string(mna_.size()) + " unknowns; the limit is " +
-                                             std::to_string(settings_.checks.max_unknowns)});
-        if (auto problems = check_topology(circuit_, Analysis::Transient); !problems.empty()) {
-            result_.diagnostics = std::move(problems);
-            return fail({Code::Inaccurate, ""});
-        }
-        if (settings_.start == Start::SteadyState) {
-            Capture working;  // has the nodes inside parts too
-            DcResult dc = solve_dc(circuit_, settings_.checks, &working);
-            if (dc.status == Status::Failed) {
-                result_.diagnostics = std::move(dc.diagnostics);
-                return fail({Code::Inaccurate, ""});
-            }
-            start_from(dc, working.solution);
-            for (Diagnostic& d : dc.diagnostics)
-                if (d.code == Code::SeveralStates) result_.diagnostics.push_back(std::move(d));
-        } else if (auto failure = start_from_initial_conditions()) {
-            return fail(*failure);
-        }
+        if (auto failure = prepare()) return fail(*failure);
         if (auto failure = settings_.fixed ? run_fixed() : run_adaptive()) return fail(*failure);
-
         if (auto failure = judge_rounding()) return fail(*failure);
-        if (nonlinear_)
-            for (Diagnostic& d : unrealistic_junctions(circuit_, current_peaks_, volts_across_)) result_.diagnostics.push_back(std::move(d));
-        result_.status = result_.diagnostics.empty() ? Status::Solved : Status::Warning;
-        if (result_.estimated_error > settings_.checks.warn_error) {
-            result_.status = Status::Warning;
-            result_.diagnostics.push_back({Severity::Warning, Code::Sensitive,
-                                           "numerically sensitive circuit: estimated relative rounding error " +
-                                               number(result_.estimated_error), 0, {}, {}});
-        }
+        add_warnings(result_);
         return std::move(result_);
     }
 
+    // The next three are for live runs: see LiveRun.
+    TransientResult advance(double until, std::size_t tries) {
+        if (stopped_) return *stopped_;
+        MaybeFailure failure = std::exchange(change_failed_, std::nullopt);
+        if (!failure) failure = begin_live();
+        for (std::size_t i = 0; i < tries && time_ < until && !failure; ++i) failure = step();
+        bool too_early = false;
+        if (!failure) {
+            // In the beginning everything can still be tiny, and there is nothing to compare with yet.
+            failure = judge_rounding();
+            too_early = failure && time_ < settings_.stop;
+        }
+        if (failure && !too_early) {
+            stopped_ = fail(*failure);
+            return *stopped_;
+        }
+        TransientResult piece = result_;
+        add_warnings(piece);
+        result_.times.clear();
+        for (auto& signal : result_.voltages) signal.clear();
+        for (auto& signal : result_.currents) signal.clear();
+        return piece;
+    }
+
+    bool change(const Circuit& next) {
+        if (!differs_in_values_only(given_, next)) return false;
+        if (stopped_) return true;
+        if (auto failure = begin_live()) {
+            change_failed_ = failure;
+            return true;
+        }
+        bool any = false;
+        for (std::size_t k = 0; k < next.parts.size(); ++k) {
+            const Part &was = given_.parts[k], &now = next.parts[k];
+            if (was.value == now.value && was.flipped_value == now.flipped_value && was.flips_at == now.flips_at && was.waveform == now.waveform) continue;
+            Part& part = circuit_.parts[k];
+            part.value = now.value;
+            part.flipped_value = now.flipped_value;
+            part.flips_at = now.flips_at;
+            part.waveform = now.waveform;
+            any = true;
+        }
+        given_ = next;
+        if (any) change_failed_ = start_anew(true);
+        return true;
+    }
+
+    void set_span(double seconds) {
+        settings_.stop = seconds;
+        choose_max_step();
+        renew_at_ = std::min(renew_at_, time_ + seconds);
+    }
+
+    double time() const { return time_; }
+    bool stopped() const { return stopped_.has_value(); }
+
 private:
     using MaybeFailure = std::optional<Failure>;
+
+    // Checks the circuit and finds the solution at time zero.
+    MaybeFailure prepare() {
+        const double stop = settings_.stop;
+        if (!std::isfinite(stop) || stop <= 0.0 || !(settings_.max_step >= 0.0))
+            return Failure{Code::InvalidTime, "the stop time must be greater than zero"};
+        if (mna_.size() > settings_.checks.max_unknowns)
+            return Failure{Code::TooLarge, "the circuit has " + std::to_string(mna_.size()) + " unknowns; the limit is " +
+                                               std::to_string(settings_.checks.max_unknowns)};
+        if (auto problems = check_topology(circuit_, Analysis::Transient); !problems.empty()) {
+            result_.diagnostics = std::move(problems);
+            return Failure{Code::Inaccurate, ""};
+        }
+        if (settings_.start == Start::InitialConditions) return start_from_initial_conditions();
+        Capture working;  // has the nodes inside parts too
+        DcResult dc = solve_dc(circuit_, settings_.checks, &working);
+        if (dc.status == Status::Failed) {
+            result_.diagnostics = std::move(dc.diagnostics);
+            return Failure{Code::Inaccurate, ""};
+        }
+        start_from(dc, working.solution);
+        for (Diagnostic& d : dc.diagnostics)
+            if (d.code == Code::SeveralStates) result_.diagnostics.push_back(std::move(d));
+        return std::nullopt;
+    }
+
+    MaybeFailure begin_live() {
+        if (begun_) return std::nullopt;
+        begun_ = true;
+        if (auto failure = prepare()) return failure;
+        return begin();
+    }
+
+    // Sets the status too.
+    void add_warnings(TransientResult& r) const {
+        if (nonlinear_)
+            for (Diagnostic& d : unrealistic_junctions(circuit_, current_peaks_, volts_across_)) r.diagnostics.push_back(std::move(d));
+        r.status = r.diagnostics.empty() ? Status::Solved : Status::Warning;
+        if (r.estimated_error > settings_.checks.warn_error) {
+            r.status = Status::Warning;
+            r.diagnostics.push_back({Severity::Warning, Code::Sensitive,
+                                     "numerically sensitive circuit: estimated relative rounding error " + number(r.estimated_error), 0, {}, {}});
+        }
+    }
+
+    // The largest voltage and current that the sources can ask for.
+    void expect_sources() {
+        for (const Part& p : circuit_.parts) {
+            if (is_source(p)) {
+                double& expected = p.kind == PartKind::VoltageSource ? expected_voltage_ : expected_current_;
+                expected = std::max(expected, largest_value(p.waveform));
+            }
+            if (p.kind == PartKind::OpAmp) expected_voltage_ = std::max({expected_voltage_, std::abs(p.model.low), std::abs(p.model.high)});
+        }
+    }
+
+    // Whether a run can go on from one circuit to the other: nothing that has a memory or a curve is different.
+    static bool differs_in_values_only(const Circuit& from, const Circuit& to) {
+        const auto same_part = [](const Part& p, const Part& q) {
+            const bool may_change = p.kind == PartKind::Resistor || p.kind == PartKind::Switch || is_source(p);
+            return p.kind == q.kind && p.name == q.name && p.a == q.a && p.b == q.b && p.c == q.c && p.model == q.model &&
+                   p.initial == q.initial && (may_change || p.value == q.value);
+        };
+        const auto same_coupling = [](const Coupling& p, const Coupling& q) {
+            return p.name == q.name && p.first == q.first && p.second == q.second && p.mutual == q.mutual;
+        };
+        return from.nodes == to.nodes && std::equal(from.parts.begin(), from.parts.end(), to.parts.begin(), to.parts.end(), same_part) &&
+               std::equal(from.couplings.begin(), from.couplings.end(), to.couplings.begin(), to.couplings.end(), same_coupling);
+    }
 
     // With an empty message, the diagnostics are already in place.
     TransientResult fail(const Failure& failure) {
@@ -204,8 +302,8 @@ private:
         for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
             const Part& p = circuit_.parts[k];
             if (is_source(p)) terms_.offset[k] = value_at(p.waveform, time);
-            if (!p.flips_at) continue;
-            const double ohms = time > *p.flips_at ? p.flipped_value : p.value;
+            if (p.kind != PartKind::Switch) continue;
+            const double ohms = p.flips_at && time > *p.flips_at ? p.flipped_value : p.value;
             flipped |= ohms != terms_.slope[k];
             terms_.slope[k] = ohms;
         }
@@ -436,21 +534,57 @@ private:
         return accept(0.0);
     }
 
-    // The first corner after a time, or the stop time.
+    // How far apart two numbers of this size can be.
+    static double resolution(double time) { return std::numeric_limits<double>::epsilon() * time; }
+
+    // Times closer together than this count as one. Late in a live run, that is what a number can still tell apart.
+    double gap(double time) const { return std::max(1e-12 * settings_.stop, 4.0 * resolution(time)); }
+
+    // The first corner or change after a time, or the end.
     double corner_after(double time) const {
-        // Avoid a sliver of a step just before the end.
-        const double gap = 1e-12 * settings_.stop;
-        double next = settings_.stop;
+        const double end = live_ ? INFINITY : settings_.stop, near = gap(time);
+        double next = end;
         for (const Part& p : circuit_.parts) {
             if (is_source(p))
-                if (const auto corner = next_corner(p.waveform, time, gap)) next = std::min(next, *corner);
-            if (p.flips_at && *p.flips_at > time + gap) next = std::min(next, *p.flips_at);
+                if (const auto corner = next_corner(p.waveform, time, near)) next = std::min(next, *corner);
+            if (p.flips_at && *p.flips_at > time + near) next = std::min(next, *p.flips_at);
         }
-        return next > settings_.stop - gap ? settings_.stop : next;
+        for (std::size_t i = changes_made_; i < changes().size(); ++i)
+            if (changes()[i].time > time + near) next = std::min(next, changes()[i].time);
+        // Avoid a sliver of a step just before the end.
+        return next > end - near ? end : next;
     }
 
     // A time too short for anything to change, even on a fast pulse edge.
-    double instant(double time) const { return std::min(1e-9 * settings_.stop, 1e-3 * (corner_after(time) - time)); }
+    double instant(double time) const { return std::max(std::min(1e-9 * settings_.stop, 1e-3 * (corner_after(time) - time)), 4.0 * resolution(time)); }
+
+    const std::vector<Change>& changes() const { return settings_.changes; }
+
+    // Makes the changes planned for this time. Returns whether there were any.
+    bool make_changes(double time) {
+        const std::size_t before = changes_made_;
+        for (; changes_made_ < changes().size() && changes()[changes_made_].time <= time + gap(time); ++changes_made_) {
+            const Change& c = changes()[changes_made_];
+            Part& part = circuit_.parts[c.target.part];
+            if (part.kind == PartKind::Switch) {
+                const auto [on, off] = std::minmax({part.value, part.flipped_value});
+                part.value = c.closed ? on : off;
+                part.flipped_value = c.closed ? off : on;
+                part.flips_at.reset();
+            } else if (is_source(part)) {
+                part.waveform = c.waveform;
+            } else {
+                if (c.target.second) {
+                    // At its very ends, a slider leaves a little more than the total. That must not add up.
+                    part.value = given_.parts[c.target.part].value;
+                    circuit_.parts[*c.target.second].value = given_.parts[*c.target.second].value;
+                }
+                set_value(circuit_, c.target, c.value);
+                if (!c.target.second) given_.parts[c.target.part].value = c.value;
+            }
+        }
+        return changes_made_ > before;
+    }
 
     // At a corner a rate can jump: a capacitor across a source follows the
     // source's slope. Find the rates just after it, so that the error of the
@@ -477,16 +611,24 @@ private:
         return std::nullopt;
     }
 
-    // A switch that flips starts the circuit anew: only capacitor voltages and the flux in the
+    // A switch that flips, or a part that is changed, starts the circuit anew: only capacitor voltages and the flux in the
     // coils go on as they were. As at time zero, take backward Euler steps that are too short to
     // change anything else. The first absorbs what jumps, such as the current of a coil that is cut off. More
     // follow until the voltages stay as they are, since a coil in series with an open switch turns
     // even a nanoampere that is left into a thousand volts. The last gives clean currents. Does
-    // nothing if no switch flips now.
-    MaybeFailure flip_switches(double& time) {
-        const double gap = 1e-12 * settings_.stop;
-        if (std::none_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& p) { return p.flips_at && std::abs(*p.flips_at - time) <= gap; }))
+    // nothing if no switch flips now and nothing changes.
+    //   changed: something was changed by hand just before.
+    MaybeFailure settle_changes(double& time, bool changed) {
+        changed |= make_changes(time);
+        if (!changed && std::none_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& p) { return p.flips_at && std::abs(*p.flips_at - time) <= gap(time); }))
             return std::nullopt;
+        if (changed) {
+            for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
+                if (circuit_.parts[k].kind == PartKind::Resistor) terms_.slope[k] = 1.0 / circuit_.parts[k].value;
+            factored_step_ = 0.0;  // the matrix in lu_ is out of date
+            expect_sources();
+            choose_max_step();
+        }
         const double h = instant(time), volts = largest_voltage_, amperes = largest_current_;
         bool settling = true;
         std::vector<double> before;  // node voltages
@@ -613,6 +755,45 @@ private:
         for (std::size_t i = 0; i < controls_.size(); ++i) control_peaks_[i] = std::max(control_peaks_[i], std::abs(controls_[i]));
         const std::vector<double>& signals = history_.back().signals;
         for (std::size_t i = 0; i < signals.size(); ++i) signal_peaks_[i] = std::max(signal_peaks_[i], std::abs(signals[i]));
+        if (!live_) return;
+        const auto keep = [](std::vector<double>& most, const std::vector<double>& now) {
+            most.resize(now.size(), 0.0);
+            for (std::size_t i = 0; i < now.size(); ++i) most[i] = std::max(most[i], std::abs(now[i]));
+        };
+        std::vector<double> states;
+        for (const Memory& m : memories_) states.push_back(m.state);
+        keep(recent_.states, states);
+        keep(recent_.controls, controls_);
+        keep(recent_.signals, signals);
+        recent_.volts = std::max(recent_.volts, largest_magnitude(solution_.volts));
+        recent_.amperes = std::max(recent_.amperes, largest_magnitude(solution_.amperes));
+        if (nonlinear_) {
+            keep(recent_.across, volts_across(circuit_, solution_.volts));
+            keep(recent_.currents, solution_.amperes);
+        }
+        if (time_ >= renew_at_) renew_due_ = true;
+    }
+
+    // Once per span of a live run: forgets how large everything was before the last span.
+    MaybeFailure renew() {
+        if (auto failure = judge_rounding()) return failure;
+        peaks_ = recent_.states;
+        control_peaks_ = recent_.controls;
+        signal_peaks_ = recent_.signals;
+        volts_across_ = recent_.across;
+        current_peaks_ = recent_.currents;
+        largest_voltage_ = recent_.volts;
+        largest_current_ = recent_.amperes;
+        recent_ = {};
+        expected_voltage_ = expected_current_ = 0.0;
+        expect_sources();
+        result_.voltage_error = result_.current_error = result_.kcl_error = 0.0;
+        rounding_known_ = false;
+        factored_step_ = 0.0;  // so that the next step estimates its rounding
+        result_.jumps = 0;
+        renew_due_ = false;
+        renew_at_ = time_ + settings_.stop;
+        return std::nullopt;
     }
 
     // How much the step just solved changed each state. What cannot jump in coupled coils is the flux through
@@ -698,110 +879,128 @@ private:
         return std::nullopt;
     }
 
-    MaybeFailure run_adaptive() {
-        const double stop = settings_.stop;
-        double max_step = settings_.max_step > 0.0 ? settings_.max_step : stop / 100.0;
+    void choose_max_step() {
+        max_step_ = settings_.max_step > 0.0 ? settings_.max_step : settings_.stop / 100.0;
         // Without this, a sine feeding only resistors would look angular.
         for (const Part& p : circuit_.parts)
             if (const auto* sine = std::get_if<Sine>(&p.waveform); is_source(p) && sine)
-                max_step = std::min(max_step, 1.0 / (40.0 * sine->frequency));
-        if (stop / max_step > static_cast<double>(settings_.max_points))
+                max_step_ = std::min(max_step_, 1.0 / (40.0 * sine->frequency));
+    }
+
+    MaybeFailure run_adaptive() {
+        if (auto failure = begin()) return failure;
+        while (time_ < settings_.stop && !captured_)
+            if (auto failure = step()) return failure;
+        return std::nullopt;
+    }
+
+    // From time zero to just after it.
+    MaybeFailure begin() {
+        choose_max_step();
+        if (!live_ && settings_.stop / max_step_ > static_cast<double>(settings_.max_points))
             return Failure{Code::TooManySteps, "this needs more than " + std::to_string(settings_.max_points) +
                                                    " time steps; choose a shorter stop time"};
 
-        const double shortest = 1e-14 * stop;
-        // Below this, a bend is a jump as far as any plot can show.
-        const double shortest_for_curves = 1e-5 * max_step;
+        renew_at_ = settings_.stop;
         peaks_.assign(memories_.size(), 0.0);
         signal_peaks_.assign(history_.back().signals.size(), 0.0);
         note_peaks();
 
-        double time = 0.0;
-        double target = corner_after(0.0);
-        double h = std::min(max_step / 1000.0, target / 10.0);
-        bool after_corner = true;
-        bool ringing = false;
-        int jumps_in_a_row = 0;
-        if (auto failure = flip_switches(time)) return failure;
-        if (auto failure = find_rates_after_corner(time)) return failure;
-        while (time < stop && !captured_) {
-            const double left = target - time;
-            h = std::min(h, max_step);
-            // Land exactly on the corner, without leaving a sliver before it.
-            const bool lands = h >= left * (1.0 - 1e-9);
-            if (lands) h = left;
-            else if (h > left / 2.0) h = left / 2.0;
-            const double next_time = lands ? target : time + h;
+        target_ = corner_after(0.0);
+        h_ = std::min(max_step_ / 1000.0, target_ / 10.0);
+        if (auto failure = settle_changes(time_, false)) return failure;
+        return find_rates_after_corner(time_);
+    }
 
-            // After a corner, backward Euler damps the false ringing that the
-            // trapezoidal method would start. Elsewhere trapezoidal is more
-            // accurate.
-            const Method method = after_corner || ringing ? Method::BackwardEuler : Method::Trapezoidal;
-            double bend = 0.0;
-            const bool first = nonlinear_ && history_.size() < 2;
-            if (auto failure = first ? first_curve_error(time, h, next_time, method, bend) : solve_step(next_time, h, method)) {
-                // Nearer to the last solution, the tangents fit better.
-                if (failure->code != Code::NoConvergence) return failure;
-                ++result_.rejected_steps;
-                h /= 8.0;
-                if (h < instant(time)) {
-                    if (++jumps_in_a_row > 100) return failure;
-                    if (auto stuck = jump(time)) return stuck;
-                    after_corner = true;
-                    h = max_step / 1000.0;
-                }
-                continue;
-            }
-            const double error = step_error(h, method);
-            const double order = method == Method::BackwardEuler ? 2.0 : 3.0;
-            double factor = error > 0.0 ? 0.9 * std::pow(error, -1.0 / order) : 3.0;
-            if (!first) bend = curve_error(h);
-            if (error <= 1.0 && bend > 1.0 && h > shortest_for_curves) {
-                ++result_.rejected_steps;
-                h = std::max(shortest_for_curves, h * std::clamp(0.9 / std::sqrt(bend), 0.1, 0.5));
-                continue;
-            }
-            if (bend > 0.0) factor = std::min(factor, std::max(0.9 / std::sqrt(bend), shortest_for_curves / h));
-            if (!(error <= 1.0)) {
-                ++result_.rejected_steps;
-                h *= std::isfinite(error) ? std::clamp(factor, 0.1, 0.5) : 0.1;
-                if (nonlinear_ && h < instant(time) && jumps_in_a_row < 100) {
-                    ++jumps_in_a_row;
-                    if (auto stuck = jump(time)) return stuck;
-                    after_corner = true;
-                    h = max_step / 1000.0;
-                } else if (h < shortest)
-                    return Failure{Code::StepTooSmall, "the time step became too small at " + at(time) +
-                                                           "; the circuit changes too fast to follow"};
-                continue;
-            }
-            time = next_time;
-            jumps_in_a_row = 0;
-            if (auto failure = accept(time)) return failure;
-            note_peaks();
-            // Still bending at the shortest step: either a jump, or the
-            // trapezoidal method ringing, which backward Euler damps.
-            ringing = bend > 1.0;
-            // BDF2 stays stable as long as steps grow by less than 1 + sqrt(2).
-            h *= std::clamp(factor, 0.3, terms_.charging.empty() ? 3.0 : 2.0);
-            after_corner = false;
-            if (lands && time < stop) {
-                if (auto failure = flip_switches(time)) return failure;
-                target = corner_after(time);
-                after_corner = true;
-                if (auto failure = find_rates_after_corner(time)) return failure;
-                h = std::min({h, (target - time) / 10.0, max_step / 100.0});
-            }
-        }
+    // After a corner, where the smooth curves of before end.
+    MaybeFailure start_anew(bool changed) {
+        if (auto failure = settle_changes(time_, changed)) return failure;
+        target_ = corner_after(time_);
+        after_corner_ = true;
+        if (auto failure = find_rates_after_corner(time_)) return failure;
+        h_ = std::min({h_, (target_ - time_) / 10.0, max_step_ / 100.0});
         return std::nullopt;
+    }
+
+    // Tries one step, and shortens the next try if it is not good enough.
+    MaybeFailure step() {
+        if (renew_due_)
+            if (auto failure = renew()) return failure;
+        const double shortest = std::max(1e-14 * settings_.stop, 4.0 * resolution(time_));
+        // Below this, a bend is a jump as far as any plot can show.
+        const double shortest_for_curves = 1e-5 * max_step_;
+        const double left = target_ - time_;
+        h_ = std::min(h_, max_step_);
+        // Land exactly on the corner, without leaving a sliver before it.
+        const bool lands = h_ >= left * (1.0 - 1e-9);
+        if (lands) h_ = left;
+        else if (h_ > left / 2.0) h_ = left / 2.0;
+        const double next_time = lands ? target_ : time_ + h_;
+
+        // After a corner, backward Euler damps the false ringing that the
+        // trapezoidal method would start. Elsewhere trapezoidal is more
+        // accurate.
+        const Method method = after_corner_ || ringing_ ? Method::BackwardEuler : Method::Trapezoidal;
+        double bend = 0.0;
+        const bool first = nonlinear_ && history_.size() < 2;
+        if (auto failure = first ? first_curve_error(time_, h_, next_time, method, bend) : solve_step(next_time, h_, method)) {
+            // Nearer to the last solution, the tangents fit better.
+            if (failure->code != Code::NoConvergence) return failure;
+            ++result_.rejected_steps;
+            h_ /= 8.0;
+            if (h_ < instant(time_)) {
+                if (++jumps_in_a_row_ > 100) return failure;
+                if (auto stuck = jump(time_)) return stuck;
+                after_corner_ = true;
+                h_ = max_step_ / 1000.0;
+            }
+            return std::nullopt;
+        }
+        const double error = step_error(h_, method);
+        const double order = method == Method::BackwardEuler ? 2.0 : 3.0;
+        double factor = error > 0.0 ? 0.9 * std::pow(error, -1.0 / order) : 3.0;
+        if (!first) bend = curve_error(h_);
+        if (error <= 1.0 && bend > 1.0 && h_ > shortest_for_curves) {
+            ++result_.rejected_steps;
+            h_ = std::max(shortest_for_curves, h_ * std::clamp(0.9 / std::sqrt(bend), 0.1, 0.5));
+            return std::nullopt;
+        }
+        if (bend > 0.0) factor = std::min(factor, std::max(0.9 / std::sqrt(bend), shortest_for_curves / h_));
+        if (!(error <= 1.0)) {
+            ++result_.rejected_steps;
+            h_ *= std::isfinite(error) ? std::clamp(factor, 0.1, 0.5) : 0.1;
+            if (nonlinear_ && h_ < instant(time_) && jumps_in_a_row_ < 100) {
+                ++jumps_in_a_row_;
+                if (auto stuck = jump(time_)) return stuck;
+                after_corner_ = true;
+                h_ = max_step_ / 1000.0;
+            } else if (h_ < shortest)
+                return Failure{Code::StepTooSmall, "the time step became too small at " + at(time_) +
+                                                       "; the circuit changes too fast to follow"};
+            return std::nullopt;
+        }
+        time_ = next_time;
+        jumps_in_a_row_ = 0;
+        if (auto failure = accept(time_)) return failure;
+        note_peaks();
+        // Still bending at the shortest step: either a jump, or the
+        // trapezoidal method ringing, which backward Euler damps.
+        ringing_ = bend > 1.0;
+        // BDF2 stays stable as long as steps grow by less than 1 + sqrt(2).
+        h_ *= std::clamp(factor, 0.3, terms_.charging.empty() ? 3.0 : 2.0);
+        after_corner_ = false;
+        return lands && (live_ || time_ < settings_.stop) ? start_anew(false) : std::nullopt;
     }
 
     Capture* const capture_;  // usually null
     bool captured_ = false;
     double solved_step_ = 0.0;  // of the last call to solve_step
     Method solved_method_ = Method::BackwardEuler;
-    const Circuit& circuit_;
-    const TransientSettings& settings_;
+    const bool live_;
+    Circuit circuit_;  // as it is now
+    Circuit given_;    // as it was given: without what flipped or was changed according to plan
+    TransientSettings settings_;
+    std::size_t changes_made_ = 0;  // of the planned ones
     Mna mna_;
     Terms terms_;
     std::vector<double> guess_;  // starting point for the next solution
@@ -825,6 +1024,27 @@ private:
     double largest_voltage_ = 0.0, largest_current_ = 0.0;    // seen so far
     double expected_voltage_ = 0.0, expected_current_ = 0.0;  // from sources and starting values
     TransientResult result_;
+
+    // Step-size control, between steps.
+    double time_ = 0.0;      // of the last accepted point
+    double target_ = 0.0;    // the next corner
+    double h_ = 0.0;         // the step to try
+    double max_step_ = 0.0;
+    bool after_corner_ = true;
+    bool ringing_ = false;
+    int jumps_in_a_row_ = 0;
+
+    // Live runs only. What the peaks above would be if this span were the first.
+    struct Recent {
+        std::vector<double> states, controls, signals, across, currents;
+        double volts = 0.0, amperes = 0.0;
+    };
+    Recent recent_;
+    double renew_at_ = 0.0;
+    bool renew_due_ = false;
+    bool begun_ = false;
+    std::optional<Failure> change_failed_;  // for the next call to advance
+    std::optional<TransientResult> stopped_;
 };
 
 // How long the circuit takes to settle by itself, or 0 if that is unknown.
@@ -915,11 +1135,31 @@ TransientResult solve_transient(const Circuit& circuit, const TransientSettings&
     return Simulation(circuit, settings, capture).run();
 }
 
+struct LiveRun::Inside {
+    Simulation simulation;
+};
+
+LiveRun::LiveRun(const Circuit& circuit, const TransientSettings& settings) {
+    TransientSettings own = settings;
+    own.changes.clear();
+    own.fixed.reset();
+    inside_.reset(new Inside{Simulation(circuit, own, nullptr, true)});
+}
+LiveRun::~LiveRun() = default;
+LiveRun::LiveRun(LiveRun&&) noexcept = default;
+LiveRun& LiveRun::operator=(LiveRun&&) noexcept = default;
+TransientResult LiveRun::advance(double until, std::size_t tries) { return inside_->simulation.advance(until, tries); }
+bool LiveRun::change(const Circuit& circuit) { return inside_->simulation.change(circuit); }
+void LiveRun::set_span(double seconds) { inside_->simulation.set_span(seconds); }
+double LiveRun::time() const { return inside_->simulation.time(); }
+bool LiveRun::failed() const { return inside_->simulation.stopped(); }
+
 std::optional<TransientSettings> transient_settings(const ParseResult& parsed) {
     if (!parsed.tran) return std::nullopt;
     TransientSettings settings;
     settings.stop = parsed.tran->stop;
     settings.max_step = std::min(parsed.tran->step, parsed.tran->stop / 50.0);
+    settings.changes = parsed.changes;
     settings.start = parsed.tran->use_initial_conditions ? Start::InitialConditions : Start::SteadyState;
     return settings;
 }

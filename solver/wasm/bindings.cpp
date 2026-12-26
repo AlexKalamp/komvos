@@ -3,12 +3,14 @@
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "komvos/ac.hpp"
 #include "komvos/dc.hpp"
 #include "komvos/explain.hpp"
+#include "komvos/live.hpp"
 #include "komvos/sweep.hpp"
 #include "komvos/transient.hpp"
 #include "komvos/value.hpp"
@@ -207,6 +209,62 @@ JsEquations explain_transient(const std::string& netlist, double stop, bool stea
     });
 }
 
+JsTransientResult to_js(const komvos::TransientResult& r, double stop) {
+    val out = val::object();
+    out.set("status", std::string(to_string(r.status)));
+    out.set("diagnostics", to_js(r.diagnostics));
+    out.set("stop", stop);
+    out.set("times", to_js(r.times));
+    out.set("nodes", to_js(r.nodes));
+    out.set("voltages", to_js(r.voltages));
+    out.set("parts", to_js(r.parts));
+    out.set("currents", to_js(r.currents));
+    out.set("kclError", r.kcl_error);
+    out.set("voltageError", r.voltage_error);
+    out.set("currentError", r.current_error);
+    return JsTransientResult(out);
+}
+
+// See komvos/live.hpp.
+class Live {
+public:
+    Live(const std::string& netlist, double span, bool steady) {
+        const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+        if (!parsed.ok()) {
+            refused_ = parsed.errors;
+            return;
+        }
+        komvos::TransientSettings settings;
+        span_ = settings.stop = span == 0.0 ? komvos::suggest_stop_time(parsed.circuit) : span;
+        settings.start = steady ? komvos::Start::SteadyState : komvos::Start::InitialConditions;
+        run_.emplace(parsed.circuit, settings);
+    }
+
+    JsTransientResult advance(double until, double tries) {
+        if (run_) return to_js(run_->advance(until, static_cast<std::size_t>(tries)), span_);
+        komvos::TransientResult failed;
+        failed.diagnostics = refused_;
+        return to_js(failed, span_);
+    }
+
+    bool change(const std::string& netlist) {
+        const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+        return run_ && parsed.ok() && run_->change(parsed.circuit);
+    }
+
+    void set_span(double seconds) {
+        span_ = seconds;
+        if (run_) run_->set_span(seconds);
+    }
+
+    double time() const { return run_ ? run_->time() : 0.0; }
+
+private:
+    std::optional<komvos::LiveRun> run_;
+    std::vector<komvos::Diagnostic> refused_;
+    double span_ = 0.0;
+};
+
 JsTransientResult solve_transient(const std::string& netlist, double stop, bool steady, double run) {
     const komvos::ParseResult parsed = parse_run(netlist, run);
     komvos::TransientResult r;
@@ -217,19 +275,7 @@ JsTransientResult solve_transient(const std::string& netlist, double stop, bool 
         settings = transient_settings(parsed, stop, steady);
         r = komvos::solve_transient(parsed.circuit, settings);
     }
-    val out = val::object();
-    out.set("status", std::string(to_string(r.status)));
-    out.set("diagnostics", to_js(r.diagnostics));
-    out.set("stop", settings.stop);
-    out.set("times", to_js(r.times));
-    out.set("nodes", to_js(r.nodes));
-    out.set("voltages", to_js(r.voltages));
-    out.set("parts", to_js(r.parts));
-    out.set("currents", to_js(r.currents));
-    out.set("kclError", r.kcl_error);
-    out.set("voltageError", r.voltage_error);
-    out.set("currentError", r.current_error);
-    return JsTransientResult(out);
+    return to_js(r, settings.stop);
 }
 
 JsDcResult solve_dc(const std::string& netlist) {
@@ -343,6 +389,17 @@ EMSCRIPTEN_BINDINGS(komvos) {
   currentError: number;
 })");
     emscripten::function("solveTransient(netlist, stop, steady, run)", &solve_transient);
+
+    // A transient without an end. span: how much time a screen shows, in seconds; 0 lets the solver choose, and
+    // each piece says which as its stop. Call delete() when done.
+    emscripten::class_<Live>("LiveRun")
+        .constructor<const std::string&, double, bool>()
+        // The new points up to a time, or after this many tries at a step.
+        .function("advance(until, tries)", &Live::advance)
+        // False if the run cannot go on with this circuit.
+        .function("change(netlist)", &Live::change)
+        .function("setSpan(seconds)", &Live::set_span)
+        .function("time", &Live::time);
 
     // Amplitude and phase as complex numbers: signal i at frequency f has its real
     // part at 2 * (i * frequencies.length + f), and its imaginary part next to it.

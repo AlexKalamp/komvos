@@ -47,6 +47,7 @@ struct TransientSettings {
     std::size_t max_points = 1'000'000;
     std::size_t max_values = 20'000'000;  // 160 MB of results
     std::optional<FixedStep> fixed;
+    std::vector<Change> changes;  // from .change lines, in order of time. Not with a fixed step
     DcSettings checks;  // tolerances for the equations solved at each step
 };
 

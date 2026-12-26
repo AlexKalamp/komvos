@@ -25,6 +25,7 @@ struct Depletion {
     double capacitance = 0.0;  // CJO, CJE or CJC, in farads at 0 V; 0 means none
     double potential = 1.0;    // VJ, VJE or VJC, in volts
     double grading = 0.5;      // M, MJE or MJC, from 0 to 0.9
+    bool operator==(const Depletion&) const = default;
 };
 
 // The numbers behind a diode, transistor or op-amp. The defaults are those of SPICE, except
@@ -52,6 +53,7 @@ struct Model {
     Depletion collector_junction;  // transistors only
     double gate_source = 0.0;      // CGS of a MOSFET, in farads, whatever the voltage
     double gate_drain = 0.0;       // CGD, likewise
+    bool operator==(const Model&) const = default;
 };
 
 // Sign convention, the same as SPICE, for every two-terminal part:
@@ -182,6 +184,17 @@ struct ToleranceCommand {
     std::vector<Loose> parts;
 };
 
+// .change time name=value: at this time in a transient analysis, a switch is clicked, a slider or knob
+// is turned or a source is set to something else. Capacitors keep their voltage and coils their flux.
+struct Change {
+    double time = 0.0;   // seconds, above 0
+    SweepTarget target;  // a resistor, potentiometer, switch or source
+    double value = 0.0;  // ohms, or percent for a potentiometer
+    // Of a switch. From then on it is in your hands: a flip time still ahead is forgotten.
+    bool closed = false;
+    Waveform waveform;   // of a source. Its time still counts from 0, not from the change
+};
+
 struct ParseResult {
     Circuit circuit;
     std::optional<TranCommand> tran;  // at most one of these three
@@ -189,6 +202,7 @@ struct ParseResult {
     std::optional<DcCommand> dc;
     std::optional<StepCommand> step;  // at most one of these two, with any analysis
     std::optional<ToleranceCommand> tolerance;
+    std::vector<Change> changes;  // only with tran, and in order of time
     std::vector<Diagnostic> errors;  // every problem found, not just the first
     bool ok() const { return errors.empty(); }
 };
@@ -223,7 +237,9 @@ struct ParseResult {
 // ".ac dec|oct|lin points start stop" for a frequency sweep, ".op" is
 // accepted, ".dc name start stop step" solves DC for a row of values,
 // ".step name list value value ..." repeats any analysis for each value, and
-// ".mc runs seed name=percent ..." for parts within a tolerance: see sweep.hpp. The last is ours, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
+// ".mc runs seed name=percent ..." for parts within a tolerance: see sweep.hpp. ".change time name=value" changes
+// a part during a transient analysis: value is OPEN or CLOSED for a switch, a source as above for a source,
+// a percentage for POT(resistor,resistor). The last two commands are ours, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
 // channel width.  Unlike SPICE, the first line is NOT a
 // title: it is read like any other. Pulse edges must take some time. SPICE writes a
 // switch differently, with nodes that control it, and its coils have no RS. It has no

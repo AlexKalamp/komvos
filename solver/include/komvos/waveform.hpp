@@ -9,6 +9,7 @@ namespace komvos {
 
 struct Dc {
     double value = 0.0;
+    bool operator==(const Dc&) const = default;
 };
 
 // offset + amplitude * sin(2 pi frequency t)
@@ -16,6 +17,7 @@ struct Sine {
     double offset = 0.0;
     double amplitude = 0.0;
     double frequency = 0.0;  // hertz
+    bool operator==(const Sine&) const = default;
 };
 
 // Stays at "low" for the delay, then repeats every period: a straight rise to
@@ -28,6 +30,7 @@ struct Pulse {
     double fall = 0.0;
     double width = 0.0;
     double period = 0.0;
+    bool operator==(const Pulse&) const = default;
 };
 
 using Waveform = std::variant<Dc, Sine, Pulse>;

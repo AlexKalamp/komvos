@@ -1,0 +1,13 @@
+* Added after 13 had been solved: the same Schmitt trigger, but it starts where only one state is possible
+V1 in 0 8
+R3 in a 1k
+C1 a 0 100n
+R1 p 0 10k
+R2 p out 20k
+X1 p a out AMP
+.model AMP OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.tran 10u 4m
+.change 1m V1=0
+.change 2m V1=-8
+.change 3m V1=0
+.end

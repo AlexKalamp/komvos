@@ -29,6 +29,8 @@ OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18
 # At least this many steps. With 20000, ngspice's own first step was a quarter of
 # the fast time constant of 11-two-speeds, and put V(a) 2.2% from the exact answer.
 STEPS = 200000
+# A picoampere instead of a hundredth: with 10 uF beside milliamperes, ngspice cannot get closer and never ends.
+LESS_TIGHT = {"12-volume-control"}
 # Large circuits get fewer, or the files ngspice writes would reach a gigabyte.
 # Both have a single, slow enough time scale: these steps are 1/40 of it or less.
 LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000}
@@ -56,7 +58,7 @@ def wanted_times(text, stop):
             for corner, edge in ((0, rise), (rise, rise), (rise + width, fall), (rise + width + fall, fall)):
                 times += [start + corner + k * edge for k in (0, 0.5, 2, 10)]
             start += period
-    for flip in re.findall(r"(?im)^S.*\bAT=(\S+)", text):
+    for flip in re.findall(r"(?im)^S.*\bAT=(\S+)", text) + re.findall(r"(?im)^\.change\s+(\S+)", text):
         times += [value(flip) + stop * share for share in (-1e-3, 1e-3, 3e-3, 1e-2)]
     return [t for t in times if t <= stop]
 
@@ -65,10 +67,12 @@ def run(circuit, version):
     text = circuit.read_text()
     stop_text, uic = re.search(r"(?im)^\.tran\s+\S+\s+(\S+)(\s+uic)?\s*$", text).groups()
     stop = value(stop_text)
-    body = for_ngspice(re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text))
+    # With changes within 1 ps, ngspice gave up on 12-volume-control.
+    body = for_ngspice(re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text), edge=2e-6 * stop)
+    options = OPTIONS.replace("abstol=1e-14", "abstol=1e-12") if circuit.stem in LESS_TIGHT else OPTIONS
     commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / LARGE_STEPS.get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
-        Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\n{commands}\n.endc\n.end\n")
+        Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{options}\n.control\n{commands}\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=60)
         raw = Path(folder, "out.raw")
         if not raw.exists():
@@ -96,7 +100,7 @@ def run(circuit, version):
         del voltages["all"]  # a copy that ngspice adds when there is a single vector
     return {
         "ngspice_version": version,
-        "options": OPTIONS,
+        "options": options,
         "circuit_sha256": hashlib.sha256(text.encode()).hexdigest(),
         "points_computed": len(times),
         "times": [times[k] for k in keep],
@@ -105,13 +109,13 @@ def run(circuit, version):
     }
 
 
-def main():
+def main(folder="transient"):
     version = ngspice_version()
-    circuits = [c for c in sorted((HERE / "transient").glob("*.cir")) if not sys.argv[1:] or c.stem in sys.argv[1:]]
-    (HERE / "transient" / "reference").mkdir(exist_ok=True)
+    circuits = [c for c in sorted((HERE / folder).glob("*.cir")) if not sys.argv[1:] or c.stem in sys.argv[1:]]
+    (HERE / folder / "reference").mkdir(exist_ok=True)
     with ThreadPoolExecutor(4) as pool:
         for circuit, result in zip(circuits, pool.map(lambda c: run(c, version), circuits)):
-            path = HERE / "transient" / "reference" / f"{circuit.stem}.json"
+            path = HERE / folder / "reference" / f"{circuit.stem}.json"
             path.write_text(json.dumps(result) + "\n")
             print(f"{path.name}: {len(result['times'])} of {result['points_computed']} times, "
                   f"{', '.join([*result['voltages'], *result['currents']])}")

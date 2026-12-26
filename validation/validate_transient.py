@@ -100,7 +100,8 @@ def against_formula(result, formula, window):
     return worst
 
 
-def against_ngspice(result, reference, window):
+def against_ngspice(result, reference, window_at):
+    """window_at: a function from a time to the window around it, or 0 for none."""
     worst = Worst(NGSPICE_LIMIT)
     ours_v = {k.lower(): v for k, v in result["voltages"].items()}
     # ngspice saves the currents of voltage sources, inductors and op-amps only.
@@ -109,7 +110,7 @@ def against_ngspice(result, reference, window):
         if ours.keys() != theirs.keys():
             sys.exit(f"names differ: {sorted(ours.keys() ^ theirs.keys())}")
         for name, wave in theirs.items():
-            mine = [nearest(result["times"], ours[name], t, window, v) if window else interpolate(result["times"], ours[name], t)
+            mine = [nearest(result["times"], ours[name], t, window, v) if (window := window_at(t)) else interpolate(result["times"], ours[name], t)
                     for t, v in zip(reference["times"], wave["values"])]
             worst.add(f"{unit[0].replace('A', 'I')}({name})", unit, wave["high"] - wave["low"],
                       zip(reference["times"], mine, wave["values"]))
@@ -146,7 +147,7 @@ def main():
         if reference["circuit_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_transient_reference.py")
         versions.add(reference["ngspice_version"])
-        worst = against_ngspice(result, reference, window)
+        worst = against_ngspice(result, reference, lambda t, window=window: window)
         known = KNOWN_MISSES.get(path.stem)
         ngspice_rows.append(f"{row} {worst.cells(known)} |")
         ok &= worst.acceptable(known)

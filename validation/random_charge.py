@@ -84,12 +84,12 @@ def waves(circuit, stop, steps):
         return float("inf"), ours["diagnostics"][0]["message"]
     if any(d["code"] == "unrealistic" for d in ours["diagnostics"]):
         return None, "Komvos warned that nothing limits a current"
-    theirs = ngspice(for_ngspice(circuit), TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:.17g} 0 {stop / steps:g}", read_waves)
+    theirs = ngspice(for_ngspice(circuit, edge=1e-6 * stop), TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:.17g} 0 {stop / steps:g}", read_waves)
     if theirs is None or theirs["time"][-1] < 0.999 * stop:
         return None, "ngspice did not finish"
     times, worst = theirs.pop("time"), (0.0, "")
     # At the instant when a switch flips, the voltages jump. See validate_transient.py.
-    flips = [float(t) for t in re.findall(r" AT=(\S+)", circuit)]
+    flips = [float(t) for pair in re.findall(r" AT=(\S+)|^\.change (\S+)", circuit, re.M) for t in pair if t]
     for name, wave in theirs.items():
         if is_added(name):
             continue

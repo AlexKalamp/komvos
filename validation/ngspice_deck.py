@@ -13,10 +13,15 @@ depends on width / length and stays the same.
 
 A coil's RS becomes a resistor behind it. Our switch has two nodes and flips at a given time. One that
 never flips becomes a resistor. The others become ngspice's voltage-controlled switch, turned by a source that
-steps within a millionth of a microsecond. The nodes and sources that this adds are left out of the
+steps within a millionth of a microsecond.
+
+A .change line does not exist in ngspice either. Each changed part gets a source that steps at those times: it
+is the source itself or turns the switch. A resistor becomes several switches, one for each value. A sine that changes becomes a
+formula. The nodes and sources that this adds are left out of the
 saved answers, as are ngspice's own nodes inside parts: see is_added.
 """
 
+import math
 import re
 
 SUFFIXES = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15, "": 1.0}
@@ -27,7 +32,86 @@ def value(text):
     return float(number) * SUFFIXES[suffix]
 
 
-def for_ngspice(text):
+def steps(first, changes, edge):
+    """A source that has one value after another. changes: (time, value), in order. edge: how long a change takes."""
+    points, now = [(0, first)], first
+    for time, new in changes:
+        points += [(time, now), (time + edge, new)]
+        now = new
+    return "PWL(" + " ".join(f"{t!r} {v!r}" for t, v in points) + ")"
+
+
+def with_changes(text, edge):
+    """Rewrites every part that a .change line names."""
+    changes = {}  # by part, in capitals
+    found = re.findall(r"(?im)^\.change\s+(\S+)\s+([^=]+?)\s*=\s*([^;\n]*?)\s*$", text)
+    text = re.sub(r"(?im)^\.change.*\n", "", text)
+    ohms = {name.upper(): value(v) for name, v in re.findall(r"(?im)^(R\w+)\s+\w+\s+\w+\s+(\S+)", text)}
+    for time, target, new in sorted(found, key=lambda c: value(c[0])):
+        if pot := re.fullmatch(r"(?i)pot\((\w+),(\w+)\)", target):
+            first, second = pot[1].upper(), pot[2].upper()
+            total, share = ohms[first] + ohms[second], value(new) / 100
+            changes.setdefault(first, []).append((value(time), total * max(1 - share, 1e-4)))
+            changes.setdefault(second, []).append((value(time), total * max(share, 1e-4)))
+        elif target[0] in "rR":
+            ohms[target.upper()] = value(new)
+            changes.setdefault(target.upper(), []).append((value(time), value(new)))
+        else:
+            changes.setdefault(target.upper(), []).append((value(time), new))
+    lines = []
+    for line in text.splitlines():
+        words = line.split()
+        lines.append(changed(line, words, changes[words[0].upper()], edge) if words and words[0].upper() in changes else line)
+    return "\n".join(lines) + "\n"
+
+
+def changed(line, words, changes, edge):
+    name, a, b = words[:3]
+    own = f"{name}_added"
+    if name[0] in "rR":
+        # A resistor given as a formula of the time made some runs of ngspice fail. So use one switch for
+        # each value: closed while it applies, and then with that many ohms.
+        lines, times = [], [None, *(t for t, _ in changes), None]
+        for k, ohms in enumerate([value(words[3]), *(v for _, v in changes)]):
+            turns = [(t, on) for t, on in ((times[k], 1), (times[k + 1], 0)) if t is not None]
+            lines += [f"S{own}{k} {a} {b} {own}{k} 0 {own}{k}_model {'OFF' if k else 'ON'}",
+                      f"V{own}{k} {own}{k} 0 {steps(0 if k else 1, turns, edge)}",
+                      f".model {own}{k}_model SW(VT=0.5 VH=0 RON={ohms!r} ROFF=1e15)"]
+        return "\n".join(lines)
+    if name[0] in "sS":
+        numbers = {"ron": "10m", "roff": "1t"} | {key.lower(): v for key, v in re.findall(r"(\w+)=(\S+)", line)}
+        closed = words[3].upper() == "CLOSED"
+        turns = steps(int(closed), [(t, int(v.upper() == "CLOSED")) for t, v in changes], edge)
+        return (f"{name} {a} {b} {own} 0 {name}_model {'ON' if closed else 'OFF'}\nV{own} {own} 0 {turns}\n"
+                f".model {name}_model SW(VT=0.5 VH=0 RON={value(numbers['ron'])!r} ROFF={value(numbers['roff'])!r})")
+    waves = [line.split(None, 3)[3], *(v for _, v in changes)]
+    if all(re.fullmatch(r"\S+", w) for w in waves):
+        return f"{name} {a} {b} {steps(value(waves[0]), [(t, value(v)) for t, v in changes], edge)}"
+    # One formula for each stretch of time. The step says which of them applies.
+    formula = [sine(w) for w in waves]
+    stage = steps(0, [(t, k + 1) for k, (t, _) in enumerate(changes)], edge)
+    chosen = formula[-1]
+    for k in reversed(range(len(changes))):
+        chosen = f"(V({own}_stage) < {k + 0.5} ? {formula[k]} : {chosen})"
+    control = f"V{own}_stage {own}_stage 0 {stage}"
+    if name[0] in "iI":
+        return f"B{own} {a} {b} I = {chosen}\n{control}"
+    # The original stays in place without a voltage, so that its current keeps its name.
+    return f"{name} {a} {own} 0\nB{own} {own} {b} V = {chosen}\n{control}"
+
+
+def sine(wave):
+    if inside := re.fullmatch(r"(?i)sin\s*\(([^)]*)\)", wave.strip()):
+        offset, amplitude, frequency = map(value, inside[1].replace(",", " ").split())
+        return f"({offset!r} + {amplitude!r} * sin({2 * math.pi * frequency!r} * time))"
+    return repr(value(wave))
+
+
+def for_ngspice(text, edge=1e-9):
+    """edge: how long a .change line takes, in seconds."""
+    if re.search(r"(?im)^\.change\b", text):
+        text = with_changes(text, edge)
+
     def subcircuit(match):
         numbers = {"gain": 1e6, "low": -15.0, "high": 15.0}
         numbers |= {key.lower(): value(v) for key, v in re.findall(r"(\w+)\s*=\s*(\S+)", match[2])}

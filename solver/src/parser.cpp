@@ -67,6 +67,7 @@ public:
         attach_models();
         attach_couplings();
         attach_sweeps();
+        attach_changes();
         add_series_resistance();
         std::stable_sort(result_.errors.begin(), result_.errors.end(),
                          [](const Diagnostic& p, const Diagnostic& q) { return p.line < q.line; });
@@ -74,6 +75,13 @@ public:
     }
 
 private:
+    struct Sweep {  // or .change
+        std::string command;
+        std::vector<std::string_view> words;  // what follows it
+        int line;
+        std::string_view text = {};  // the whole line
+    };
+
     void error(Code code, std::string message, std::vector<std::string> parts = {}) {
         result_.errors.push_back({Severity::Error, code, std::move(message), line_, std::move(parts), {}});
     }
@@ -99,11 +107,15 @@ private:
                 sweeps_.push_back({command, {tokens.begin() + 1, tokens.end()}, line_});
             return false;
         }
+        if (command == ".change") {
+            changes_.push_back({command, {tokens.begin() + 1, tokens.end()}, line_, line});
+            return false;
+        }
         if (command == ".model") {
             read_model(line);
             return false;
         }
-        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .ac, .dc, .step, .mc, .op and .end are");
+        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .ac, .dc, .step, .mc, .change, .op and .end are");
         return false;
     }
 
@@ -302,6 +314,50 @@ private:
         }
     }
 
+    void attach_changes() {
+        for (const Sweep& c : changes_) {
+            line_ = c.line;
+            attach_change(c);
+        }
+        std::stable_sort(result_.changes.begin(), result_.changes.end(), [](const Change& p, const Change& q) { return p.time < q.time; });
+    }
+
+    void attach_change(const Sweep& c) {
+        const char* const form = "expected '.change time name=value', as in .change 2m R1=4.7k or .change 2m S1=CLOSED";
+        // The value of a source may have spaces, so work with the line itself.
+        const std::string_view rest = c.words.size() < 2 ? "" : c.text.substr(static_cast<std::size_t>(c.words[1].data() - c.text.data()));
+        const std::size_t equals = rest.find('=');
+        if (equals == rest.npos || split(rest.substr(0, equals)).size() != 1 || split(rest.substr(equals + 1)).empty()) return error(Code::Syntax, form);
+        if (!result_.tran) return error(Code::Syntax, ".change needs a .tran line: only there does time pass");
+        Change out;
+        const auto time = parse_value(c.words[0]);
+        if (!time) return error(Code::InvalidValue, ".change: " + quoted(c.words[0]) + " is not a valid time: use forms like 100u or 2m");
+        if (!(*time > 0.0 && *time < result_.tran->stop)) return error(Code::InvalidValue, ".change: the time must be after the start and before the stop time");
+        out.time = *time;
+        const auto t = target(".change", split(rest.substr(0, equals))[0], false);
+        if (!t) return;
+        out.target = *t;
+        const Part& part = result_.circuit.parts[t->part];
+        const std::string_view text = rest.substr(equals + 1);
+        const auto words = split(text);
+        if (part.kind == PartKind::Switch) {
+            const std::string position = words.size() == 1 ? lower(words[0]) : "";
+            if (position != "open" && position != "closed") return error(Code::InvalidValue, ".change: " + part.name + " is a switch, so it can become OPEN or CLOSED", {part.name});
+            out.closed = position == "closed";
+        } else if (part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource) {
+            if (!read_waveform(part.name, text, part.name + "=value", out.waveform)) return;
+        } else {
+            const auto value = words.size() == 1 ? parse_value(words[0]) : std::nullopt;
+            if (!value) {
+                const std::string_view shown(words.front().data(), static_cast<std::size_t>(words.back().data() + words.back().size() - words.front().data()));
+                return error(Code::InvalidValue, ".change: " + quoted(shown) + " is not a valid value: use forms like 100, 4.7k, 10m or 1meg");
+            }
+            if (!fits(".change", *t, *value)) return;
+            out.value = *value;
+        }
+        result_.changes.push_back(std::move(out));
+    }
+
     // A part, or POT(R1,R2). fixed: a sine or pulse has more than one number, so it cannot be changed.
     std::optional<SweepTarget> target(const std::string& command, std::string_view text, bool fixed) {
         const auto find = [&](std::string_view name) -> std::optional<std::size_t> {
@@ -331,6 +387,11 @@ private:
         if (!index) return std::nullopt;
         const Part& part = result_.circuit.parts[*index];
         const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
+        if (command == ".change") {
+            if (source || part.kind == PartKind::Resistor || part.kind == PartKind::Switch) return SweepTarget{part.name, *index, std::nullopt};
+            error(Code::Unsupported, command + ": only resistors, potentiometers, switches and sources can change during a run, not " + part.name, {part.name});
+            return std::nullopt;
+        }
         if (!source && part.kind != PartKind::Resistor && part.kind != PartKind::Capacitor && part.kind != PartKind::Inductor) {
             error(Code::Unsupported, command + ": only resistors, capacitors, coils and sources can be changed, not " + part.name, {part.name});
             return std::nullopt;
@@ -675,12 +736,7 @@ private:
         double ohms;
     };
     std::vector<Series> series_;
-    struct Sweep {
-        std::string command;
-        std::vector<std::string_view> words;  // what follows it
-        int line;
-    };
-    std::vector<Sweep> sweeps_;
+    std::vector<Sweep> sweeps_, changes_;
     int line_ = 0;
 };
 

@@ -71,7 +71,7 @@ def against_formula(run, formula):
 
 def against_ngspice(run, reference):
     if "times" in run:
-        return validate_transient.against_ngspice(run, reference, 0.0)
+        return validate_transient.against_ngspice(run, reference, lambda t: 0.0)
     if "frequencies" in run:
         return validate_ac.against_ngspice(run, reference)
     worst = Worst(NGSPICE_RELATIVE, NGSPICE_FLOOR)
