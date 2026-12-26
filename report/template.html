@@ -13,7 +13,7 @@
 
 <section class="abstract">
 <h2>Abstract</h2>
-<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, transformers, switches, sources, diodes, Zener diodes, bipolar transistors, MOSFETs and ideal op-amps, and repeats any of these for many values of a part or for parts within a tolerance. This report describes the method and measures it. Of {{n_circuits}} validation circuits, all chosen before their results were seen, all but two agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. The two exceptions are explained, and so is one circuit that misses a much stricter limit against its exact formula. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
+<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, transformers, switches, sources, diodes, Zener diodes, bipolar transistors, MOSFETs and ideal op-amps, and repeats any of these for many values of a part or for parts within a tolerance. A circuit can also run without an end, while the visitor flips switches, turns potentiometers and reads instruments. This report describes the method and measures it. Of {{n_circuits}} validation circuits, all chosen before their results were seen, all but two agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. The two exceptions are explained, and so is one circuit that misses a much stricter limit against its exact formula. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
 </section>
 
 <section>
@@ -100,6 +100,12 @@
 <p>Each point of a DC sweep starts from the answer before it. That gives Newton's method a good start, and it is also right for circuits with a memory: the output of a Schmitt trigger switches at one input voltage on the way up and at another on the way down, and two sweeps show it. When the state that the solver was following ends, it lets the circuit settle from there, as a real one would.</p>
 <p>For tolerances the solver builds the circuit a hundred times with random parts. The random value of a part depends only on a seed, the number of the run and the part's name. The same link therefore gives the same hundred circuits on every computer, and adding a part does not change the values of the others. Every value within the tolerance is equally likely. The lowest and highest results are those of these hundred circuits, not a guaranteed worst case.</p>
 <figure>{{picture_sweep}}<figcaption><b>Figure {{fig_sweep}}.</b> Collector current against collector voltage, for five base currents. The drawing shows the outlined curve at the cursor.</figcaption></figure>
+
+<h3>4.6 Changes during a run</h3>
+<p>In live mode a transient has no end, and resistors, sources and switches can change while it runs (Figure {{fig_live}}). The steps are those of an ordinary transient: a test checks that a run nobody touches takes exactly the same ones. A change starts the circuit anew at that instant. Only the voltages of capacitors, the flux in coils and the stored charge are carried over, since nothing else has a memory. A few very short backward Euler steps absorb whatever jumps, and normal step control goes on from there.</p>
+<p>One rule had to differ. An ordinary transient measures its errors against the largest voltage and current of the whole run. In a run without an end, a large signal long ago would then excuse errors in a small one now, so only the last one or two screens count.</p>
+<p>Time passes at a speed that the page always shows, because most circuits are far too fast to watch. If the device cannot keep up, time slows down, and no step is skipped or made coarser. If a step cannot be solved, the run stops there and says why.</p>
+<figure>{{picture_live}}<figcaption><b>Figure {{fig_live}}.</b> The volume of an amplifier, turned up while it runs. The instruments are ideal and do not disturb the circuit.</figcaption></figure>
 </section>
 
 <section>
@@ -126,6 +132,7 @@
 <p><b>Circuits with diodes and bipolar transistors</b> differ from ngspice by a few parts in 10 million, far more than from their exact answers. This is about what the slightly older value of the Boltzmann constant in ngspice {{ngspice}} would cause.</p>
 
 <p><b>Sweeps.</b> {{n_sweeps}} more circuits test the sweeps, with {{n_sweep_runs}} runs in total, and are counted separately. All agree with ngspice within the same limits, and {{n_sweeps_exact}} of them also with a formula. ngspice has no matching random generator, so it was given the values that Komvos had picked. The largest relative difference in Appendix A, 0.5% in <i>13-common-emitter-transfer</i>, belongs to a current below 1 nA, where the fixed limit applies.</p>
+<p><b>Changes during a run.</b> {{n_live}} circuits have parts that change while time passes, and are also counted separately. The {{n_live_exact}} with a formula agree with it within {{live_exact_worst}} of the range, against a limit of 0.1%. All but one agree with ngspice, within {{live_worst}}. The exception, <i>13-schmitt-by-hand</i>, starts exactly on its balance point. ngspice stays there, with 0 V at the output, until the first change; Komvos lets it fall to one side at once, as noise would in a real circuit. From just after that change both agree. A copy of the circuit with a clear start (<i>15</i>), added after this was seen, passes.</p>
 
 <h3>6.3 Random circuits</h3>
 <p>Hand-picked circuits show only what their author thought of. Scripts therefore also generate circuits from fixed seeds and compare them with ngspice:</p>
@@ -169,6 +176,7 @@
 <li><b>The error estimate is an estimate.</b> It covers rounding and unfinished iterations, not the error of the time steps, which is controlled step by step. A narrow AC resonance that leaves no trace at the frequencies tried first can be missed.</li>
 <li><b>Named parts are approximate.</b> The site can fill in the numbers of 17 common parts. They are based on data sheets, and a test checks one point of each, but the models are simpler than real parts.</li>
 <li><b>Sweeps are simple.</b> The axis has 200 even steps, temperature cannot be swept, and only resistors, capacitors and coils have a tolerance.</li>
+<li><b>Live mode covers time only,</b> not AC or sweeps, and keeps only the recent past.</li>
 <li><b>No digital parts,</b> and no way to import a manufacturer's model.</li>
 <li><b>Speed was measured on one computer and one browser.</b> Safari, Firefox and real phones were not tested.</li>
 </ul>
@@ -181,7 +189,7 @@
 
 <section>
 <h2>Making this report</h2>
-<p>The tables, the figures and the measured results are written by scripts in <code>report/</code> of the <a href="https://github.com/alexkalamp/komvos">repository</a>, from saved measurements and validation results. The exceptions are the 2.8% in section 6.1, from an earlier stage, and the details of the three misses in section 6.2. The saved ngspice results can be regenerated too. Alex Kalampoukas set the direction, made the design decisions and approved each stage. The code, tests and text were written with Claude, an AI model by Anthropic.</p>
+<p>The tables, the figures and the measured results are written by scripts in <code>report/</code> of the <a href="https://github.com/alexkalamp/komvos">repository</a>, from saved measurements and validation results. The exceptions are the 2.8% in section 6.1, from an earlier stage, and the details of the four misses in section 6.2. The saved ngspice results can be regenerated too. Alex Kalampoukas set the direction, made the design decisions and approved each stage. The code, tests and text were written with Claude, an AI model by Anthropic.</p>
 </section>
 
 <section>

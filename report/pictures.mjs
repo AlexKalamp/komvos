@@ -65,10 +65,10 @@ try {
     await page.locator("#status", { hasText: "Solved." }).waitFor();
     return page;
   };
-  const example = async (page, name) => {
+  const example = async (page, name, says = "Solved") => {
     await page.getByRole("button", { name: "Examples" }).click();
     await page.locator("#examples button", { hasText: new RegExp(`^${name}`) }).first().click();
-    await page.locator("#status", { hasText: "Solved" }).waitFor();
+    await page.locator("#status", { hasText: says }).waitFor();
   };
   const move = async (page, share) => {
     const box = await page.locator("#waves").boundingBox();
@@ -90,6 +90,16 @@ try {
   await example(sharp, "Sweep: the curves of a transistor");
   await sharp.waitForTimeout(300);
   await sharp.screenshot({ path: path("report/pictures/sweep.png") });
+
+  await example(sharp, "Live: turn up the volume", "Running");
+  await sharp.locator("#clock", { hasText: /^\d\d(\.\d+)? ms/ }).waitFor({ timeout: 20000 });
+  // Turned up from 10 to 60 per cent while it runs, and paused when the change is in the middle.
+  await sharp.locator('[data-part="RP1"]').click();
+  await sharp.locator("#panel input[type=range]").fill("60");
+  await sharp.waitForTimeout(2500);
+  await sharp.getByRole("button", { name: "Pause" }).click();
+  await sharp.waitForTimeout(300);
+  await sharp.screenshot({ path: path("report/pictures/live.png") });
 
   const page = await open({ viewport: { width: 920, height: 700 } });
   const frames = [];

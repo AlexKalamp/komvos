@@ -943,3 +943,65 @@ Both refused good answers. Neither showed a wrong one.
 | Every value within the tolerance equally likely | Simple and cautious | Real parts are more often near the middle |
 | At most 8 values | Every curve can be told apart and read at the cursor | More values need a second sweep |
 | One run after another | Simple, and results never mix | Slower than several at once |
+
+## After version 1: live mode and instruments
+
+A plot shows what happened. A bench lets you *do* something and watch. **Live** keeps the circuit running until you stop it. Meanwhile
+you can flip switches, turn potentiometers, change resistors and sources, and move the probes of an oscilloscope and a multimeter.
+
+### What happens when you flip a switch
+
+- **The solver has two kinds of numbers.** Some have a memory: the voltage of a capacitor, the current of a coil, the charge in a transistor. All the
+  others follow from them at every moment.
+- **A change keeps the first kind and works out the rest again.** The capacitor still has its 3 V just after the
+  switch flips, but the current through it may jump. The solver takes a few extremely short steps to absorb that jump, then goes on normally.
+- The same code handles a change planned in advance (a `.change` line in a netlist) and one made by hand. So the
+  planned kind can be compared with formulas and with ngspice, and the result holds for live mode too.
+
+### A run without an end (`LiveRun` in `transient.cpp`)
+
+- It takes **exactly the same steps** as an ordinary transient if nobody touches it. A test checks that.
+- It hands out the results piece by piece and keeps none, so its memory does not grow.
+- **One rule had to change.** A transient judges its errors against the largest signal of the whole run. Without an end, 100 V an hour ago would excuse
+  sloppy work on 10 mV now. So only the last one or two screens count.
+
+### Speed
+
+- Most circuits are too fast to watch. The page picks a slow-motion speed at which a screen takes a few seconds, always shows it ("1 s here is 2 ms in the circuit"),
+  and has a slider for it.
+- The solver stays only 0.05 s of *your* time ahead. That is why a flipped switch acts at once.
+- **If the device cannot keep up, time passes more slowly** and the page says so. Accuracy is never lowered to go faster.
+
+### The instruments
+
+- **Oscilloscope:** up to four voltages. The *trigger* starts each picture where the wave crosses a chosen voltage, so a repeating wave
+  stands still. Frequency, peak to peak, average and RMS come from the wave on the screen. For a repeating wave they use whole
+  periods, because half a period more would change the average.
+- **Voltmeter and ammeter:** DC is the average. AC is the RMS of what is left without the average, as on a good meter.
+- **Clip-on or wired:** both give the same readings. **Settings** only decides which kind you get when you add one, so a shared circuit looks the same for everyone.
+- All are ideal. The oscilloscope and voltmeter are not in the equations at all. A wired ammeter is a 0 V source, as in SPICE.
+
+### Can it be trusted?
+
+- **15 circuits**, against ngspice; 7 also against exact formulas. The first 14 were chosen before the solver ran them. The worst error against a formula is 0.024% of the range, and
+  against ngspice 0.075%.
+- **One misses.** A Schmitt trigger (13) that starts exactly on its balance point, like a pencil on its tip. ngspice leaves it standing until the first
+  change. Our solver lets it fall to one side at once, as noise would in a real circuit. After that first change both agree. The same circuit with a clear start (15), added after we saw this, passes.
+- **200 random circuits** with one to six changes each: none differs from ngspice by more than 0.64% of the range, and half by less than 0.03%.
+- If a step cannot be solved, the run stops and says why. Nothing is drawn after that point.
+
+### What it does not do
+
+- No AC and no sweeps while live, no sound, no ohmmeter, and the oscilloscope shows voltages only.
+- A new part, a new wire or another capacitor starts the run again from zero.
+- Only the recent past is kept: about four million numbers. A pause can look back that far.
+- While live, dragging a potentiometer turns it. To move it, stop first.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Slow motion, with the speed shown | Fast circuits can be watched, and nothing is faked | A slow circuit, such as a 10 s delay, needs the slider |
+| Only resistors, sources and switches change live | What happens to stored energy is always clear | Another capacitor means a restart |
+| Accuracy before speed | A live run is as right as a transient | Heavy circuits run slower than asked |
+| Ideal instruments | What you read is what the circuit does without them | A real probe loads the circuit a little |

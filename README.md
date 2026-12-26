@@ -12,6 +12,7 @@ Draw a circuit of resistors, potentiometers, capacitors, inductors, transformers
 diodes, Zener diodes, LEDs, NPN and PNP transistors, MOSFETs, op-amps and sources.
 Komvos shows its DC voltages and currents, plots how they change over time or with
 frequency, tries many values of a part or its tolerance, shows the equations behind every answer, and puts the circuit in a link.
+In **live mode** the circuit keeps running while you flip switches, turn potentiometers and measure with an oscilloscope and a multimeter.
 
 **[Read the report (PDF)](report/komvos-report.pdf)**: how the solver works, how accurate
 it is and how fast.
@@ -20,7 +21,7 @@ After the first visit it also works without a connection, and can be installed a
 
 **Current state: version 1 is complete. Since then: an ideal op-amp, N and P MOSFETs,
 charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers,
-the numbers of 17 common parts, and sweeps.**
+the numbers of 17 common parts, sweeps, and live mode with instruments.**
 
 ## How accurate is it?
 
@@ -43,6 +44,11 @@ Two of them miss, and are not counted in the table's worst differences:
 **Sweeps** have 16 circuits of their own, with 154 runs in total. All agree with ngspice, and with the exact
 formula where there is one (8 circuits), within the same limits. They are [listed too](validation/results-sweeps.md).
 
+**Changes during a run**, as in live mode, have 15 circuits. All 7 with an exact formula agree with it within 0.024% of the signal's range
+(limit 0.1%). 14 agree with ngspice within 0.075% (limit 1%). One misses: **13-schmitt-by-hand** starts exactly on its balance point, like a pencil
+on its tip. ngspice stays there until the first change; Komvos lets it fall to one side at once. After that change both agree. They are
+[listed here](validation/results-live.md).
+
 97 of the 174 circuits also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Two circuits whose output jumps in no time are also allowed a tiny shift in time, as their
@@ -57,7 +63,7 @@ table explains. Every result is listed for [DC](validation/results.md),
 - **The named parts are approximate.** Their numbers are based on data sheets, but our models are simpler than real parts.
 - Everything is at 27 °C. Transistors never break down and have no series resistance. Diodes can have both.
 - **A transformer is two coupled coils.** Its core never saturates. It passes no steady current, and each side needs a ground.
-- A switch can flip once, at a time you choose. You cannot flip it while a transient runs.
+- In a transient a switch can flip once, at a time you choose. In live mode you flip it by hand, as often as you like.
 - **The MOSFET is a simple one** (the square law, ngspice's level 1). It has no diode between
   source and drain, which a real one always has. You can draw one beside it. Its body is joined to its source,
   and its two gate capacitances are constant.
@@ -72,6 +78,8 @@ table explains. Every result is listed for [DC](validation/results.md),
   curves. Temperature, transistors and transformers cannot be swept.
 - **Tolerances** are 100 random circuits, in which every value within the tolerance is equally likely. The lowest and highest are those
   of the 100, not the worst that is possible.
+- **Live mode** runs over time only, not for AC or sweeps. It keeps the recent past, not all of it. The instruments are ideal: they do
+  not disturb the circuit. The oscilloscope shows voltages, and the multimeter has no ohmmeter.
 - There are no digital parts yet.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
@@ -104,6 +112,7 @@ npm run build && npm run test:browser   # needs Google Chrome; also tests offlin
 | Action | How |
 |---|---|
 | Place a part | `R` resistor, `K` potentiometer, `C` capacitor, `L` inductor, `T` transformer, `V` voltage source, `I` current source, `S` switch, `D` diode, `Z` Zener, `E` LED, `Q` NPN, `B` PNP, `M` NMOS, `P` PMOS, `X` op-amp, `G` ground, then click |
+| Measure in live mode | `O` oscilloscope, `U` voltmeter, `A` ammeter, then click a wire, or a part for the ammeter |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Rotate, delete | Space, Delete |
 | Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
@@ -124,6 +133,17 @@ first; with 1, every result is a gain. The drawing shows sizes at the cursor's f
 - One curve for each value of a part. Click a value to see that circuit on the drawing.
 - Parts within a tolerance: a hundred random circuits, with the lowest, average and highest value at the cursor. A shared link
   shows the same hundred. **Pick new parts** gives others.
+
+**Live** keeps the circuit running until you press **Stop**:
+
+- Click a switch to flip it, and drag along a potentiometer to turn it. Values of resistors and sources can change too, in the panel. Any other
+  edit starts again from zero.
+- Most circuits are too fast to watch, so time runs slower. The page says how much, as in "1 s here is 2 ms in the circuit", and a slider changes it.
+- **Pause** stops time. Then look back over what happened: the drawing shows the voltages, currents and switches of that moment.
+- The oscilloscope has four channels, volts and time per square, and a trigger that holds a repeating wave still. It reads frequency, peak to
+  peak, average and RMS. The multimeter reads DC and AC volts and current.
+- Instruments clip on by default: put them on a wire and drag them elsewhere. **Settings** can place them as wired parts instead.
+  A circuit can have both, and they are saved with it.
 
 **Show the maths** lists the equations behind the answer on show. Click a number to see
 which parts it comes from, or a part to see where it appears. With diodes, transistors
@@ -166,6 +186,15 @@ X1 p n out AMP                          ; + input, - input, output, model
 .end
 ```
 
+To change a part while a transient runs, as live mode does:
+
+```
+.change 2m R1=4.7k               ; at 2 ms. Resistors, sources and switches can change
+.change 3m S1=CLOSED             ; or OPEN
+.change 4m V1=SIN(0 2 1k)        ; any waveform, or a number
+.change 5m POT(R1,R2)=80         ; R1 becomes 80 % of R1 + R2
+```
+
 To solve a circuit many times:
 
 ```
@@ -176,7 +205,7 @@ To solve a circuit many times:
 
 `.dc` and `.step` can also move a slider: `.step POT(R1,R2) list 10 50 90` gives R1 that percentage of R1 + R2.
 Each point of a `.dc` sweep starts from the answer before it, so a circuit with a memory shows
-different curves upwards and downwards. `.mc` and `POT` are our own.
+different curves upwards and downwards. `.mc`, `.change` and `POT` are our own.
 
 - Ground is `0` or `gnd`. Upper and lower case mean the same.
 - Suffixes: `t g meg k m u n p f`. Both `m` and `M` mean milli.
@@ -222,13 +251,16 @@ python3 validation/random_parts.py          # needs ngspice: 600 random circuits
 python3 validation/random_sweeps.py         # needs ngspice: 300 random DC sweeps
 python3 validation/make_sweep_reference.py  # needs ngspice
 python3 validation/validate_sweeps.py --write
+python3 validation/random_live.py           # needs ngspice: 200 random circuits that change while they run
+python3 validation/make_live_reference.py   # needs ngspice
+python3 validation/validate_live.py --write
 python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits
 ```
 
 Small circuits use a dense matrix. To test the sparse one on all of them, add
-`--komvos validation/komvos-sparse` to the four `validate` scripts, or set
+`--komvos validation/komvos-sparse` to the five `validate` scripts, or set
 `KOMVOS=validation/komvos-sparse` for the random ones.
 
 The report and its measurements: see [report/README.md](report/README.md).

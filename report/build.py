@@ -126,6 +126,18 @@ def sweeps():
     return rows
 
 
+def live():
+    """One entry per circuit of validation/live."""
+    tables = results("results-live.md")
+    exact = {r["Circuit"]: r for r in section(tables, "Against exact") if r["Result"] != "no formula"}
+    rows = section(tables, "Against ngspice")
+    if [r["Circuit"] for r in rows if r["Result"] != "pass"] != ["13-schmitt-by-hand"] or any(r["Result"] != "pass" for r in exact.values()):
+        sys.exit("results-live.md: unexpected results; the text of the report must be revised")
+    for row in rows:
+        row["exact"] = exact.get(row["Circuit"])
+    return rows
+
+
 def equations_table(eq):
     names = [("V" if u["voltage"] else "I") + f"({u['name']})" for u in eq["unknowns"]]
 
@@ -160,7 +172,7 @@ def newton_table(newton):
 def main():
     acc, steps, newton, wave, timings, eq, random = accuracy(), *map(data, ("steps", "newton", "wave", "timings", "equations", "random"))
     dc, transient, ac = acc
-    swept = sweeps()
+    swept, lived = sweeps(), live()
     equations, runs, machine = timings["equations"], timings["runs"], timings["machine"]
     newton_html, newton_validation, harsh = newton_table(newton)
     mosfets = [v for r, v in zip(newton["validation"], newton_validation) if r["circuit"] in MOSFETS]
@@ -214,6 +226,9 @@ def main():
     values = {
         "n_circuits": sum(len(a["rows"]) for a in acc), "n_dc": len(dc["rows"]), "n_transient": len(transient["rows"]), "n_ac": len(ac["rows"]),
         "n_sweeps": len(swept), "n_sweep_runs": sum(int(r["Runs"]) for r in swept), "n_sweeps_exact": sum(r["exact"] is not None for r in swept),
+        "n_live": len(lived), "n_live_exact": sum(r["exact"] is not None for r in lived),
+        "live_exact_worst": share(max(number(r["exact"]["Worst error"]) for r in lived if r["exact"])),
+        "live_worst": share(max(number(r["Worst error"]) for r in lived if r["Result"] == "pass")),
         "ngspice": dc["version"],
         "worst_dc": small(dc["worst"]), "worst_transient": share(transient["worst"]),
         "worst_ac": small(ac["worst"]),
@@ -249,11 +264,15 @@ def main():
               "<b>misses, see 6.2</b>" if r["missed"] else "pass" if r["exact"] is None or r["exact"]["Result"] == "pass" else "<b>misses the exact limit</b>"] for r in a["rows"]], (2, 3)) for a in acc)
             + "<h3>Sweeps</h3>" + table(["Circuit", "Analysis", "Runs", "Exact", "ngspice", "Result"],
                                         [[r["Circuit"], r["Analysis"], r["Runs"], small(number(r["exact"]["Worst error"])) if r["exact"] else "no formula", small(number(r["Worst error"])), "pass"]
-                                         for r in swept], (2, 3, 4)),
+                                         for r in swept], (2, 3, 4))
+            + "<h3>Changes during a run</h3>" + table(["Circuit", "Status", "Exact", "ngspice", "Result"],
+                                                      [[r["Circuit"], r["Status"], small(number(r["exact"]["Worst error"])) if r["exact"] else "no formula", small(number(r["Worst error"])),
+                                                        "pass" if r["Result"] == "pass" else "<b>misses, see 6.2</b>"] for r in lived], (2, 3)),
         "figure_architecture": figures.architecture(), "figure_wave": figures.wave(wave), "figure_steps": figures.step_error(steps, step_names),
         "figure_accuracy": figures.accuracy([(a["title"], a["limit"], [r["error"] for r in a["rows"]]) for a in acc]), "figure_speed": figures.speed(equations),
         "picture_screen": f'<img alt="The Komvos screen" src="{embedded(HERE / "pictures" / "screen.png", "image/png")}">',
         "picture_sweep": f'<img alt="Five curves of a transistor" src="{embedded(HERE / "pictures" / "sweep.png", "image/png")}">',
+        "picture_live": f'<img alt="An amplifier while its volume is turned up" src="{embedded(HERE / "pictures" / "live.png", "image/png")}">',
         "picture_maths": f'<img alt="A table of equations" src="{embedded(HERE / "pictures" / "maths.png", "image/png")}">',
     }
     fonts = ROOT / "web" / "node_modules" / "@fontsource" / "barlow" / "files"
