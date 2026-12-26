@@ -84,7 +84,8 @@ def changed(line, words, changes, edge):
         turns = steps(int(closed), [(t, int(v.upper() == "CLOSED")) for t, v in changes], edge)
         return (f"{name} {a} {b} {own} 0 {name}_model {'ON' if closed else 'OFF'}\nV{own} {own} 0 {turns}\n"
                 f".model {name}_model SW(VT=0.5 VH=0 RON={value(numbers['ron'])!r} ROFF={value(numbers['roff'])!r})")
-    waves = [line.split(None, 3)[3], *(v for _, v in changes)]
+    # Amplitudes for an AC sweep mean nothing over time.
+    waves = [re.sub(r"(?i)\s+ac\s.*", "", w) for w in (line.split(None, 3)[3], *(v for _, v in changes))]
     if all(re.fullmatch(r"\S+", w) for w in waves):
         return f"{name} {a} {b} {steps(value(waves[0]), [(t, value(v)) for t, v in changes], edge)}"
     # One formula for each stretch of time. The step says which of them applies.

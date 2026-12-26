@@ -20,6 +20,8 @@
       <button type="button" id="undo" class="edits">Undo</button>
       <button type="button" id="redo" class="edits">Redo</button>
       <button type="button" popovertarget="share" id="share-button">Share</button>
+      <button type="button" popovertarget="settings" id="settings-button" class="edits">Settings</button>
+      <button type="button" id="go-live" title="The circuit runs until you stop it, and you can work it meanwhile">Live</button>
       <button type="button" id="run">Run</button>
     </header>
 
@@ -39,6 +41,17 @@
       <input id="file" type="file" accept=".json,application/json" hidden />
       <p id="offline" class="quiet" hidden>Komvos is saved on this device and works offline.</p>
       <button type="button" id="install" hidden>Install as an app</button>
+    </div>
+
+    <div id="settings" popover class="menu" aria-label="Settings">
+      <fieldset>
+        <legend>Instruments</legend>
+        <label><input type="radio" name="instruments" value="clip" checked /> Clip-on probes</label>
+        <p class="quiet">They hold on to a wire or a part, and the circuit stays as it is.</p>
+        <label><input type="radio" name="instruments" value="wired" /> Wired parts</label>
+        <p class="quiet">You draw them into the circuit, as in a lab.</p>
+        <p class="quiet">This is for the ones you add from now on. Both kinds read the same.</p>
+      </fieldset>
     </div>
 
     <main>
@@ -119,6 +132,18 @@
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M13 2v22L33 13zM5 8h8M5 18h8M33 13h7" /></svg>
           <span>Op-amp <kbd>X</kbd></span>
         </button>
+        <button type="button" data-tool-button="O" aria-pressed="false" title="Oscilloscope: see voltages as they change">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><rect x="7" y="3" width="30" height="20" rx="3" /><path d="M11 13c2-9 4-9 5.500-4.500s2 9 5 9 3.500-4.500 5-9 3.500-4.500 5.500 4.500" /></svg>
+          <span>Scope <kbd>O</kbd></span>
+        </button>
+        <button type="button" data-tool-button="U" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="22" cy="13" r="9" /><path d="M2 13h11M31 13h11M18 9l4 8 4-8" /></svg>
+          <span>Voltmeter <kbd>U</kbd></span>
+        </button>
+        <button type="button" data-tool-button="A" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="22" cy="13" r="9" /><path d="M2 13h11M31 13h11M18 17l4-8 4 8M19.500 14.500h5" /></svg>
+          <span>Ammeter <kbd>A</kbd></span>
+        </button>
       </div>
 
       <div id="centre">
@@ -179,6 +204,31 @@
         <div id="legend" role="group" aria-label="Curves"></div>
         <div id="key" role="group" aria-label="Values" hidden></div>
         <svg id="waves" tabindex="0" role="slider" aria-label="Time cursor"></svg>
+      </section>
+      <section id="live" aria-label="Instruments" hidden>
+        <div class="controls">
+          <button type="button" id="pause">Pause</button>
+          <label class="speed">Speed <input type="range" id="speed" step="1" /> <span id="speed-text"></span></label>
+          <label>Time per square <select id="seconds"></select></label>
+          <label hidden>Oscilloscope <select id="which-scope"></select></label>
+          <label>Trigger
+            <select id="trigger">
+              <option value="off">off, let it roll</option>
+              <option value="rising">as the wave rises</option>
+              <option value="falling">as the wave falls</option>
+            </select>
+          </label>
+          <label data-trigger hidden>of <select id="trigger-source"></select></label>
+          <label data-trigger hidden>through <input id="trigger-level" type="text" class="short" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="its middle" /></label>
+          <span id="clock"></span>
+        </div>
+        <div class="bench">
+          <div class="screen">
+            <svg id="screen" tabindex="0" role="img" aria-label="Oscilloscope screen"></svg>
+            <label id="look-back">Look back <input type="range" id="look" /></label>
+          </div>
+          <div id="channels"></div>
+        </div>
       </section>
       <section id="maths" aria-label="The maths" tabindex="0" hidden></section>
       </div>

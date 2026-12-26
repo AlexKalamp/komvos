@@ -1,5 +1,6 @@
 // Changes to a drawing. Each function returns a new drawing.
 import { type Drawing, type Kind, type Part, type Point, type Wire, ends, key, letterOf, meetings, normalise, onWire, pins, same } from "./drawing";
+import { tidyInstruments } from "../live/instruments";
 import { findNets } from "./netlist";
 import { route } from "./route";
 
@@ -22,6 +23,9 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   S: { value: "OPEN", rot: 0 },
   K: { value: "R=10k POS=50", rot: 1 },
   T: { value: "RATIO=10 L=1 K=0.99 RS=10", rot: 0 },
+  O: { value: "", rot: 0 },
+  U: { value: "", rot: 1 }, // red lead at the top
+  A: { value: "", rot: 0 },
   G: { value: "", rot: 0 },
 };
 
@@ -52,7 +56,8 @@ function insertIntoWires(wires: readonly Wire[], part: Part, joined = (_a: numbe
 }
 
 export function addPart(d: Drawing, part: Part): Drawing {
-  return normalise({ ...d, parts: [...d.parts, part], wires: insertIntoWires(d.wires, part) });
+  // Except a voltmeter or oscilloscope: they go beside things, and would break the circuit.
+  return normalise({ ...d, parts: [...d.parts, part], wires: insertIntoWires(d.wires, part, () => part.kind === "U" || part.kind === "O") });
 }
 
 export function setValue(d: Drawing, name: string, value: string): Drawing {
@@ -60,7 +65,8 @@ export function setValue(d: Drawing, name: string, value: string): Drawing {
 }
 
 export function removePart(d: Drawing, name: string): Drawing {
-  return normalise({ ...d, parts: d.parts.filter((p) => p.name !== name) });
+  const parts = d.parts.filter((p) => p.name !== name);
+  return normalise({ ...d, parts, ...(d.instruments && { instruments: tidyInstruments(d.instruments, parts) }) });
 }
 
 export function addWires(d: Drawing, wires: readonly Wire[]): Drawing {
@@ -101,7 +107,7 @@ export function replacePart(d: Drawing, next: Part): Drawing {
   }
   for (const [from, to] of stubs) join(from, to, from[0] !== to[0]);
   const before = oldPins.map((p) => nets.get(key(p)));
-  return normalise({ ...work, wires: insertIntoWires(work.wires, next, (a, b) => before[a] === before[b]) });
+  return normalise({ ...work, wires: insertIntoWires(work.wires, next, (a, b) => before[a] === before[b] || next.kind === "U" || next.kind === "O") });
 }
 
 /** The wire at an index together with its continuation round plain corners. */

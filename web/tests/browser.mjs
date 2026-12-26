@@ -880,6 +880,230 @@ const checks = {
     assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
     if (shots) await page.screenshot({ path: `${shots}/m4-phone.png` });
   },
+
+  async "live: a switch flipped by hand charges and discharges a capacitor"() {
+    const { page, at, says, example, part, reading } = await visit();
+    await example("Live: charge");
+    await says("Running. Click a switch to flip it.");
+    const flip = async () => page.mouse.click(...await at(5, 0));
+    await part("C1").click();
+    await page.locator("#panel dd", { hasText: "now" }).waitFor();
+    assert.match(await reading("Voltage across"), /^0 V$| [npf]V$/); // an open switch has 1 TΩ
+    await flip();
+    await page.locator('[data-part="S1"][aria-label*="closed"]').waitFor();
+    await part("C1").click();
+    // Two thirds of 5 V, after a few milliseconds of the circuit.
+    await page.waitForFunction(() => /^3\.3\d* V$/.test([...document.querySelectorAll("#panel dt")].find((t) => t.textContent.startsWith("Voltage"))?.nextElementSibling.textContent), null, { timeout: 20000 });
+    await flip();
+    await page.locator('[data-part="S1"][aria-label*="open"]').waitFor();
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Pause" }).click();
+    await says("Paused.");
+    if (shots) await page.screenshot({ path: `${shots}/live-switch.png` });
+    // Looking back, the switch is as it was then.
+    const screen = await page.locator("#screen").boundingBox();
+    await page.locator("#look").fill("0");
+    await page.mouse.move(screen.x + 3, screen.y + 40);
+    await page.locator('[data-part="S1"][aria-label*="open"]').waitFor();
+    assert.match(await page.locator("#clock").textContent(), /^At /);
+    const time = await page.locator("#clock").textContent();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator("#clock").textContent(), time); // time stands still
+    // A change belongs to now, so the run goes on.
+    await flip();
+    await page.getByRole("button", { name: "Pause" }).waitFor();
+    await page.getByRole("button", { name: "Stop" }).click();
+    await says("Solved from 0 to 8 ms");
+    assert.equal(await page.locator("#live").isVisible(), false);
+  },
+
+  async "live: turning a potentiometer and typing a value change the sound"() {
+    const { page, at, says, example, part } = await visit();
+    await example("Live: turn up");
+    await says("Drag along a potentiometer");
+    const height = async () => {
+      const text = await page.locator('[data-channel="1"] .numbers').textContent();
+      const [, size, unit] = /peak to peak ([\d.]+) (\S*)V/.exec(text) ?? [];
+      return Number(size) * (unit === "m" ? 1e-3 : 1);
+    };
+    const grows = async (more, less = Infinity) => page.waitForFunction(([low, high]) => {
+      const [, size, unit] = /peak to peak ([\d.]+) (\S*)V/.exec(document.querySelector('[data-channel="1"] .numbers')?.textContent) ?? [];
+      const v = Number(size) * (unit === "m" ? 1e-3 : 1);
+      return v > low && v < high;
+    }, [more, less], { timeout: 25000 });
+    await grows(0.08, 0.12); // 200 mV at one tenth, 4.7 times
+    assert.ok((await height()) > 0);
+    const [x, y] = await at(5, 14);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 60, { steps: 12 }); // the first end is at the top
+    await page.mouse.up();
+    await grows(0.7, 1.1);
+    assert.match(await part("RP1").getAttribute("aria-label"), /100 %|9\d %/);
+    if (shots) await page.screenshot({ path: `${shots}/live-volume.png` });
+    // While typing nothing changes. Enter makes it count.
+    await part("RP1").click();
+    await page.locator("#value-1").fill("50");
+    await page.waitForTimeout(400);
+    assert.match(await page.locator("#status").textContent(), /^Running/);
+    await page.keyboard.press("Enter");
+    await grows(0.3, 0.6);
+    await page.locator("#slide").fill("20");
+    await grows(0.15, 0.25);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await grows(0.3, 0.6);
+  },
+
+  async "live: speed, time per square and trigger"() {
+    const { page, says, example } = await visit();
+    await example("Half-wave rectifier");
+    await page.getByRole("button", { name: "Live" }).click();
+    await says("Running.");
+    await page.locator("#speed-text", { hasText: "1 s here is" }).waitFor();
+    const before = await page.locator("#speed-text").textContent();
+    await page.locator("#speed").fill("3");
+    assert.notEqual(await page.locator("#speed-text").textContent(), before);
+    await page.locator("#seconds").selectOption({ label: "5 ms" });
+    await page.locator("#trigger").selectOption("rising");
+    await page.locator('[data-channel="0"] .numbers', { hasText: "frequency 50 Hz" }).waitFor({ timeout: 20000 });
+    // The picture stands still although time goes on.
+    const trace = () => page.locator('#screen [data-trace="0"]').getAttribute("d");
+    await page.waitForFunction(() => !document.querySelector("#screen").textContent.includes("Not triggered"), null, { timeout: 20000 });
+    const start = async () => /^M0\.0 ([\d.-]+)/.exec(await trace())[1];
+    const seen = new Set();
+    for (let i = 0; i < 6; ++i) {
+      seen.add(Math.round(Number(await start()) / 4));
+      await page.waitForTimeout(150);
+    }
+    assert.ok(seen.size <= 2, `the wave moves: ${[...seen]}`);
+    if (shots) await page.screenshot({ path: `${shots}/live-trigger.png` });
+    await page.locator("#trigger-level").fill("20");
+    await page.locator("#screen", { hasText: "Not triggered" }).waitFor();
+    // All of it is kept with the circuit.
+    await page.reload();
+    await page.getByRole("button", { name: "Live" }).click();
+    assert.equal(await page.locator("#trigger").inputValue(), "rising");
+    assert.equal(await page.locator("#trigger-level").inputValue(), "20");
+    assert.equal(await page.locator("#seconds").inputValue(), "0.005");
+    await page.getByRole("button", { name: "DC", exact: true }).click();
+    await says("Solved.");
+  },
+
+  async "live: probes, a voltmeter and an ammeter clip on, move and come off"() {
+    const { page, at, click, says, example, part } = await visit();
+    await example("Voltage divider"); // V1 10 V, R1 1k, R2 3k
+    await page.keyboard.press("u");
+    await says("Click a wire or a pin for the red lead");
+    const [r1, r2] = [await part("R1").boundingBox(), await part("R2").boundingBox()];
+    await page.mouse.click(r2.x + r2.width / 2, r2.y + 2);
+    await says("Now the black lead");
+    await page.mouse.click(r2.x + r2.width / 2, r2.y + r2.height - 2);
+    await page.locator('[data-meter="Voltmeter"]', { hasText: "DC 7.5 V" }).waitFor();
+    assert.match(await page.locator('[data-meter="Voltmeter"]').textContent(), /n2 to ground.*AC 0 V/);
+    await page.keyboard.press("a");
+    await page.mouse.click(r1.x + r1.width / 2, r1.y + r1.height / 2);
+    await page.locator('[data-meter="Ammeter"]', { hasText: "through R1" }).waitFor();
+    await page.locator('[data-meter="Ammeter"]', { hasText: "DC 2.5 mA" }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/live-meters.png` });
+    // Drag the red lead to the source.
+    const mark = await page.locator('[data-clip="red"] circle').last().boundingBox();
+    const [vx, vy] = await at(0, 0);
+    await page.mouse.move(mark.x + mark.width / 2, mark.y + mark.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(vx, vy, { steps: 6 });
+    await page.mouse.up();
+    await page.locator('[data-meter="Voltmeter"]', { hasText: "DC 10 V" }).waitFor();
+    // Probes: take one off, and add it elsewhere.
+    await page.getByRole("button", { name: "Take off probe 1" }).click();
+    assert.equal(await page.locator('[data-clip="probe-0"]').count(), 0);
+    await page.keyboard.press("o");
+    await click(0, 0);
+    await page.locator('[data-channel="0"]', { hasText: "V(n1)" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Take off the voltmeter" }).click();
+    assert.equal(await page.locator('[data-meter="Voltmeter"]').count(), 0);
+  },
+
+  async "live: wired instruments, chosen in the settings"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Voltage divider");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByLabel("Wired parts").check();
+    if (shots) await page.screenshot({ path: `${shots}/live-settings.png` });
+    await page.keyboard.press("Escape");
+    for (let i = 0; i < 3; ++i) await page.getByRole("button", { name: "Zoom out" }).click();
+    await page.keyboard.press("u");
+    assert.equal(await page.locator("#live").isVisible(), false); // a part needs no live mode
+    await click(12, 6);
+    await page.keyboard.press("w");
+    for (const y of [4, 8]) {
+      await click(12, y);
+      await click(6, y);
+    }
+    await page.keyboard.press("a");
+    await click(3, 0); // onto the wire, which it goes into
+    await page.keyboard.press("o");
+    await click(-8, 4);
+    await page.keyboard.press("w");
+    await click(-10, 2); // the first input to the source
+    await click(0, 0);
+    await page.keyboard.press("Escape");
+    await says("Solved.");
+    await part("AM1").click();
+    assert.equal(await reading("Current, left to right"), "2.5 mA");
+    await part("VM1").click();
+    assert.equal(await reading("Voltage"), "7.5 V");
+    // The same in live mode, and after a reload.
+    await page.getByRole("button", { name: "Live" }).click();
+    await page.locator('[data-meter="VM1"]', { hasText: "DC 7.5 V" }).waitFor();
+    await page.locator('[data-meter="AM1"]', { hasText: "DC 2.5 mA" }).waitFor();
+    await page.locator('[data-channel="0"]', { hasText: "average 10 V" }).waitFor();
+    assert.equal(await page.locator("[data-channel]").count(), 1);
+    if (shots) await page.screenshot({ path: `${shots}/live-wired.png` });
+    await page.reload();
+    await part("VM1").waitFor();
+    await page.getByRole("button", { name: "Settings" }).click();
+    assert.equal(await page.getByLabel("Wired parts").isChecked(), true);
+  },
+
+  async "live: another circuit starts from zero, a broken one stops and says why"() {
+    const { page, says, example, part } = await visit();
+    await example("Live: a button");
+    await says("Running.");
+    await part("G1").click();
+    await page.keyboard.press("Delete");
+    await says("The circuit has no ground.");
+    assert.equal(await page.locator(".volts").count(), 0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await says("started again from zero");
+    // Opening another circuit keeps running. So does a link.
+    await example("Schmitt trigger");
+    await says("Running.");
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.waitForFunction(() => document.getElementById("link").value.endsWith("&live"));
+    const link = await page.locator("#link").inputValue(), friend = await visit({ link });
+    await friend.says("Running.");
+    await friend.page.locator("#title").evaluate((box) => { if (box.value !== "Schmitt trigger") throw new Error(box.value); });
+  },
+
+  async "live: on a phone, in the dark"() {
+    const { page, says, example, part } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
+    await example("Live: charge");
+    await says("Running.");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    const box = await part("S1").boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator('[data-part="S1"][aria-label*="closed"]').waitFor();
+    await page.getByRole("button", { name: "Voltmeter" }).last().tap();
+    const c1 = await part("C1").boundingBox();
+    await page.touchscreen.tap(c1.x + c1.width / 2, c1.y + 2);
+    await says("Now the black lead");
+    await page.waitForTimeout(1500);
+    if (shots) await page.screenshot({ path: `${shots}/live-phone.png` });
+    await page.locator("#channels").scrollIntoViewIfNeeded();
+    if (shots) await page.screenshot({ path: `${shots}/live-phone-lower.png` });
+  },
 };
 
 let failed = 0;
@@ -895,6 +1119,7 @@ try {
         console.log(`ok: ${name}`);
       } catch (error) {
         ++failed;
+        if (shots) await Promise.all(browser.contexts().flatMap((c) => c.pages()).map((p, i) => p.screenshot({ path: `${shots}/failed-${i}.png` }).catch(() => {})));
         console.log(`FAILED: ${name}\n  ${String(error.stack).split("\n").filter((l) => !l.includes("node_modules")).slice(0, 14).join("\n  ")}`);
       }
     }

@@ -1,8 +1,10 @@
 // The drawing area: turns pointer and keyboard actions into edits.
-import { type Drawing, type Kind, type Part, type Point, type Wire, connects, pins, same } from "../circuit/drawing";
+import { type Drawing, type Kind, type Part, type Point, type Wire, connects, key, onWire, pins, same } from "../circuit/drawing";
 import { DEFAULTS, addPart, addWires, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../circuit/edit";
 import { route } from "../circuit/route";
-import { type Scene, STEP, drawScene, svg, symbol } from "./draw";
+import { type Clip, type ClipName, instrumentsOf, isClip, isInstrument, nearestPin, probesOf } from "../live/instruments";
+import { numberOf } from "../circuit/value";
+import { type Scene, STEP, clipMark, drawScene, svg, symbol } from "./draw";
 
 export type Tool = "select" | "wire" | Kind;
 export type Selection = { part: string } | { wires: readonly number[] } | undefined;
@@ -15,6 +17,29 @@ export interface EditorEvents {
   /** The drawing as it would be if the current drag ended now. */
   preview(next: Drawing | undefined): void;
   editValue(): void;
+  /** A click on a switch, while the circuit runs. */
+  flip(part: string): void;
+  /** The slider of a potentiometer is being dragged while the circuit runs. percent: undefined at the end. */
+  slide(part: string, percent: number | undefined): void;
+  /** Clip something to a pin of a part, or take it off. */
+  clip(name: ClipName, place: Clip | undefined): void;
+}
+
+const hasCurrent = (kind: Kind): boolean => kind !== "G" && kind !== "O" && kind !== "U";
+
+/** Makes one drawing the same as another, and keeps every element that can stay. */
+function follow(old: Element, next: Element): void {
+  for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+  for (const { name, value } of next.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  const mine = [...old.childNodes];
+  [...next.childNodes].forEach((node, i) => {
+    const now = mine[i];
+    if (!now) old.append(node);
+    else if (now.nodeName !== node.nodeName) now.replaceWith(node);
+    else if (now instanceof Element) follow(now, node as Element);
+    else if (now.nodeValue !== node.nodeValue) now.nodeValue = node.nodeValue;
+  });
+  for (const extra of mine.slice(next.childNodes.length)) extra.remove();
 }
 
 export class Editor {
@@ -26,7 +51,15 @@ export class Editor {
   #drag:
     | { kind: "pan"; x: number; y: number; cx: number; cy: number; moved: boolean }
     | { kind: "part"; part: Part; grab: Point; next?: Drawing }
+    | { kind: "slide"; part: Part; x: number; y: number; from: number }
+    | { kind: "clip"; name: ClipName; moved: boolean }
     | undefined;
+  /** The circuit is running, so its switches and sliders can be worked. */
+  live = false;
+  /** Whether the instrument tools clip on, rather than place a part. */
+  clipOn = true;
+  /** What the clip tool puts down next. */
+  #clipNext: ClipName = "probe-0";
   #view = { cx: 0, cy: 0, scale: 1 };
   #scene: Scene | undefined;
   readonly #content = svg("g");
@@ -43,7 +76,7 @@ export class Editor {
     root.addEventListener("pointerup", (e) => this.#up(e));
     root.addEventListener("pointercancel", () => this.#cancelDrag());
     root.addEventListener("pointerleave", () => this.#drag || this.#setCursor(undefined));
-    root.addEventListener("dblclick", (e) => this.#tool === "select" && this.#partAt(e) && this.events.editValue());
+    root.addEventListener("dblclick", (e) => this.#tool === "select" && this.#partAt(e) && !(this.live && this.#partAt(e)!.kind === "S") && this.events.editValue());
     root.addEventListener("focusin", (e) => {
       const name = (e.target as Element).closest<SVGElement>("[data-part]")?.dataset.part;
       if (name && this.#tool === "select" && !this.#drag && name !== this.#scene?.selectedPart) this.events.select({ part: name });
@@ -62,10 +95,29 @@ export class Editor {
   setTool(tool: Tool): void {
     this.#tool = tool;
     this.#wire = undefined;
+    if (this.clipping) this.#clipNext = tool === "U" ? "red" : tool === "A" ? "clamp" : this.#freeChannel() ?? "probe-3";
     if (tool !== "select") this.events.select(undefined);
     this.root.dataset.tool = tool;
     this.events.toolChanged(tool);
     this.#drawOverlay();
+  }
+
+  /** The tool in hand clips something on. */
+  get clipping(): boolean { return this.clipOn && this.#tool !== "select" && this.#tool !== "wire" && isInstrument(this.#tool); }
+  get clipNext(): ClipName { return this.#clipNext; }
+
+  /** Moves one certain channel with the next click. */
+  pickClip(name: ClipName): void {
+    this.setTool(name === "clamp" ? "A" : name === "red" || name === "black" ? "U" : "O");
+    this.#clipNext = name;
+    // On a phone the drawing may have scrolled away.
+    this.root.parentElement!.scrollIntoView({ block: "nearest" });
+    this.events.toolChanged(this.#tool);
+  }
+
+  #freeChannel(): ClipName | undefined {
+    const scene = this.#scene, free = scene ? probesOf(scene.drawing, scene.nets).indexOf(undefined) : 0;
+    return free < 0 ? undefined : `probe-${free as 0 | 1 | 2 | 3}`;
   }
 
   show(scene: Scene): void {
@@ -73,8 +125,12 @@ export class Editor {
     // Redrawing replaces the focused element, so give focus back.
     const focused = this.root.contains(document.activeElement)
       ? (document.activeElement as SVGElement).dataset.part : undefined;
-    this.#content.replaceChildren(drawScene(scene));
-    if (focused !== undefined)
+    const drawn = drawScene(scene), before = this.#content.firstElementChild;
+    // While the circuit runs this happens many times a second. New elements each time would lose
+    // clicks and focus, so change the ones that are there.
+    if (this.live && before) follow(before, drawn);
+    else this.#content.replaceChildren(drawn);
+    if (focused !== undefined && (document.activeElement as SVGElement).dataset.part !== focused)
       (this.#content.querySelector<SVGElement>(`[data-part="${focused}"]`) ?? this.root).focus({ preventScroll: true });
     this.#drawOverlay();
   }
@@ -150,12 +206,17 @@ export class Editor {
       e.preventDefault();
       this.root.focus({ preventScroll: true });
       this.#setCursor(point);
-      return this.#act(point);
+      return this.#act(point, this.#partAt(e));
     }
     this.root.setPointerCapture(e.pointerId);
+    const clip = (e.target as Element).closest<SVGElement>("[data-clip]")?.dataset.clip;
+    if (clip !== undefined && isClip(clip) && e.button === 0) return void (this.#drag = { kind: "clip", name: clip, moved: false });
     const part = this.#partAt(e);
     const wire = (e.target as Element).closest<SVGElement>("[data-wire]")?.dataset.wire;
-    if (part && e.button === 0) {
+    if (part && this.live && part.kind === "K" && e.button === 0) {
+      this.#drag = { kind: "slide", part, x: e.clientX, y: e.clientY, from: numberOf("K", part.value, "POS") ?? 50 };
+      this.events.select({ part: part.name });
+    } else if (part && e.button === 0) {
       this.#drag = { kind: "part", part, grab: point };
       this.events.select({ part: part.name });
     } else if (wire !== undefined && e.button === 0) {
@@ -173,7 +234,17 @@ export class Editor {
       if (drag.moved) this.#lookAt(drag.cx - dx / this.#view.scale, drag.cy - dy / this.#view.scale);
       return;
     }
+    if (drag?.kind === "slide") {
+      const angle = (drag.part.rot * Math.PI) / 2, [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y];
+      // The slider's way is 60 units long, and 100 % is at the first end.
+      const along = (dx * Math.cos(angle) + dy * Math.sin(angle)) / this.#view.scale;
+      return this.events.slide(drag.part.name, Math.round(Math.min(100, Math.max(0, drag.from - along / 0.6))));
+    }
     const point = this.#gridPoint(e);
+    if (drag?.kind === "clip") {
+      drag.moved = true;
+      return this.#setCursor(point);
+    }
     if (drag?.kind === "part") {
       if (this.canDraw()) this.#dragTo(drag, point);
       return;
@@ -200,12 +271,45 @@ export class Editor {
   #up(e: PointerEvent): void {
     const drag = this.#drag;
     this.#drag = undefined;
+    if (drag?.kind === "clip" && drag.moved) this.events.clip(drag.name, this.#clipPlace(drag.name, this.#gridPoint(e)));
+    if (drag?.kind === "slide") this.events.slide(drag.part.name, undefined);
+    if (drag?.kind === "part" && this.live && drag.part.kind === "S" && !drag.next && same(this.#gridPoint(e), drag.grab)) this.events.flip(drag.part.name);
     this.#cursor = this.#tool === "select" ? undefined : this.#gridPoint(e);
+    if (drag?.kind === "clip") this.#drawOverlay();
     if (drag?.kind === "pan" && !drag.moved) this.events.select(undefined);
     if (drag?.kind === "part" && drag.next) {
       this.events.preview(undefined);
       this.events.edit(drag.next);
     }
+  }
+
+  /** Where a clip would hold on if it were let go here. */
+  #clipPlace(name: ClipName, at: Point, part?: Part): Clip | undefined {
+    const scene = this.#scene;
+    if (!scene) return undefined;
+    const { drawing, nets } = scene;
+    if (name === "clamp") {
+      const near = (p: Part) => Math.abs(p.x - at[0]) + Math.abs(p.y - at[1]);
+      const found = part ?? drawing.parts.filter((p) => near(p) <= 2).sort((a, b) => near(a) - near(b))[0];
+      return found && hasCurrent(found.kind) ? { part: found.name, pin: 0 } : undefined;
+    }
+    const wire = drawing.wires.find((w) => onWire(at, w));
+    const net = nets.at.get(key(at)) ?? (wire && nets.at.get(key([wire[0], wire[1]])));
+    if (net !== undefined) return nearestPin(drawing, (p, pin) => p.kind !== "O" && p.kind !== "U" && nets.at.get(key(pin)) === net, at);
+    return part && part.kind !== "O" && part.kind !== "U" ? nearestPin(drawing, (p) => p === part, at) : undefined;
+  }
+
+  #placeClip(at: Point, part?: Part): void {
+    const name = this.#clipNext, place = this.#clipPlace(name, at, part);
+    if (!place) return this.events.hint(name === "clamp" ? "Click the part whose current you want." : "Click a wire or a pin.");
+    this.events.clip(name, place);
+    if (name === "red" && !instrumentsOf(this.#scene!.drawing).black) this.#clipNext = "black";
+    else {
+      const free = name.startsWith("probe") ? this.#freeChannel() : undefined;
+      if (free === undefined) return this.setTool("select");
+      this.#clipNext = free;
+    }
+    this.events.toolChanged(this.#tool);
   }
 
   #cancelDrag(): void {
@@ -224,14 +328,15 @@ export class Editor {
 
   #ghost(at: Point): Part | undefined {
     const d = this.#scene?.drawing;
-    if (!d || this.#tool === "select" || this.#tool === "wire") return undefined;
+    if (!d || this.#tool === "select" || this.#tool === "wire" || this.clipping) return undefined;
     const kind = this.#tool;
     return { kind, name: nextName(d, kind), x: at[0], y: at[1], rot: this.#rotation[kind], value: DEFAULTS[kind].value };
   }
 
-  #act(at: Point): void {
+  #act(at: Point, on?: Part): void {
     const d = this.#scene?.drawing;
     if (!d) return;
+    if (this.clipping) return this.#placeClip(at, on);
     const part = this.#ghost(at);
     if (part) {
       if (!isFree(d, part)) return this.events.hint("There is already a part here.");
@@ -275,7 +380,12 @@ export class Editor {
       if (at) this.#overlay.append(svg("path", { class: "drawn next", d: this.#nextWires(at).map(path).join("") }));
       this.#overlay.append(svg("circle", { class: "start", cx: this.#wire.from[0] * STEP, cy: this.#wire.from[1] * STEP, r: 4.6 }));
     }
-    if (!at || this.#drag) return;
+    const clip = this.#drag?.kind === "clip" ? this.#drag.name : this.clipping ? this.#clipNext : undefined;
+    if (at && clip) {
+      if (this.#clipPlace(clip, at)) ring(at);
+      this.#overlay.append(svg("g", { class: "ghost" }, clipMark({ name: clip, at })));
+    }
+    if (!at || this.#drag || clip) return;
     const ghost = this.#ghost(at);
     if (ghost) {
       this.#overlay.append(svg("g", { class: "ghost" }, symbol(ghost, pins(ghost).map(() => "var(--low)"), "var(--low)", "fade-ghost")));
@@ -303,15 +413,17 @@ export class Editor {
       else this.events.select(undefined);
       return true;
     }
-    if (!this.canDraw() || this.#drag) return false;
+    if (this.#drag) return false;
+    const onButton = document.activeElement instanceof HTMLButtonElement;
+    if (this.live && selected?.kind === "S" && e.key === " " && !onButton) return this.events.flip(selected.name), true;
+    if (!this.canDraw()) return false;
 
-    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", z: "Z", e: "E", b: "B", s: "S", k: "K", t: "T", g: "G" };
+    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", z: "Z", e: "E", b: "B", s: "S", k: "K", t: "T", o: "O", u: "U", a: "A", g: "G" };
     const tool = tools[e.key.toLowerCase()];
     if (tool) {
       this.setTool(tool);
       return true;
     }
-    const onButton = document.activeElement instanceof HTMLButtonElement;
     if (e.key === " " && !onButton) {
       if (this.#tool !== "select" && this.#tool !== "wire") {
         this.#rotation[this.#tool] = (this.#rotation[this.#tool] + 1) % 4;

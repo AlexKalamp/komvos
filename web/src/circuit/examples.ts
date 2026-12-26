@@ -14,6 +14,8 @@ export interface Example {
   /** File in validation/, without ".cir". */
   readonly source: string;
   readonly drawing: Drawing;
+  /** Opens running, with something to work by hand. */
+  readonly live?: boolean;
 }
 
 const example = (source: string, title: string, parts: Part[], wires: Wire[], stop?: string, start: "zero" | "steady" = "zero"): Example =>
@@ -310,6 +312,20 @@ export const EXAMPLES: readonly Example[] = [
     { curves: "values", of: "R1", values: "2 5 10 31.6 100", show: "V(n3)" }),
   repeated("sweeps/15-butterworth-tolerance", "Tolerance: a radio filter from real parts", RADIO_FILTER,
     { curves: "tolerance", R: "", C: "5", L: "5", show: "V(n4)" }, { from: "500k", to: "1.5meg" }),
+  { live: true, ...example("live/01-switch-on-off-on", "Live: charge and discharge a capacitor by hand",
+    [part("V1", 0, 4, 1, "5"), part("S1", 5, 0, 0, "OPEN"), part("R1", 11, 0, 0, "1k"), part("R2", 21, 4, 1, "2k"), part("C1", 16, 4, 1, "1u"), part("G1", 8, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 9, 0], [13, 0, 21, 0], [16, 0, 16, 2], [21, 0, 21, 2], [0, 6, 0, 8], [0, 8, 21, 8], [16, 6, 16, 8], [21, 6, 21, 8],
+      [8, 8, 8, 9]], "8m") },
+  { live: true, ...example("live/10-button-drives-coil", "Live: a button switches a coil",
+    [part("V1", 22, 9, 1, "12"), part("S1", 2, 3, 1, "OPEN"), part("R1", 2, 8, 1, "4.7k"), part("R2", 5, 15, 1, "10k"), part("Q1", 10, 12, 0, NPN), part("L1", 10, 3, 1, "50m"),
+      part("R3", 10, 7, 1, "100"), part("D1", 15, 5, 3, "IS=1n N=1.8"), part("G1", 10, 19)],
+    [[2, 0, 22, 0], [2, 0, 2, 1], [2, 5, 2, 6], [2, 10, 2, 12], [2, 12, 8, 12], [5, 12, 5, 13], [5, 17, 5, 18], [10, 0, 10, 1], [10, 9, 10, 10], [10, 10, 15, 10],
+      [15, 7, 15, 10], [15, 0, 15, 3], [10, 14, 10, 18], [10, 18, 10, 19], [22, 0, 22, 7], [22, 11, 22, 18], [5, 18, 22, 18]], "6m", "steady") },
+  { live: true, ...example("live/12-volume-control", "Live: turn up the volume of an amplifier",
+    [part("V1", 25, 12, 1, "12"), part("V2", 0, 14, 1, "SIN(0 100m 1k)"), as("K", "RP1", 5, 14, 1, "R=10k POS=10"), part("C1", 10, 14, 0, "10u"), part("R1", 14, 9, 1, "47k"),
+      part("R2", 14, 17, 1, "10k"), part("R3", 18, 9, 1, "4.7k"), part("R4", 18, 19, 1, "1k"), part("Q1", 18, 14, 0, NPN), part("G1", 10, 23)],
+    [[0, 12, 5, 12], [7, 14, 8, 14], [12, 14, 16, 14], [14, 11, 14, 14], [14, 14, 14, 15], [14, 5, 14, 7], [18, 11, 18, 12], [18, 5, 18, 7], [14, 5, 25, 5], [25, 5, 25, 10],
+      [18, 16, 18, 17], [0, 16, 0, 22], [5, 16, 5, 22], [14, 19, 14, 22], [18, 21, 18, 22], [25, 14, 25, 22], [0, 22, 25, 22], [10, 22, 10, 23]], "6m", "steady") },
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],
     [[0, 2, 0, 0], [0, 0, 12, 0], [6, 0, 6, 2], [12, 0, 12, 2], [0, 6, 0, 8], [0, 8, 12, 8], [6, 6, 6, 8], [6, 8, 6, 9],

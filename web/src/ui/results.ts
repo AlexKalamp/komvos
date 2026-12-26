@@ -35,7 +35,7 @@ export interface PartReading {
 }
 
 /** Voltages and currents by name, and the ends of the colour scale. */
-interface Moment {
+export interface Moment {
   readonly volts: ReadonlyMap<string, number>;
   readonly amperes: ReadonlyMap<string, number>;
   readonly low: number;
@@ -538,10 +538,22 @@ export class Readings {
     return net === undefined ? undefined : this.moment.volts.get(net);
   }
 
+  /** What a voltmeter reads between two nets. Undefined if a lead hangs loose. */
+  between(red: string, black: string): number | Phasor | undefined {
+    const [a, b] = [this.netVolts(red), this.netVolts(black)];
+    return a === undefined || b === undefined ? undefined : this.moment.ac ? this.moment.ac.across(red, black) : a - b;
+  }
+
   part(part: Part): PartReading | undefined {
     if (part.kind === "T" || part.kind === "K") return this.#twoPart(part);
+    if (part.kind === "U") {
+      const [red, black] = pins(part).map((p) => this.nets.at.get(key(p)) ?? "") as [string, string];
+      const volts = this.between(red, black);
+      if (typeof volts === "object") return { volts: volts.size, amperes: 0, flow: [0, 0], phase: { volts: volts.degrees, amperes: 0 } };
+      return volts === undefined ? undefined : { volts, amperes: 0, flow: [0, 0] };
+    }
     const transistor = isBipolar(part.kind), mosfet = isMosfet(part.kind);
-    const main = transistor ? `${part.name}.c` : mosfet ? `${part.name}.d` : part.name;
+    const main = transistor ? `${part.name}.c` : mosfet ? `${part.name}.d` : part.kind === "A" ? `V${part.name}` : part.name;
     const amperes = this.moment.amperes.get(main);
     const all = pins(part);
     const [a, b] = transistor || mosfet ? [all[0], all[2]] : all;

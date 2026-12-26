@@ -22,7 +22,7 @@ export function tidyValue(text: string): string {
 }
 
 export const UNITS: Record<Kind, string> =
-  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", G: "" };
+  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", O: "", U: "V", A: "A", G: "" };
 
 /** How a source changes with time, or the position of a switch. */
 export type Shape = "dc" | "sin" | "pulse" | "open" | "closed";
@@ -107,6 +107,9 @@ export function halves(text: string): readonly [number, number] {
   return [part(1 - share), part(share)];
 }
 
+/** Ground and the instruments have nothing to set. */
+export const hasValue = (kind: Kind): boolean => !["G", "O", "U", "A"].includes(kind);
+
 export const isSource = (kind: Kind): boolean => kind === "V" || kind === "I";
 
 const START = "Used when a transient starts from zero.";
@@ -123,7 +126,7 @@ const SERIES: Field = { label: "Series resistance", unit: "Ω", above: "or-zero"
 export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
   const unit = UNITS[kind];
   switch (kind) {
-    case "G": return [];
+    case "G": case "O": case "U": case "A": return [];
     case "R": return [{ label: "Resistance", unit, above: "zero" }];
     case "C": return [{ label: "Capacitance", unit, above: "zero" }, { label: "Starting voltage", unit: "V", optional: START }];
     case "L": return [{ label: "Inductance", unit, above: "zero" }, { label: "Starting current", unit: "A", optional: START }];
@@ -219,6 +222,7 @@ export function fieldProblem(field: Field, text: string): string | undefined {
 
 /** Explains why a value cannot be used, or returns undefined if it can. */
 export function valueProblem(kind: Kind, text: string): string | undefined {
+  if (!hasValue(kind)) return text === "" ? undefined : "This part takes no value.";
   const spec = splitSpec(kind, text);
   const fields = fieldsOf(kind, spec?.shape ?? "dc");
   if (!spec || spec.texts.length !== fields.length) return "This value is not complete.";

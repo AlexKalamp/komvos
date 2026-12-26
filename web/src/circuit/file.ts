@@ -1,6 +1,7 @@
 // Saved circuits: the text in files and browser storage, and the short form in
 // links. Files and links may come from anyone, so everything is checked.
 import { type Analysis, DC, type Drawing, type Kind, KINDS, type Part, type Wire, letterOf, normalise } from "./drawing";
+import { CHANNELS, type Clip, type Instruments, NO_INSTRUMENTS, scaleProblem, tidyInstruments } from "../live/instruments";
 import { NO_SWEEP, type SweepSettings, sweepOf } from "./sweep";
 import { parseValue, valueProblem } from "./value";
 
@@ -15,6 +16,7 @@ export function serialise(d: Drawing): string {
     wires: d.wires,
     ...savedAnalysis(d.analysis),
     ...savedSweep(sweepOf(d.analysis)),
+    ...savedInstruments(d.instruments),
   });
 }
 
@@ -44,6 +46,35 @@ function readSweep(data: unknown): SweepSettings {
   need(["one", "values", "tolerance"].includes(sweep.curves) && Number.isInteger(sweep.seed) && sweep.seed >= 0 && sweep.seed < 2 ** 32, "This circuit has bad sweep settings.");
   // Texts are not checked further: a wrong one is explained beside its box, and never reaches the solver.
   return sweep;
+}
+
+/** Only what differs from the defaults. A clip is written as [part, pin]. */
+function savedInstruments(all: Instruments | undefined): { instruments?: Record<string, unknown> } {
+  const short = (value: unknown) => typeof value === "object" && value !== null && "pin" in value ? [(value as Clip).part, value.pin] : value ?? null;
+  const changed = Object.entries(all ?? {}).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(NO_INSTRUMENTS[name as keyof Instruments]))
+    .map(([name, value]) => [name, name === "probes" ? (value as unknown[]).map(short) : short(value)]);
+  return changed.length > 0 ? { instruments: Object.fromEntries(changed) } : {};
+}
+
+function readInstruments(data: unknown, parts: readonly Part[]): Instruments {
+  const bad = "This circuit has bad instrument settings.";
+  need(typeof data === "object" && data !== null && !Array.isArray(data), bad);
+  const { probes, red, black, clamp, seconds = "", volts = NO_INSTRUMENTS.volts, trigger = "off", source = 0, level = "" } = data as Record<string, unknown>;
+  const clip = (value: unknown): Clip | undefined => {
+    if (value === undefined || value === null) return undefined;
+    need(Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && Number.isInteger(value[1]), bad);
+    return { part: value[0], pin: value[1] };
+  };
+  const isScale = (text: unknown): text is string => typeof text === "string" && !scaleProblem(text);
+  need(isScale(seconds) && Array.isArray(volts) && volts.length === CHANNELS && volts.every(isScale), bad);
+  need(trigger === "off" || trigger === "rising" || trigger === "falling", bad);
+  need(Number.isInteger(source) && (source as number) >= 0 && (source as number) < CHANNELS, bad);
+  need(typeof level === "string" && (level === "" || parseValue(level) !== undefined), bad);
+  need(clamp === undefined || typeof clamp === "string", bad);
+  need(probes === undefined || (Array.isArray(probes) && probes.length === CHANNELS), bad);
+  const [r, b] = [clip(red), clip(black)];
+  return tidyInstruments({ seconds, volts, trigger, source: source as number, level, ...(probes !== undefined && { probes: (probes as unknown[]).map(clip) }),
+    ...(r && { red: r }), ...(b && { black: b }), ...(clamp !== undefined && { clamp }) }, parts);
 }
 
 /** Explains why a stop time cannot be used. */
@@ -102,9 +133,14 @@ export function parseFile(text: string): Drawing {
     need(typeof name === "string" && /^[A-Z][A-Za-z0-9_]{1,11}$/.test(name) && name.startsWith(letterOf(kind as Kind)), "A part has a bad name.");
     need(!names.has(name.toUpperCase()), `Two parts are called ${name}.`);
     names.add(name.toUpperCase());
+    // An ammeter called AM1 is VAM1 in the netlist.
+    if (kind === "A") {
+      need(!names.has(`V${name}`.toUpperCase()), `Two parts are called V${name}.`);
+      names.add(`V${name}`.toUpperCase());
+    }
     need(isCoordinate(x) && isCoordinate(y) && [0, 1, 2, 3].includes(rot as number), `${name} has a bad position.`);
     need(typeof value === "string", `${name} has no value.`);
-    need(kind === "G" ? value === "" : !valueProblem(kind as Kind, value), `${name} has a bad value.`);
+    need(!valueProblem(kind as Kind, value), `${name} has a bad value.`);
     return { kind: kind as Kind, name, x, y, rot: rot as number, value };
   });
   const readWires = wires.map((row: unknown): Wire => {
@@ -129,6 +165,7 @@ export function parseFile(text: string): Drawing {
     title: typeof title === "string" ? title.slice(0, LIMITS.title) : "",
     parts: readParts,
     wires: readWires,
+    ...(data.instruments !== undefined && { instruments: readInstruments(data.instruments, readParts) }),
   });
 }
 

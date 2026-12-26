@@ -2,7 +2,7 @@
 import { type Part, isBipolar, isDiode, isMosfet } from "../circuit/drawing";
 import { NAMED_PARTS, namedPart } from "../circuit/named";
 import {
-  type Field, type Shape, fieldProblem, fieldsOf, isSource, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
+  type Field, type Shape, fieldProblem, fieldsOf, hasValue, isSource, numberOf, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
 } from "../circuit/value";
 import { engineering, plain } from "../format";
 import { type PartReading, flowWords, mosfetState, opampState, powerWords, transistorState } from "./results";
@@ -20,6 +20,9 @@ const POSITIONS: Partial<Record<Shape, string>> = { open: "Open", closed: "Close
 
 /** Says what a part's model leaves out. */
 function modelNote(part: Part): string {
+  if (part.kind === "O") return "An ideal oscilloscope: it takes no current. Each input shows its voltage against ground, in live mode.";
+  if (part.kind === "U") return "An ideal voltmeter: it takes no current. It reads the voltage at its + end, less that at the other.";
+  if (part.kind === "A") return "An ideal ammeter: it has no resistance. Current into its + end counts as positive.";
   const charge = storesCharge(part.kind, part.value);
   const named = namedPart(part.kind, part.value);
   if (named) return (part.kind === "E" ? `Approximate numbers for a typical ${named.name[0]!.toLowerCase()}${named.name.slice(1)}. It glows on the drawing.`
@@ -56,6 +59,8 @@ export class Panel {
   #charge = make("details", {}, make("summary", { textContent: "Charge and speed" }), make("div"));
   /** Common parts of the same kind, by name. */
   #named: HTMLSelectElement | undefined;
+  /** Only for a potentiometer: moves its slider. */
+  #slider: HTMLInputElement | undefined;
   /** What the model leaves out. */
   #model = make("p", { className: "quiet" });
 
@@ -80,8 +85,8 @@ export class Panel {
     if (!this.root.querySelector("button")) this.root.append(this.#button("Delete", () => this.events.remove()));
   }
 
-  /** when: the time or frequency of the readings. ac: an AC sweep is chosen. */
-  showPart(part: Part, reading: PartReading | undefined, when?: string, ac = false): void {
+  /** meter: what an instrument says, if not the reading of this moment. when: the time or frequency of the readings. ac: an AC sweep is chosen. */
+  showPart(part: Part, reading: PartReading | undefined, when?: string, ac = false, meter?: readonly (readonly [string, string])[]): void {
     const spec = splitSpec(part.kind, part.value);
     // Rebuild only for a different part or form, so typing is not interrupted.
     const shown = `part:${part.name}:${spec?.shape}:${ac}`;
@@ -96,8 +101,11 @@ export class Panel {
     if (this.#named) this.#named.value = namedPart(part.kind, part.value)?.name ?? "";
     this.#model.textContent = modelNote(part);
     this.#model.hidden = this.#model.textContent === "";
-    const rows: [string, string][] = [];
-    if (reading) {
+    if (this.#slider && document.activeElement !== this.#slider) this.#slider.value = String(numberOf("K", part.value, "POS") ?? 50);
+    const rows: (readonly [string, string])[] = [];
+    if (meter) rows.push(...meter);
+    else if (part.kind === "U") rows.push(...(when ? [["Reading", when] as const] : []), ["Voltage", !reading ? "nothing yet, or a loose lead" : engineering(reading.volts, "V") + (reading.phase ? ` at ${plain(reading.phase.volts, "°")}` : "")]);
+    else if (reading) {
       const words = flowWords(part, reading), { phase } = reading;
       const at = (degrees: number | undefined, size: number) => (degrees === undefined || size === 0 ? "" : ` at ${plain(degrees, "°")}`);
       if (when) rows.push(["Readings", when]);
@@ -132,11 +140,11 @@ export class Panel {
         rows.push(["Between the inputs", engineering(reading.between, "V")]);
       } else {
         if (reading.closed !== undefined) rows.push(["Position now", reading.closed ? "closed" : "open"]);
-        rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V") + at(phase?.volts, reading.volts)]);
+        if (part.kind !== "A") rows.push(["Voltage across", engineering(Math.abs(reading.volts), "V") + at(phase?.volts, reading.volts)]);
         rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
       }
       // A small signal's power says little about a part, so leave it out.
-      if (!phase && reading.between === undefined) rows.push(["Power", powerWords(part, reading)]);
+      if (!phase && reading.between === undefined && part.kind !== "A") rows.push(["Power", powerWords(part, reading)]);
     }
     this.#readings.replaceChildren(...rows.flatMap(([term, value]) =>
       [make("dt", { textContent: term }), make("dd", { textContent: value })]));
@@ -144,10 +152,15 @@ export class Panel {
 
   #build(part: Part, shape: Shape, ac: boolean): void {
     this.#inputs = [];
+    this.#slider = undefined;
     this.root.replaceChildren(make("h2", { textContent: part.kind === "G" ? "Ground" : part.name }));
     const buttons = make("p", { className: "actions" });
     if (part.kind === "G") {
       this.root.append(make("p", { textContent: "This point is 0 V. All other voltages are measured from it." }));
+    } else if (!hasValue(part.kind)) {
+      this.#named = undefined;
+      this.root.append(this.#readings, this.#model);
+      buttons.append(this.#button("Rotate", () => this.events.rotate()));
     } else {
       this.#named = undefined;
       const common = NAMED_PARTS[part.kind];
@@ -194,6 +207,12 @@ export class Panel {
         this.#inputs.push({ field, input });
         (field.charge ? charge : this.root).append(label, input);
       });
+      if (part.kind === "K") {
+        const slider = this.#slider = make("input", { type: "range", id: "slide", min: "0", max: "100", step: "1", ariaLabel: "Turn it" });
+        slider.addEventListener("input", () => this.events.value(part.name, (now) => now.replace(/POS=\S+/, `POS=${slider.value}`)));
+        slider.addEventListener("change", () => this.events.valueDone());
+        this.root.append(slider);
+      }
       if (charge.hasChildNodes()) this.root.append(this.#charge);
       this.root.append(this.#note, this.#readings, this.#model);
       buttons.append(this.#button("Rotate", () => this.events.rotate()));

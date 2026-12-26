@@ -5,16 +5,18 @@
 // where wire ends or pins share a point. normalise() splits wires wherever
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
+import type { Instruments } from "../live/instruments";
 import type { SweepSettings } from "./sweep";
 
 /** D is a diode, Z a Zener diode, E an LED, Q an NPN transistor, B a PNP, M an NMOS,
- *  P a PMOS, X an op-amp, S a switch, K a potentiometer and T a transformer. */
-export const KINDS = ["R", "C", "L", "V", "I", "D", "Z", "E", "Q", "B", "M", "P", "X", "S", "K", "T", "G"] as const;
+ *  P a PMOS, X an op-amp, S a switch, K a potentiometer and T a transformer. O is an
+ *  oscilloscope, U a voltmeter and A an ammeter. */
+export const KINDS = ["R", "C", "L", "V", "I", "D", "Z", "E", "Q", "B", "M", "P", "X", "S", "K", "T", "O", "U", "A", "G"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** How a part's name begins. As in SPICE, D is any diode, Q any transistor and M any
  *  MOSFET. A potentiometer becomes two resistors in the netlist, so it is an RP. */
-export const letterOf = (kind: Kind): string => ({ P: "M", Z: "D", E: "D", B: "Q", K: "RP" } as Partial<Record<Kind, string>>)[kind] ?? kind;
+export const letterOf = (kind: Kind): string => ({ P: "M", Z: "D", E: "D", B: "Q", K: "RP", O: "SC", U: "VM", A: "AM" } as Partial<Record<Kind, string>>)[kind] ?? kind;
 
 export const isMosfet = (kind: Kind): boolean => kind === "M" || kind === "P";
 export const isBipolar = (kind: Kind): boolean => kind === "Q" || kind === "B";
@@ -35,7 +37,7 @@ export interface Part {
   /** As in the netlist: "4.7k", "1u IC=2", "5 AC 1" or "SIN(0 1 1k)", or the
    *  model of a diode, transistor or op-amp: "IS=10f N=1". A switch has "OPEN AT=1m",
    *  a potentiometer "R=10k POS=50" and a transformer "RATIO=10 L=1 K=0.99".
-   *  Empty for ground. */
+   *  Empty for ground and instruments. */
   readonly value: string;
 }
 
@@ -59,6 +61,8 @@ export interface Drawing {
   readonly parts: readonly Part[];
   readonly wires: readonly Wire[];
   readonly analysis: Analysis;
+  /** The clip-on probes and the settings of the oscilloscope. */
+  readonly instruments?: Instruments;
 }
 
 export const DC: Analysis = { type: "dc", stop: "", start: "zero", from: "", to: "" };
@@ -76,7 +80,8 @@ export const ends = (w: Wire): [Point, Point] => [[w[0], w[1]], [w[2], w[3]]];
  * current source's arrow and the anode of a diode. A transistor has collector,
  * base and emitter, a MOSFET drain, gate and source. An op-amp has its + input,
  * - input and output. A potentiometer has one end, its slider and the other end. A
- * transformer has two pins for each coil, first the one with the dot.
+ * transformer has two pins for each coil, first the one with the dot. An oscilloscope has
+ * four inputs, a voltmeter its red and black lead. Current counts into the first pin of an ammeter.
  */
 export function pins(part: Part): Point[] {
   if (part.kind === "G") return [[part.x, part.y]];
@@ -89,6 +94,7 @@ export function pins(part: Part): Point[] {
   const turned = (x: number, y: number): Point => [part.x + x * dx - y * dy, part.y + x * dy + y * dx];
   // Drawn pointing right, with the - input above the + input.
   if (part.kind === "X") return [turned(-REACH, 1), turned(-REACH, -1), turned(REACH, 0)];
+  if (part.kind === "O") return [turned(-REACH, -2), turned(-REACH, -1), turned(-REACH, 1), turned(-REACH, 2)];
   if (part.kind === "K") return [turned(-REACH, 0), turned(0, -REACH), turned(REACH, 0)];
   if (part.kind === "T") return [turned(-REACH, -REACH), turned(-REACH, REACH), turned(REACH, -REACH), turned(REACH, REACH)];
   return [[part.x - REACH * dx, part.y - REACH * dy], [part.x + REACH * dx, part.y + REACH * dy]];

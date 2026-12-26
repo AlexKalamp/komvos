@@ -2,23 +2,28 @@ import "@fontsource/barlow/latin-400.css";
 import "@fontsource/barlow/latin-500.css";
 import "@fontsource/barlow/latin-600.css";
 import "./style.css";
-import { type Analysis, type Drawing, EMPTY, normalise } from "./circuit/drawing";
+import { type Analysis, type Drawing, EMPTY, type Part, normalise } from "./circuit/drawing";
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
 import { History } from "./circuit/history";
-import { drawnPart, drawnParts, findNets, toNetlist } from "./circuit/netlist";
+import { type Nets, drawnPart, drawnParts, findNets, onlyWatches, toNetlist } from "./circuit/netlist";
 import { type SweepPlan, type SweepSettings, axisParts, forSweep, planSweep, presentValue, settingsOf, showValue, sweepOf, valueParts } from "./circuit/sweep";
-import { hasModel, parseValue, tidyValue } from "./circuit/value";
+import { hasModel, isClosed, isSource, parseValue, reshape, splitSpec, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
+import { meterRows, metersOf, scopesOf } from "./live/bench";
+import { type ClipName, clipAt, instrumentsOf, isInstrument, probesOf, setClip } from "./live/instruments";
+import { LiveRun, type Setup } from "./live/run";
 import { type DcResult, type Family, type Job, isAc, isFamily, isTransient } from "./protocol";
 import { offerInstall, startOffline } from "./offline";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
+import type { ClipMark } from "./ui/draw";
 import { type Explained, Maths } from "./ui/maths";
 import { Panel, make } from "./ui/panel";
 import { Plot } from "./ui/plot";
-import { Curves, type Played, Readings, Recording, Sweep, dcMoment, playFamily } from "./ui/results";
+import { Scope } from "./ui/scope";
+import { Curves, type PartReading, type Played, Readings, Recording, Sweep, dcMoment, playFamily } from "./ui/results";
 
 function element<T extends Element>(id: string): T {
   const found = document.getElementById(id);
@@ -29,11 +34,15 @@ function element<T extends Element>(id: string): T {
 const STORAGE_KEY = "komvos.circuit";
 /** What this tab shows, while it loads a new version of the site. */
 const RELOAD_KEY = "komvos.reload";
+/** "clip" or "wired": which kind of instrument the tools add. */
+const INSTRUMENTS_KEY = "komvos.instruments";
 /** Longer links break in some mail and chat programs. */
 const MAX_LINK = 8000;
 
 const titleBox = element<HTMLInputElement>("title");
 const runButton = element<HTMLButtonElement>("run");
+const liveButton = element<HTMLButtonElement>("go-live");
+const liveArea = element<HTMLElement>("live");
 const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
 const status = element<HTMLElement>("status");
@@ -65,7 +74,7 @@ const history = new History(EMPTY);
 let preview: Drawing | undefined;
 let selection: Selection;
 /** True after Run: results then follow every edit. */
-let live = false;
+let following = false;
 /** The latest answer and the exact job it belongs to. */
 let answer: { key: string } & ({ dc: DcResult } | { played: Played; family?: Family } | { problem: string }) | undefined;
 let solving: string | undefined;
@@ -97,6 +106,8 @@ const editor = new Editor(element<SVGSVGElement>("canvas"), () => !small.matches
     render();
   },
   toolChanged(tool) {
+    // Probes show something only while the circuit runs.
+    if (editor.clipping && !live.running && history.present.parts.some((p) => p.kind !== "G" && !onlyWatches(p.kind))) startLive();
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool-button]"))
       button.setAttribute("aria-pressed", String(button.dataset.toolButton === tool));
     hint = "";
@@ -111,12 +122,27 @@ const editor = new Editor(element<SVGSVGElement>("canvas"), () => !small.matches
     render();
   },
   editValue: () => panel.focusValue(),
+  flip,
+  slide(name, percent) {
+    const part = history.present.parts.find((p) => p.name === name);
+    if (percent === undefined) history.endGroup();
+    else if (part) {
+      const value = part.value.replace(/POS=\S+/, `POS=${percent}`);
+      if (value !== part.value) edit(setValue(history.present, name, value), `value:${name}`);
+    }
+  },
+  clip: (name, place) => edit(setClip(history.present, name, place, findNets(history.present))),
 });
 
 const panel = new Panel(element("panel"), {
   value(name, change) {
     const part = history.present.parts.find((p) => p.name === name);
-    if (part) edit(setValue(history.present, name, change(part.value)), `value:${name}`);
+    if (!part) return;
+    const value = change(part.value);
+    // A new time to flip counts, even after a flip by hand.
+    if (part.kind === "S" && splitSpec("S", value)?.texts[0] !== splitSpec("S", part.value)?.texts[0]) byHand.delete(name);
+    else if (part.kind === "S") byHand.add(name);
+    edit(setValue(history.present, name, value), `value:${name}`);
   },
   valueDone() {
     history.endGroup();
@@ -174,8 +200,12 @@ function save(): void {
 function open(d: Drawing, run: boolean): void {
   history.push(normalise(d));
   selection = undefined;
-  live = run;
+  // While one circuit runs, the next one opened runs too. Its speed and screen are its own.
+  const running = live.running;
+  stopLive();
+  following = run;
   plot.reset();
+  if (running && run) startLive();
   editor.setTool("select");
   render();
   editor.fit();
@@ -218,7 +248,7 @@ function solve(job: Job, key: string, plan: SweepPlan | undefined): void {
     },
     (error: unknown) => {
       // Cancelled by the reader, or by an edit that made it pointless.
-      if (error instanceof Cancelled) live = solving !== key;
+      if (error instanceof Cancelled) following = live.running ? following : solving !== key;
       else answer = { key, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` };
     },
   ).finally(() => {
@@ -245,25 +275,197 @@ function explain(job: Job, key: string, value: number, run: number, { at, which 
   });
 }
 
+// ---- Live mode: the circuit runs until it is stopped, and can be worked meanwhile
+
+const live = new LiveRun({
+  changed: () => renderSoon(),
+  restarted() {
+    // From zero, switches flip by themselves again.
+    if (byHand.size > 0) {
+      byHand.clear();
+      live.start(setupFor(history.present));
+    }
+    hint = "The circuit itself changed, so it started again from zero.";
+  },
+});
+const scope = new Scope(liveArea, live, {
+  set: (change, group) => edit({ ...history.present, instruments: { ...instrumentsOf(history.present), ...change } }, group),
+  pick: (name) => editor.pickClip(name),
+  remove(name) {
+    const nets = findNets(history.present), less = setClip(history.present, name, undefined, nets);
+    edit(name === "red" ? setClip(less, "black", undefined, nets) : less); // a voltmeter goes with both its leads
+  },
+  moved: () => renderSoon(),
+});
+/** Switches that were flipped by hand in this run. From then on they no longer flip by themselves. */
+const byHand = new Set<string>();
+
+function setupFor(d: Drawing): Setup {
+  const parts = d.parts.map((p) => (p.kind === "S" && byHand.has(p.name) ? { ...p, value: p.value.replace(/ AT=.*/, "") } : p));
+  return { netlist: toNetlist({ ...d, parts }, findNets(d)), steady: d.analysis.start === "steady",
+    span: d.analysis.type === "transient" ? parseValue(d.analysis.stop) ?? 0 : 0, values: new Map(parts.map((p) => [p.name, p.value])) };
+}
+
+function startLive(): void {
+  solver.cancel();
+  mathsArea.hidden = true;
+  byHand.clear();
+  scope.reset();
+  live.start(setupFor(history.present));
+  lastFrame = lastDrawn = performance.now();
+  requestAnimationFrame(frame);
+}
+
+function stopLive(): void {
+  if (!live.running) return;
+  live.stop();
+  if (editor.clipping) editor.setTool("select");
+}
+
+function flip(name: string): void {
+  const part = history.present.parts.find((p) => p.name === name);
+  if (!part || !live.running) return;
+  const closed = isClosed(setupFor(history.present).values.get(name)!, live.past.end), wanted = closed ? "open" : "closed";
+  byHand.add(name);
+  if (splitSpec("S", part.value)!.shape === wanted) render(); // it had flipped by itself, and now goes back
+  else edit(setValue(history.present, name, reshape("S", part.value, wanted)));
+}
+
+let lastFrame = 0, lastDrawn = 0;
+/** Milliseconds that drawing the circuit takes on this device. */
+let drawingTime = 0;
+function frame(at: number): void {
+  if (!live.running) return;
+  live.frame(Math.max(0, at - lastFrame) / 1000);
+  lastFrame = at;
+  if (!live.paused) {
+    scope.draw();
+    // The drawing is redrawn whole, so not for every frame. Even less often while the keyboard is on it:
+    // each time, a screen reader would start again.
+    const every = document.body.dataset.keyboard !== undefined && editor.root.contains(document.activeElement) ? 1000 : Math.max(80, 8 * drawingTime);
+    if (at - lastDrawn > every) {
+      lastDrawn = at;
+      render();
+      drawingTime = performance.now() - at;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function renderSoon(): void {
+  if (moving) return;
+  moving = true;
+  requestAnimationFrame(() => {
+    moving = false;
+    render();
+  });
+}
+
+/** Numbers in the panel change too fast to read, so they wait a little. */
+let panelAt = 0, panelPart = "";
+
+function renderLive(drawing: Drawing, nets: Nets, part: Part | undefined): void {
+  const { present } = history;
+  // While a value is being typed, "1" may only be the start of "10k".
+  const typing = document.activeElement instanceof HTMLInputElement && document.activeElement.type === "text" && element("panel").contains(document.activeElement);
+  if (!typing) live.follow(setupFor(present));
+  const settings = instrumentsOf(present), square = parseValue(settings.seconds);
+  live.setWidth(square ? 10 * square : live.suggested);
+
+  for (const button of document.querySelectorAll("[data-analysis], #sweep-toggle, #show-maths")) button.setAttribute("aria-pressed", "false");
+  plotArea.hidden = true;
+  if (lower.hidden || liveArea.hidden) {
+    lower.hidden = liveArea.hidden = false;
+    editor.fit();
+  }
+  const meters = metersOf(present, nets);
+  if (part?.kind === "O") scope.choose(part.name);
+  scope.show({ scopes: scopesOf(present, nets), meters, settings });
+
+  const time = scope.moment, solved = live.past.length > 0, values = live.valuesAt(time);
+  // Switches stand as they did at this moment. Someone who looks back also sees the values of that time.
+  const back = live.paused && time < live.past.end;
+  const shown: Drawing = { ...drawing, analysis: { ...drawing.analysis, type: "transient" }, parts: drawing.parts.map((p) =>
+    p.kind === "S" || (back && (p.kind === "R" || p.kind === "K" || isSource(p.kind))) ? { ...p, value: values.get(p.name) ?? p.value } : p) };
+  const readings = solved ? new Readings({ ...live.past.at(time), low: live.past.low, high: live.past.high, time }, nets) : undefined;
+  const failed = live.over ? live.last : undefined;
+  const clips: ClipMark[] = [];
+  const mark = (name: ClipName, at: ReturnType<typeof clipAt>) => at && clips.push({ name, at });
+  probesOf(present, nets).forEach((clip, i) => mark(`probe-${i as 0}`, clipAt(drawing, clip)));
+  mark("red", clipAt(drawing, settings.red));
+  mark("black", clipAt(drawing, settings.black));
+  const held = drawing.parts.find((p) => p.name === settings.clamp);
+  if (held) mark("clamp", [held.x, held.y]);
+  const say = (name: string, unit: "V" | "A") => meterRows(scope.reading(name), unit);
+  editor.show({
+    drawing: shown, nets, readings, clips, ...marked(failed), selectedPart: part?.name,
+    selectedWires: new Set(selection && "wires" in selection && !preview ? selection.wires : []),
+    meters: new Map(meters.filter((m) => !m.clip).map(({ name, unit }) => {
+      const [dc, ac] = say(name, unit);
+      return [name, !ac ? "" : ac[1].startsWith("0 ") ? dc![1] : `${dc![1]}, AC ${ac[1]}`];
+    })),
+  });
+
+  const now = performance.now();
+  if (live.paused || now - panelAt > 250 || panelPart !== part?.name) {
+    [panelAt, panelPart] = [now, part?.name ?? ""];
+    const state = shown.parts.find((p) => p.name === part?.name);
+    // The boxes hold what is being typed. Only the readings belong to the moment.
+    showPanel(part, state && readings?.part(state), solved ? live.paused ? `at ${engineering(time, "s", 4)}` : "now" : undefined, false,
+      part && isInstrument(part.kind) && part.kind !== "O" ? say(part.name, part.kind === "A" ? "A" : "V") : undefined);
+  }
+
+  const lines: string[] = [];
+  if (hint) lines.push(hint);
+  if (live.problem) lines.push(`The solver stopped: ${live.problem}`);
+  else if (failed) lines.push(...(time > 0 ? [`The run stopped at ${engineering(live.past.end, "s", 4)}.`] : []), ...failed.diagnostics.map(friendly));
+  else if (live.last?.status === "warning") lines.push(`Running, but take care: ${live.last.diagnostics.map((d) => drawnParts(d.message)).join("; ")}.`);
+  else if (editor.clipping) lines.push(CLIPPING[editor.clipNext] ?? "Click a wire or a pin to clip the probe there. Esc stops.");
+  else if (live.paused) lines.push("Paused. Move over the screen to see any moment there, or look further back with the slider. Any change makes it go on.");
+  else {
+    const some = (kind: Part["kind"]) => present.parts.some((p) => p.kind === kind);
+    const ways = [...(some("S") ? ["Click a switch to flip it."] : []), ...(some("K") ? ["Drag along a potentiometer to turn it."] : []),
+      `Change ${some("S") || some("K") ? "other" : "resistor or source"} values in the panel, and drag the probes to other wires.`];
+    lines.push(`Running. ${ways.join(" ")}`);
+  }
+  showStatus(live.problem || failed ? "bad" : live.last?.status === "warning" ? "warn" : "", lines);
+  showFrame(drawing, readings);
+}
+
+const CLIPPING: Partial<Record<ClipName, string>> = {
+  red: "Click a wire or a pin for the red lead of the voltmeter. Until you place the black one, it measures from ground. Esc stops.",
+  black: "Now the black lead: click a wire or a pin. Esc leaves it on ground.",
+  clamp: "Click a part to measure the current through it. Esc stops.",
+};
+
 const FRIENDLY: Record<string, string> = {
   "no-ground": "The circuit has no ground. Add one and wire it to the point you want to call 0 V.",
   "no-ac-source": "No source has an AC amplitude, so there is no signal to follow. Click the source that is the input and give it one, such as 1.",
 };
+
+const friendly = (d: { code: string; message: string }): string => FRIENDLY[d.code] ?? drawnParts(d.message[0]!.toUpperCase() + d.message.slice(1)) + ".";
 
 // ---- Showing
 
 function render(): void {
   const drawing = preview ?? history.present;
   const nets = findNets(drawing);
+  const hasParts = drawing.parts.some((p) => p.kind !== "G" && !onlyWatches(p.kind));
+  const part = drawing.parts.find((p) => selection && "part" in selection && p.name === selection.part);
+  if (!hasParts) stopLive();
+  if (!preview) editor.setBase(drawing);
+  editor.live = live.running;
+  liveArea.hidden &&= !live.running;
+  if (live.running) return renderLive(drawing, nets, part);
+  liveArea.hidden = true;
   const plan = planSweep(drawing);
   const job = jobFor(drawing, plan, nets);
   const jobKey = JSON.stringify(job) ?? "";
-  const hasParts = drawing.parts.some((p) => p.kind !== "G");
   // A quick solve is left to finish. A slow one, such as a hundred transients, is stopped when its circuit changes.
-  if (live && hasParts && job && solving !== jobKey && (!solving || slow) && answer?.key !== jobKey) solve(job, jobKey, plan);
+  if (following && hasParts && job && solving !== jobKey && (!solving || slow) && answer?.key !== jobKey) solve(job, jobKey, plan);
 
   // An answer is shown only for the exact circuit it was worked out for.
-  const current = live && hasParts && job && answer?.key === jobKey ? answer : undefined;
+  const current = following && hasParts && job && answer?.key === jobKey ? answer : undefined;
   const played = current && "played" in current ? current.played : undefined;
   const result = played?.result ?? (current && "dc" in current ? current.dc : undefined);
   const failed = result?.status === "failed" ? result : undefined;
@@ -274,55 +476,73 @@ function render(): void {
 
   showMaths(job, jobKey, result && !failed ? { played } : undefined, selection && "part" in selection ? selection.part : undefined);
 
-  const selectedPart = selection && "part" in selection ? selection.part : undefined;
-  const part = drawing.parts.find((p) => p.name === selectedPart);
-  if (!preview) editor.setBase(drawing);
   editor.show({
-    drawing, nets, readings,
-    selectedPart: part?.name,
+    drawing, nets, readings, ...marked(failed), selectedPart: part?.name,
     selectedWires: new Set(selection && "wires" in selection && !preview ? selection.wires : []),
-    badParts: new Set(failed?.diagnostics.flatMap((d) => d.parts.map(drawnPart))),
-    // For a source loop the sources say it all: colouring its nodes would
-    // paint most of the drawing.
-    badNets: new Set(failed?.diagnostics.filter((d) => d.code === "floating-node").flatMap((d) => d.nodes)),
   });
-
-  if (part) panel.showPart(part, readings?.part(part), played && !failed ? `at ${place(played)}` : undefined, drawing.analysis.type === "ac");
-  else if (selection && "wires" in selection) panel.showWire();
-  else if (editor.tool === "wire")
-    panel.showText("New wire", "Click a pin to start and another to finish.", "Click empty grid to add a corner. Esc cancels.");
-  else if (editor.tool !== "select")
-    panel.showText("New part", "Click the grid to place it.", "Space rotates it. Esc stops placing.");
-  else if (small.matches) panel.showText("Circuit", "Tap a part to see its readings. To draw, open this page on a larger screen.");
-  else panel.showText("Circuit", "Click a part to see and change its value.", "Drag a part to move it. Drag the background to look around.");
+  showPanel(part, part && readings?.part(part), played && !failed ? `at ${place(played)}` : undefined, drawing.analysis.type === "ac");
 
   const lines: string[] = [];
-  status.className = "";
+  let mood: "" | "bad" | "warn" = "";
   if (hint) lines.push(hint);
   else if (!hasParts) lines.push("Choose a part, then click the grid to place it. Or open an example.");
   else if (slow) lines.push(progress || "Running");
-  else if (live && plan?.problem) {
-    status.className = "bad";
+  else if (following && plan?.problem) {
+    mood = "bad";
     lines.push(plan.problem);
   }
   else if (current && "problem" in current) {
-    status.className = "bad";
+    mood = "bad";
     lines.push(current.problem);
   } else if (failed) {
-    status.className = "bad";
-    for (const d of failed.diagnostics) lines.push(FRIENDLY[d.code] ?? drawnParts(d.message[0]!.toUpperCase() + d.message.slice(1)) + ".");
+    mood = "bad";
+    lines.push(...failed.diagnostics.map(friendly));
   } else if (result?.status === "warning") {
-    status.className = "warn";
+    mood = "warn";
     lines.push(`Solved, but take care: ${result.diagnostics.map((d) => drawnParts(d.message)).join("; ")}.`);
   } else if (played) lines.push(`${played.summary} Currents balance at every node.` +
       (drawing.analysis.type === "ac" && drawing.parts.some((p) => hasModel(p.kind))
         ? " Diodes, transistors and op-amps count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : ""));
   else if (result) lines.push("Solved. Currents balance at every node.");
-  else if (!live) lines.push("Press Run to see voltages and currents.");
+  else if (!following) lines.push("Press Run to see voltages and currents.");
   // While a quick solve is under way, leave the last message alone.
+  showStatus(mood, lines);
+  showFrame(drawing, readings);
+}
+
+/** Colours what a failed run complains about. */
+function marked(failed: Pick<DcResult, "diagnostics"> | undefined): { badParts: Set<string>; badNets: Set<string> } {
+  return {
+    badParts: new Set(failed?.diagnostics.flatMap((d) => d.parts.map(drawnPart))),
+    // For a source loop the sources say it all: colouring its nodes would
+    // paint most of the drawing.
+    badNets: new Set(failed?.diagnostics.filter((d) => d.code === "floating-node").flatMap((d) => d.nodes)),
+  };
+}
+
+function showPanel(part: Part | undefined, reading: PartReading | undefined, when: string | undefined, ac: boolean, meter?: [string, string][]): void {
+  if (part) panel.showPart(part, reading, when, ac, meter);
+  else if (selection && "wires" in selection) panel.showWire();
+  else if (editor.tool === "wire")
+    panel.showText("New wire", "Click a pin to start and another to finish.", "Click empty grid to add a corner. Esc cancels.");
+  else if (editor.clipping) panel.showText("Clip on", "Click a wire, a pin or a part. The circuit stays as it is.", "Esc stops.");
+  else if (editor.tool !== "select")
+    panel.showText("New part", "Click the grid to place it.", "Space rotates it. Esc stops placing.");
+  else if (small.matches) panel.showText("Circuit", "Tap a part to see its readings. To draw, open this page on a larger screen.");
+  else panel.showText("Circuit", "Click a part to see and change its value.", "Drag a part to move it. Drag the background to look around.");
+}
+
+function showStatus(mood: "" | "bad" | "warn", lines: readonly string[]): void {
+  status.className = mood;
   if (lines.length > 0 && lines.join("\n") !== [...status.children].map((c) => c.textContent).join("\n"))
     status.replaceChildren(...lines.map((textContent) => make("p", { textContent })));
+}
 
+/** The buttons, the title and the scale: the same in every mode. */
+function showFrame(drawing: Drawing, readings: Readings | undefined): void {
+  const hasParts = drawing.parts.some((p) => p.kind !== "G" && !onlyWatches(p.kind));
+  liveButton.textContent = live.running ? "Stop" : "Live";
+  liveButton.disabled = !hasParts;
   runButton.textContent = slow ? "Cancel" : "Run";
   runButton.disabled = !hasParts;
   undoButton.disabled = !history.canUndo;
@@ -443,13 +663,19 @@ function showScale(readings: Readings | undefined): void {
 
 const run = (): void => {
   if (slow) return solver.cancel();
-  live = true;
+  stopLive();
+  following = true;
   if (answer && "problem" in answer) answer = undefined; // try again
   render();
 };
 const undo = (): void => { history.undo(); changed(); };
 const redo = (): void => { history.redo(); changed(); };
 runButton.addEventListener("click", run);
+liveButton.addEventListener("click", () => {
+  if (live.running) stopLive();
+  else startLive();
+  render();
+});
 undoButton.addEventListener("click", undo);
 redoButton.addEventListener("click", redo);
 element("fit").addEventListener("click", () => editor.fit());
@@ -457,20 +683,48 @@ element("zoom-in").addEventListener("click", () => editor.zoom(1.25));
 element("zoom-out").addEventListener("click", () => editor.zoom(0.8));
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool-button]"))
   button.addEventListener("click", () => editor.setTool(button.dataset.toolButton as Tool));
+
+// ---- Settings
+const instrumentBoxes = [...document.querySelectorAll<HTMLInputElement>("[name=instruments]")];
+const showChoice = (choice: string): void => {
+  editor.clipOn = choice !== "wired";
+  for (const box of instrumentBoxes) box.checked = (box.value === "wired") !== editor.clipOn;
+};
+try {
+  showChoice(localStorage.getItem(INSTRUMENTS_KEY) ?? "clip");
+} catch {
+  showChoice("clip");
+}
+for (const box of instrumentBoxes)
+  box.addEventListener("change", () => {
+    editor.setTool("select");
+    showChoice(box.value);
+    try {
+      localStorage.setItem(INSTRUMENTS_KEY, box.value);
+    } catch {
+      // It then lasts until the page is closed.
+    }
+  });
+
 const setAnalysis = (change: Partial<Analysis>, group?: string): void =>
   edit({ ...history.present, analysis: { ...history.present.analysis, ...change } }, group);
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysis]"))
   button.addEventListener("click", () => {
     const type = button.dataset.analysis as Analysis["type"];
+    const running = live.running;
+    stopLive();
+    if (running) following = true;
     if (type !== history.present.analysis.type) setAnalysis({ type });
+    else render();
   });
 function setSweep(change: Partial<SweepSettings>, group?: string): void {
   setAnalysis({ sweep: { ...sweepOf(history.present.analysis), ...change } }, group);
 }
 sweepButton.addEventListener("click", () => {
-  const on = !sweepOf(history.present.analysis).on;
+  const on = live.running || !sweepOf(history.present.analysis).on;
+  stopLive();
   // A sweep says nothing without its answer, so it runs at once.
-  if (on) live = true;
+  if (on) following = true;
   setSweep({ on });
 });
 // Limits and values belong to one part, so another part starts with its own.
@@ -492,6 +746,10 @@ for (const { setting, box } of sweepBoxes) {
 }
 element("reroll").addEventListener("click", () => setSweep({ seed: (sweepOf(history.present.analysis).seed + 1) % 2 ** 32 }, "seed"));
 mathsButton.addEventListener("click", () => {
+  if (live.running) {
+    stopLive();
+    following = true;
+  }
   mathsArea.hidden = !mathsArea.hidden;
   render();
 });
@@ -545,11 +803,13 @@ document.addEventListener("keydown", (e) => {
 // ---- Examples, files and links
 
 const examples = element<HTMLElement>("examples");
-for (const { drawing } of EXAMPLES) {
+for (const { drawing, live: runs } of EXAMPLES) {
   const button = make("button", { type: "button", textContent: drawing.title });
   button.addEventListener("click", () => {
     examples.hidePopover();
     open(drawing, true);
+    if (runs && !live.running) startLive();
+    render();
     save();
   });
   examples.append(button);
@@ -569,7 +829,7 @@ share.addEventListener("beforetoggle", (e) => {
   copyButton.textContent = "Copy link";
   linkBox.value = "";
   void toLink(history.present).then((code) => {
-    const link = `${location.origin}${location.pathname}#c=${code}`;
+    const link = `${location.origin}${location.pathname}#c=${code}${live.running ? "&live" : ""}`;
     const fits = link.length <= MAX_LINK;
     linkBox.value = fits ? link : "";
     linkBox.disabled = copyButton.disabled = !fits;
@@ -626,12 +886,16 @@ function refuse(error: unknown): void {
 }
 
 async function openLink(): Promise<void> {
-  const code = /^#c=([\w-]+)$/.exec(location.hash)?.[1];
+  const [, code, running] = /^#c=([\w-]+)(&live)?$/.exec(location.hash) ?? [];
   if (!code) return;
   try {
     // Not saved until it is edited, so looking at a link does not replace your
     // own circuit. Undo goes back to that one.
     open(await fromLink(code), true);
+    if (running && !live.running) {
+      startLive();
+      render();
+    }
   } catch (error) {
     refuse(error);
   }
@@ -651,7 +915,7 @@ function restore(): Drawing | undefined {
 const saved = restore();
 // Starting points are not edits, so there is nothing to undo.
 history.present = normalise(saved ?? EXAMPLES[1]!.drawing);
-live = history.present.parts.length > 0;
+following = history.present.parts.length > 0;
 render();
 editor.fit();
 void openLink();

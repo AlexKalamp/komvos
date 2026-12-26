@@ -503,7 +503,7 @@ test("text that is not a netlist", () => {
 });
 
 /** The coils of a drawn transformer T1 are L1 and L2 in the validated circuits. */
-const named = <T extends { parts: string[] }>(result: T): T => ({ ...result, parts: result.parts.map((p) => p.replace(/^LT1_/, "L")) });
+const named = <T extends { parts: string[] }>(result: T): T => ({ ...result, parts: result.parts.map((p) => p.replace(/^LT1_/, "L").replace("RP1_1", "R5").replace("RP1_2", "R6")) });
 
 /** A line without its step, with every number read. */
 const readLine = (line: string): (string | number)[] => line.trim().split(/[\s=]+/).map((word) => (/^[\d.+-]/.test(word) ? parseValue(word) ?? word : word));
@@ -551,7 +551,8 @@ test.each(EXAMPLES.filter(isSwept))("the sweep drawn in $source matches the vali
 
 test.each(EXAMPLES.filter((e) => !isSwept(e)))("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
   const netlist = toNetlist(normalise(drawing));
-  const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8");
+  // What is changed during a run is up to the visitor, so compare the circuit before that.
+  const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8").replace(/^\.change.*\n/gm, "");
   const { type, stop, from, to } = drawing.analysis;
   if (type === "ac") {
     const ac = /^\.ac .+$/m.exec(reference)![0];

@@ -21,6 +21,8 @@
   --trace-6: light-dark(#008a17, #0aac23);
   --trace-7: light-dark(#6a4ce2, #9887ef);
   --trace-8: light-dark(#ec4647, #eb6263);
+  /* The red lead of a voltmeter. */
+  --lead: light-dark(#d1293d, #ff6b78);
   /* Curves for several values of a part, from the first to the last. */
   --run-first: light-dark(#74b0f2, #4a7fc4);
   --run-last: light-dark(#0a2757, #e6f1ff);
@@ -46,6 +48,7 @@ header { display: flex; align-items: center; gap: 0.25rem; padding: 0.5rem 0.75r
 h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
 #title { flex: 1; margin: 0 0.5rem; background: none; border-color: transparent; color: var(--quiet); text-overflow: ellipsis; }
 #title:hover { border-color: var(--line); }
+#go-live { min-width: 4rem; margin-left: 0.25rem; font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--ink); }
 #run { min-width: 5rem; margin-left: 0.25rem; background: var(--ink); color: var(--bar); font-weight: 600; }
 
 .menu { position: fixed; inset: 3.4rem 0.75rem auto auto; margin: 0; width: min(21rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 5rem);
@@ -157,6 +160,44 @@ kbd { font: inherit; color: var(--quiet); }
 .interval { fill: var(--ink); opacity: 0.08; }
 .point { stroke: var(--bar); stroke-width: 2; }
 
+/* Live mode: the oscilloscope's screen, with its channels and the meters beside it. */
+#live { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+#live[hidden], #live [hidden] { display: none; }
+#live .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem; padding: 0.45rem 0.75rem; font-size: 0.9rem; }
+#live .controls label { color: var(--quiet); }
+#live .controls :is(input, select) { color: var(--ink); padding-block: 0.2rem; }
+input[type="range"] { padding: 0; vertical-align: middle; accent-color: var(--ink); }
+#live .short { width: 5.5rem; }
+#speed { width: 8rem; }
+#speed-text { color: var(--ink); }
+#pause { min-width: 4.5rem; padding-block: 0.2rem; box-shadow: inset 0 0 0 1.5px var(--ink); }
+#clock { margin-left: auto; font-weight: 500; }
+.bench { display: flex; flex: 1; min-height: 0; }
+.screen { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; padding: 0 0 0.6rem 0.75rem; }
+#screen { flex: 1; min-height: 0; width: 100%; background: var(--film); border: 1px solid var(--line); border-radius: 4px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+#look-back { display: flex; align-items: center; gap: 0.6rem; padding-top: 0.35rem; font-size: 0.9rem; color: var(--quiet); }
+#look { flex: 1; }
+#channels { flex: 0 0 21.5rem; overflow: auto; padding: 0 0.75rem 0.5rem; font-size: 0.9rem; }
+.channel, .meter { padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+#channels .head { display: flex; align-items: center; gap: 0.45rem; }
+#channels .head b { flex: none; width: 1.35rem; height: 1.35rem; line-height: calc(1.35rem - 4px); text-align: center; border: 2px solid; border-radius: 50%; font-size: 0.8rem; }
+#channels .head strong { font-weight: 600; white-space: nowrap; }
+#channels .head label, #channels .head span { flex: 1; color: var(--quiet); white-space: nowrap; }
+#channels select { padding: 0.1rem 0.2rem; width: 6.2rem; color: var(--ink); }
+#channels button { padding: 0.15rem 0.4rem; }
+#channels p { margin: 0.2rem 0 0; }
+.numbers { display: flex; flex-wrap: wrap; gap: 0 0.9rem; color: var(--quiet); }
+.numbers b { color: var(--ink); font-weight: 600; }
+.zero-mark { stroke: none; }
+.clip { cursor: grab; }
+.clip text { font-size: 14px; font-weight: 600; fill: var(--ink); }
+.letter { font-size: 19px; font-weight: 600; }
+.label .meter { font-weight: 600; }
+.menu fieldset { margin: 0; padding: 0.25rem 0.65rem; border: 0; }
+.menu legend { padding: 0; font-weight: 600; }
+.menu fieldset :is(label, p) { margin-inline: 0; }
+.menu fieldset p { margin-left: 1.4rem; }
+
 #maths { flex: 1.25 1 0; min-width: 0; padding: 0.55rem 0.9rem; overflow: auto; font-size: 0.9rem; }
 #plot:not([hidden]) + #maths { border-left: 1px solid var(--line); }
 #maths.pending { opacity: 0.45; }
@@ -195,6 +236,7 @@ footer { padding: 0.6rem 0.9rem; border-top: 1px solid var(--line); max-height: 
 footer p { margin: 0; }
 footer.bad { font-weight: 500; }
 
+@media (max-width: 420px) { #title { visibility: hidden; } }
 /* Phones can open and run circuits, but not draw them. */
 @media (max-width: 640px) {
   .edits { display: none; }
@@ -206,6 +248,9 @@ footer.bad { font-weight: 500; }
   main:has(#lower:not([hidden])) #panel { max-height: none; }
   #lower:not([hidden]) { display: block; }
   #plot { height: 23rem; }
+  .bench { display: block; }
+  .screen { height: 17rem; padding-right: 0.75rem; }
+  #clock { margin-left: 0; }
   #plot:has(#sweep:not([hidden])) { height: 34rem; }
   #plot:not([hidden]) + #maths { border-left: 0; border-top: 1px solid var(--line); }
   #centre:has(#lower:not([hidden])) #stage { flex: none; height: 17rem; }
@@ -214,4 +259,6 @@ footer.bad { font-weight: 500; }
   #modes button { padding-inline: 0.45rem; }
   header { padding-inline: 0.5rem; }
   header button { padding-inline: 0.5rem; }
+  #title { margin-inline: 0; }
+  #run, #go-live { min-width: 0; margin-left: 0; }
 }

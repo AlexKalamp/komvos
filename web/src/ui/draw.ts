@@ -1,8 +1,9 @@
 // Draws a circuit as SVG. Knows nothing about the mouse or keyboard.
 import { type Drawing, type Part, type Point, ends, isBipolar, isDiode, isMosfet, key, meetings, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
+import type { ClipName } from "../live/instruments";
 import { ledColour, namedPart } from "../circuit/named";
-import { UNITS, fieldsOf, isClosed, isSource, numberOf, parseValue, splitSpec } from "../circuit/value";
+import { UNITS, fieldsOf, isClosed, hasValue, isSource, numberOf, parseValue, splitSpec } from "../circuit/value";
 import { engineering, plain } from "../format";
 import type { PartReading, Readings } from "./results";
 
@@ -27,12 +28,22 @@ export interface Scene {
   readonly selectedWires: ReadonlySet<number>;
   readonly badParts: ReadonlySet<string>;
   readonly badNets: ReadonlySet<string>;
+  readonly clips?: readonly ClipMark[];
+  /** What the meters on the drawing say, by part, if not the reading of this moment. */
+  readonly meters?: ReadonlyMap<string, string>;
 }
 
-const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", G: "Ground" } as const;
+/** A clip-on probe on the drawing. */
+export interface ClipMark {
+  readonly name: ClipName;
+  readonly at: Point;
+}
+
+const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", O: "Oscilloscope", U: "Voltmeter", A: "Ammeter", G: "Ground" } as const;
 
 /** ac: the drawing is set up for an AC sweep, where only the size of the signal matters. */
 export function shownValue(part: Part, ac = false): string {
+  if (!hasValue(part.kind)) return "";
   const named = namedPart(part.kind, part.value);
   if (named) return named.name;
   if (part.kind === "D" || part.kind === "E") return ""; // their numbers mean little at a glance
@@ -97,12 +108,13 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
         svg("stop", { style: `stop-color:${first}` }), svg("stop", { offset: 1, style: `stop-color:${second}` })),
       svg("path", { class: "w", d: part.kind === "R" ? ZIGZAG : COIL, stroke: `url(#${id})` }));
   } else if (part.kind === "K") {
+    const slide = 0.6 * (50 - (numberOf("K", part.value, "POS") ?? 50)); // at 100 % it is at the first end
     turned.append(
       svg("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: -30, y1: 0, x2: 30, y2: 0 },
         svg("stop", { style: `stop-color:${first}` }), svg("stop", { offset: 1, style: `stop-color:${third}` })),
       svg("path", { class: "w", d: ZIGZAG, stroke: `url(#${id})` }),
-      svg("path", { class: "w", d: "M0 -40V-20", style: `stroke:${second}` }),
-      svg("path", { d: "M0 -9L-5 -20H5z", style: `fill:${second}` }));
+      svg("path", { class: "w", d: `M0 -40V-29H${slide}V-20`, style: `stroke:${second}` }),
+      svg("path", { d: `M${slide} -9l-5 -11h10z`, style: `fill:${second}` }));
   } else if (part.kind === "S") {
     const closed = reading?.closed ?? isClosed(part.value);
     turned.append(
@@ -160,6 +172,13 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
       svg("path", { class: "w", d: "M-40 -20H-26", style: `stroke:${second}` }),
       svg("path", { class: "w", d: "M27 0H40", style: `stroke:${third}` }),
       svg("path", { class: "w", d: "M-26 -36V36L27 0z", style: `stroke:${body}` }));
+  } else if (part.kind === "O") {
+    turned.append(
+      ...[-40, -20, 20, 40].map((y, i) => svg("path", { class: "w", d: `M-40 ${y}H-28`, style: `stroke:${colours[i] ?? body}` })),
+      svg("rect", { class: "w", x: -28, y: -52, width: 68, height: 104, rx: 6, style: `stroke:${body}` }),
+      ...[-40, -20, 20, 40].map((y, i) => svg("circle", { cx: -19, cy: y, r: 4.5, style: `fill:var(--trace-${i + 1})` })),
+      svg("rect", { class: "w thin", x: -6, y: -34, width: 38, height: 68, rx: 3, style: `stroke:${body}` }),
+      svg("path", { class: "w thin", d: "M-1 0C3 -26 8 -26 13 0S23 26 27 0", style: `stroke:${body}` }));
   } else {
     turned.append(
       svg("path", { class: "w", d: "M-40 0H-18", style: `stroke:${first}` }),
@@ -173,6 +192,12 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
     const angle = (part.rot * Math.PI) / 2, cos = Math.round(Math.cos(angle)), sin = Math.round(Math.sin(angle));
     const at = (x: number, y: number) => `M${x * cos - y * sin - 5} ${x * sin + y * cos}h10`;
     group.append(svg("path", { class: "w thin", style: `stroke:${body}`, d: `${at(-16, -18)}${at(-16, 18)}m-5 -5v10` }));
+  }
+  if (part.kind === "U" || part.kind === "A") {
+    group.append(svg("text", { class: "letter", y: 7, "text-anchor": "middle", style: `fill:${body}` }, part.kind === "U" ? "V" : "A"));
+    // The red lead, or where current counts as flowing in.
+    const [p] = pins(part) as [Point], x = 25 * Math.sign(p[0] - part.x), y = 25 * Math.sign(p[1] - part.y);
+    group.append(svg("path", { class: "w thin", style: `stroke:${body}`, d: `M${x + (x ? 0 : 11) - 4} ${y + (y ? 0 : 11)}h8m-4 -4v8` }));
   }
   if (part.kind === "V") {
     const [a, b] = pins(part) as [Point, Point];
@@ -194,6 +219,7 @@ function bodyBox(part: Part): Box {
   const x = part.x * STEP, y = part.y * STEP;
   if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
   if (part.kind === "T") return { x: x - 40, y: y - 40, w: 80, h: 80 };
+  if (part.kind === "O") return part.rot % 2 ? { x: x - 52, y: y - 40, w: 104, h: 80 } : { x: x - 40, y: y - 52, w: 80, h: 104 };
   if (part.kind === "K" || part.kind === "E" || part.kind === "S") {
     // One side has the slider, the light or the lever.
     const [up, down] = part.kind === "K" ? [40, 11] : part.kind === "E" ? [26, 13] : [18, 6];
@@ -228,7 +254,11 @@ function partLabels(part: Part, scene: Scene): Label[] {
   const lines = [svg("text", {}, svg("tspan", { class: "name" }, part.name), ...(value ? [svg("tspan", { dx: 7 }, value)] : []))];
   const widths = [textWidth(part.name + value) + 7];
   const reading = scene.readings?.part(part);
-  if (reading) {
+  const meter = scene.meters?.get(part.name) ?? (part.kind === "U" && reading ? engineering(reading.volts, "V", 4) : undefined);
+  if (meter !== undefined) {
+    lines.push(svg("text", { class: "meter" }, meter));
+    widths.push(textWidth(meter));
+  } else if (reading) {
     const text = engineering(Math.abs(reading.amperes), "A", 3);
     const moving = reading.flow[0] !== 0 || reading.flow[1] !== 0;
     const line = svg("g", {}, svg("text", { class: "quiet", x: moving ? 16 : 0 }, text));
@@ -237,7 +267,7 @@ function partLabels(part: Part, scene: Scene): Label[] {
     widths.push(textWidth(text) + 16);
   }
   const x = part.x * STEP, y = part.y * STEP;
-  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" || part.kind === "K" || part.kind === "S" ? 18 : isDiode(part.kind) ? 20 : part.kind === "T" ? 44 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : isMosfet(part.kind) ? 14 : 29;
+  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" || part.kind === "K" || part.kind === "S" ? 18 : isDiode(part.kind) ? 20 : part.kind === "T" ? 44 : part.kind === "O" ? 56 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : isMosfet(part.kind) ? 14 : 29;
   // A transistor stands upright when its base or gate points left or right.
   if (part.kind === "T" || (part.rot % 2 === 0) !== (isBipolar(part.kind) || isMosfet(part.kind)))
     // Lying flat: the name goes above and the current below.
@@ -270,9 +300,33 @@ function netLabel(name: string, points: readonly Point[], scene: Scene): Label |
   return { lines: [line], width, spots };
 }
 
+const CLIPS: Record<ClipName, { offset: Point; text: string; colour: string; words: string }> = {
+  "probe-0": { offset: [-21, -27], text: "1", colour: "var(--trace-1)", words: "Channel 1 of the oscilloscope" },
+  "probe-1": { offset: [21, -27], text: "2", colour: "var(--trace-2)", words: "Channel 2 of the oscilloscope" },
+  "probe-2": { offset: [-21, 27], text: "3", colour: "var(--trace-3)", words: "Channel 3 of the oscilloscope" },
+  "probe-3": { offset: [21, 27], text: "4", colour: "var(--trace-4)", words: "Channel 4 of the oscilloscope" },
+  red: { offset: [-34, -9], text: "+", colour: "var(--lead)", words: "Red lead of the voltmeter" },
+  black: { offset: [-34, 9], text: "−", colour: "var(--ink)", words: "Black lead of the voltmeter" },
+  clamp: { offset: [27, 27], text: "A", colour: "var(--ink)", words: "Ammeter clip" },
+};
+const clipCentre = ({ name, at }: ClipMark): Point => [at[0] * STEP + CLIPS[name].offset[0], at[1] * STEP + CLIPS[name].offset[1]];
+
+/** A probe: a round mark on a stalk, so that it does not hide what it holds. */
+export function clipMark(clip: ClipMark): SVGElement {
+  const { text, colour, words } = CLIPS[clip.name], [x, y] = clipCentre(clip), [px, py] = [clip.at[0] * STEP, clip.at[1] * STEP];
+  return svg("g", { class: "clip", "data-clip": clip.name, role: "img", "aria-label": words },
+    svg("path", { class: "w", d: `M${px} ${py}L${x} ${y}`, style: `stroke:${colour}` }),
+    svg("circle", { cx: px, cy: py, r: 4, style: `fill:${colour}` }),
+    svg("circle", { class: "w", cx: x, cy: y, r: 11, style: `stroke:${colour};fill:var(--bar)` }),
+    svg("text", { x, y: y + 5, "text-anchor": "middle" }, text), svg("title", {}, `${words}. Drag it to move it, or off the circuit to take it away.`));
+}
+
 /** Puts each label where it covers least, in order of importance. */
 function placeLabels(scene: Scene): SVGElement[] {
-  const taken: Box[] = scene.drawing.parts.map(bodyBox);
+  const taken: Box[] = [...scene.drawing.parts.map(bodyBox), ...(scene.clips ?? []).map((clip) => {
+    const [x, y] = clipCentre(clip);
+    return { x: x - 12, y: y - 12, w: 24, h: 24 };
+  })];
   const wires: Box[] = scene.drawing.wires.map(([x1, y1, x2, y2]) => ({
     x: Math.min(x1, x2) * STEP - 3, y: Math.min(y1, y2) * STEP - 3,
     w: Math.abs(x2 - x1) * STEP + 6, h: Math.abs(y2 - y1) * STEP + 6,
@@ -319,12 +373,12 @@ export function drawScene(scene: Scene): SVGElement {
     const reading = readings?.part(part);
     const value = shownValue(part, drawing.analysis.type === "ac");
     const label = `${NAMES[part.kind]} ${part.name}` + (value && `, ${value}`) +
-      (reading ? `, ${engineering(Math.abs(reading.amperes), "A", 3)}` : "");
+      (scene.meters?.has(part.name) ? `, ${scene.meters.get(part.name)}` : reading ? `, ${part.kind === "U" ? engineering(reading.volts, "V", 4) : engineering(Math.abs(reading.amperes), "A", 3)}` : "");
     const group = svg("g", {
       class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,
       "aria-pressed": String(scene.selectedPart === part.name),
     });
-    const area = part.kind === "G" || part.kind === "T" || isBipolar(part.kind) || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
+    const area = part.kind === "G" || part.kind === "T" || part.kind === "O" || isBipolar(part.kind) || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
       w: box.w + (part.rot % 2 ? 10 : -10), h: box.h + (part.rot % 2 ? -10 : 10) };
     group.append(
       svg("rect", { class: scene.selectedPart === part.name ? "area selected" : "area", x: area.x, y: area.y, width: area.w, height: area.h, rx: 5 }),
@@ -341,6 +395,6 @@ export function drawScene(scene: Scene): SVGElement {
     if (met.wires + met.pins >= 3) root.append(svg("circle", { class: "dot", ...at, r: 4.6, style: `fill:${colourAt(p)}` }));
     else if (met.wires + met.pins === 1 && loose.has(k)) root.append(svg("circle", { class: "loose", ...at, r: 3.6 }));
   }
-  root.append(...placeLabels(scene));
+  root.append(...placeLabels(scene), ...(scene.clips ?? []).map(clipMark));
   return root;
 }

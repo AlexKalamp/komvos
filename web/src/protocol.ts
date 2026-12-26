@@ -26,3 +26,14 @@ export interface Place { readonly at: number; readonly run: number }
 export type Request = { id: number; job: Job; explain?: Place };
 /** done: how many runs of a sweep are solved so far. */
 export type Response = { id: number; result: Result | Equations } | { id: number; error: string } | { id: number; done: number; of: number };
+
+/** To the worker of a live run. A run is started, then asked to go on again and again. */
+export type LiveRequest = { id: number } & (
+  /** span: the seconds that a screen shows, or 0 to let the solver choose. */
+  | { start: { netlist: string; span: number; steady: boolean } }
+  | { until: number }
+  | { change: string }
+  | { span: number }
+  | { stop: true });
+/** followed: whether the run could go on with the changed circuit, from this time on. */
+export type LiveResponse = { id: number } & ({ pieces: TransientResult[]; time: number } | { followed: boolean; time: number } | { error: string });
