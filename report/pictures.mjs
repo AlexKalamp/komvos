@@ -86,6 +86,11 @@ try {
   await sharp.waitForTimeout(300);
   await sharp.screenshot({ path: path("report/pictures/maths.png") });
 
+  await sharp.getByRole("button", { name: "Show the maths" }).click();
+  await example(sharp, "Sweep: the curves of a transistor");
+  await sharp.waitForTimeout(300);
+  await sharp.screenshot({ path: path("report/pictures/sweep.png") });
+
   const page = await open({ viewport: { width: 920, height: 700 } });
   const frames = [];
   const hold = async (milliseconds) => {

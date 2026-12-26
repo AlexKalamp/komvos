@@ -114,6 +114,18 @@ def accuracy():
     return out
 
 
+def sweeps():
+    """One entry per circuit of validation/sweeps."""
+    tables = results("results-sweeps.md")
+    exact = {r["Circuit"]: r for r in section(tables, "Against exact") if r["Result"] != "no formula"}
+    rows = section(tables, "Against ngspice")
+    if any(r["Result"] != "pass" for r in [*rows, *exact.values()]):
+        sys.exit("results-sweeps.md: a sweep misses; the text of the report must be revised")
+    for row in rows:
+        row["exact"] = exact.get(row["Circuit"])
+    return rows
+
+
 def equations_table(eq):
     names = [("V" if u["voltage"] else "I") + f"({u['name']})" for u in eq["unknowns"]]
 
@@ -148,6 +160,7 @@ def newton_table(newton):
 def main():
     acc, steps, newton, wave, timings, eq, random = accuracy(), *map(data, ("steps", "newton", "wave", "timings", "equations", "random"))
     dc, transient, ac = acc
+    swept = sweeps()
     equations, runs, machine = timings["equations"], timings["runs"], timings["machine"]
     newton_html, newton_validation, harsh = newton_table(newton)
     mosfets = [v for r, v in zip(newton["validation"], newton_validation) if r["circuit"] in MOSFETS]
@@ -200,6 +213,7 @@ def main():
 
     values = {
         "n_circuits": sum(len(a["rows"]) for a in acc), "n_dc": len(dc["rows"]), "n_transient": len(transient["rows"]), "n_ac": len(ac["rows"]),
+        "n_sweeps": len(swept), "n_sweep_runs": sum(int(r["Runs"]) for r in swept), "n_sweeps_exact": sum(r["exact"] is not None for r in swept),
         "ngspice": dc["version"],
         "worst_dc": small(dc["worst"]), "worst_transient": share(transient["worst"]),
         "worst_ac": small(ac["worst"]),
@@ -232,10 +246,14 @@ def main():
         "table_circuits": "".join(f"<h3>{a['title']}</h3>" + table(
             ["Circuit", "Status", "Exact", "ngspice", "Result"],
             [[r["Circuit"], r["Status"], "no formula" if r["exact"] is None else small(r["exact_error"]), small(r["error"]),
-              "<b>misses, see 6.2</b>" if r["missed"] else "pass" if r["exact"] is None or r["exact"]["Result"] == "pass" else "<b>misses the exact limit</b>"] for r in a["rows"]], (2, 3)) for a in acc),
+              "<b>misses, see 6.2</b>" if r["missed"] else "pass" if r["exact"] is None or r["exact"]["Result"] == "pass" else "<b>misses the exact limit</b>"] for r in a["rows"]], (2, 3)) for a in acc)
+            + "<h3>Sweeps</h3>" + table(["Circuit", "Analysis", "Runs", "Exact", "ngspice", "Result"],
+                                        [[r["Circuit"], r["Analysis"], r["Runs"], small(number(r["exact"]["Worst error"])) if r["exact"] else "no formula", small(number(r["Worst error"])), "pass"]
+                                         for r in swept], (2, 3, 4)),
         "figure_architecture": figures.architecture(), "figure_wave": figures.wave(wave), "figure_steps": figures.step_error(steps, step_names),
         "figure_accuracy": figures.accuracy([(a["title"], a["limit"], [r["error"] for r in a["rows"]]) for a in acc]), "figure_speed": figures.speed(equations),
         "picture_screen": f'<img alt="The Komvos screen" src="{embedded(HERE / "pictures" / "screen.png", "image/png")}">',
+        "picture_sweep": f'<img alt="Five curves of a transistor" src="{embedded(HERE / "pictures" / "sweep.png", "image/png")}">',
         "picture_maths": f'<img alt="A table of equations" src="{embedded(HERE / "pictures" / "maths.png", "image/png")}">',
     }
     fonts = ROOT / "web" / "node_modules" / "@fontsource" / "barlow" / "files"

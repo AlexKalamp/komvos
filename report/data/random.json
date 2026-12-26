@@ -5,5 +5,6 @@
  "opamps": "Random op-amp circuits against ngspice 47; 400 DC circuits: 4 refused, 265 right and the same as ngspice, 120 right where ngspice found another solution, 4 right where ngspice found no solution, 7 solved with a warning about an absurd current; 200 transient circuits: 46 not compared because ngspice did not finish, 154 within 1% of ngspice",
  "mosfets": "Random MOSFET circuits against ngspice 47; 400 DC circuits: 400 right and the same as ngspice; 200 transient circuits: 200 within 1% of ngspice",
  "charge": "Random circuits that store charge, against ngspice 47; 200 transient circuits: 199 compared, 0 over 1%, worst 0.96%, median 0.0091%, 1 not compared because ngspice did not finish; 200 AC circuits: 200 compared, 0 over 0.1%, worst 0.00022%, median 0%",
- "parts": "Random circuits with PNP transistors, breakdown, switches and transformers, against ngspice 47; 200 DC circuits: 200 compared, 0 over 0.1%, worst 0.00022%, median 0%; 200 transient circuits: 200 compared, 0 over 1%, worst 0.47%, median 0.032%; 200 AC circuits: 200 compared, 0 over 0.1%, worst 0.0022%, median 0%"
+ "parts": "Random circuits with PNP transistors, breakdown, switches and transformers, against ngspice 47; 200 DC circuits: 200 compared, 0 over 0.1%, worst 0.00022%, median 0%; 200 transient circuits: 200 compared, 0 over 1%, worst 0.47%, median 0.032%; 200 AC circuits: 200 compared, 0 over 0.1%, worst 0.0022%, median 0%",
+ "sweeps": "1000 random DC sweeps of 61 points against ngspice 47: 1000 compared, 0 over 0.1%, worst 0.00053%, median 0%"
 }

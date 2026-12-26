@@ -13,7 +13,7 @@
 
 <section class="abstract">
 <h2>Abstract</h2>
-<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, transformers, switches, sources, diodes, Zener diodes, bipolar transistors, MOSFETs and ideal op-amps. This report describes the method and measures it. Of {{n_circuits}} validation circuits, all chosen before their results were seen, all but two agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. The two exceptions are explained, and so is one circuit that misses a much stricter limit against its exact formula. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
+<p>Komvos is a website for drawing and simulating analogue circuits. Its solver is written from scratch in C++20, compiled to WebAssembly and run on the visitor's own device. It finds DC operating points, transients and frequency responses of circuits with resistors, capacitors, inductors, transformers, switches, sources, diodes, Zener diodes, bipolar transistors, MOSFETs and ideal op-amps, and repeats any of these for many values of a part or for parts within a tolerance. This report describes the method and measures it. Of {{n_circuits}} validation circuits, all chosen before their results were seen, all but two agree with ngspice {{ngspice}} within the project's targets: with a worst relative error of {{worst_dc}} at DC and {{worst_ac}} for AC, and a worst error of {{worst_transient}} of the signal's range over time. The two exceptions are explained, and so is one circuit that misses a much stricter limit against its exact formula. A sparse matrix makes a time step of a {{grid_unknowns}}-unknown grid {{grid_speedup}} times faster than a dense one, and the WebAssembly build takes {{ratio_low}} to {{ratio_high}} times as long as the native one.</p>
 </section>
 
 <section>
@@ -93,7 +93,13 @@
 <figure>{{figure_wave}}<figcaption><b>Figure {{fig_wave}}.</b> A 1 kΩ, 100 nF circuit driven by a pulse train: {{wave_steps}} steps, each drawn as a dot at its length.</figcaption></figure>
 
 <h3>4.4 When is an answer accepted?</h3>
-<p>Every result carries a status: solved, warning or failed. Three checks decide it. The answer must satisfy the equations; the currents at each node, added up part by part without using the matrix, must balance; and the estimated effect of rounding must be small. The last uses Higham's estimator [9], which needs only a few extra solves. Above one part in a million it gives a warning, and above 0.1% the result is withheld.</p>
+<p>Every result carries a status: solved, warning or failed. Three checks decide it. The answer must satisfy the equations; the currents at each node, added up part by part without using the matrix, must balance; and the estimated effect of rounding must be small. The last uses Higham's estimator [9], which needs only a few extra solves. Above one part in a million it gives a warning, and above 0.1% the result is withheld. In a circuit where no current flows, such as a chain of resistors that ends in the air, every computed current is itself rounding. The error is then compared with the smallest current that could matter instead.</p>
+
+<h3>4.5 Sweeps and tolerances</h3>
+<p>A sweep repeats an analysis with one value changed: along the axis of a DC plot, or as a separate curve for each value (Figure {{fig_sweep}}). Every run keeps its own status. A value without an answer leaves a gap in the curve, and never a line across it.</p>
+<p>Each point of a DC sweep starts from the answer before it. That gives Newton's method a good start, and it is also right for circuits with a memory: the output of a Schmitt trigger switches at one input voltage on the way up and at another on the way down, and two sweeps show it. When the state that the solver was following ends, it lets the circuit settle from there, as a real one would.</p>
+<p>For tolerances the solver builds the circuit a hundred times with random parts. The random value of a part depends only on a seed, the number of the run and the part's name. The same link therefore gives the same hundred circuits on every computer, and adding a part does not change the values of the others. Every value within the tolerance is equally likely. The lowest and highest results are those of these hundred circuits, not a guaranteed worst case.</p>
+<figure>{{picture_sweep}}<figcaption><b>Figure {{fig_sweep}}.</b> Collector current against collector voltage, for five base currents. The drawing shows the outlined curve at the cursor.</figcaption></figure>
 </section>
 
 <section>
@@ -118,6 +124,8 @@
 <p><b>Two misses against ngspice.</b> They are left out of the worst errors in Table {{tab_accuracy}} but counted there. In <i>60-flyback-converter</i>, two coils ring at 15 MHz after every switching, with almost nothing to damp them. A tiny error in the frequency adds up over thousands of periods, until the two waveforms are out of step and differ by {{flyback_worst}} of the range. ngspice has the same difficulty: its own answers differ by up to 24% between two step sizes. The converter's output voltage agrees to 0.07%. The same converter with the damping of a real one (<i>63</i>), added afterwards but before Komvos ran it, passes. In <i>62-high-voltage-breakdown</i>, ngspice replaces the breakdown current it is given and ends 0.4 V away in 1000 V. Komvos agrees with the exact formula there.</p>
 <p><b>One miss against a formula.</b> The DC circuit <i>10-extreme-values</i> has a source that delivers 20 nA, which the solver finds as the difference between terms of 10 A. Neighbouring double-precision numbers near 10 V are 1.8&nbsp;×&nbsp;10<sup>−15</sup>&nbsp;V apart, which is already 9 parts in 10<sup>8</sup> of that current. The result misses the limit of 1 part in 10<sup>9</sup>. Komvos marks it with a warning, and the limit was not changed.</p>
 <p><b>Circuits with diodes and bipolar transistors</b> differ from ngspice by a few parts in 10 million, far more than from their exact answers. This is about what the slightly older value of the Boltzmann constant in ngspice {{ngspice}} would cause.</p>
+
+<p><b>Sweeps.</b> {{n_sweeps}} more circuits test the sweeps, with {{n_sweep_runs}} runs in total, and are counted separately. All agree with ngspice within the same limits, and {{n_sweeps_exact}} of them also with a formula. ngspice has no matching random generator, so it was given the values that Komvos had picked. The largest relative difference in Appendix A, 0.5% in <i>13-common-emitter-transfer</i>, belongs to a current below 1 nA, where the fixed limit applies.</p>
 
 <h3>6.3 Random circuits</h3>
 <p>Hand-picked circuits show only what their author thought of. Scripts therefore also generate circuits from fixed seeds and compare them with ngspice:</p>
@@ -160,6 +168,7 @@
 <li><b>Not every circuit can be solved</b> (Table {{tab_newton}}). Some with junctions and nothing to limit the current are refused, and so are a few tangled op-amp circuits.</li>
 <li><b>The error estimate is an estimate.</b> It covers rounding and unfinished iterations, not the error of the time steps, which is controlled step by step. A narrow AC resonance that leaves no trace at the frequencies tried first can be missed.</li>
 <li><b>Named parts are approximate.</b> The site can fill in the numbers of 17 common parts. They are based on data sheets, and a test checks one point of each, but the models are simpler than real parts.</li>
+<li><b>Sweeps are simple.</b> The axis has 200 even steps, temperature cannot be swept, and only resistors, capacitors and coils have a tolerance.</li>
 <li><b>No digital parts,</b> and no way to import a manufacturer's model.</li>
 <li><b>Speed was measured on one computer and one browser.</b> Safari, Firefox and real phones were not tested.</li>
 </ul>
@@ -167,7 +176,7 @@
 
 <section>
 <h2>9. Conclusion</h2>
-<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next steps would be sweeps of a part's value or tolerance, and more detailed transistor models.</p>
+<p>A solver of modest size, written from scratch, can match ngspice on circuits of the kind taught in a first electronics course, and run at close to native speed in a web page. The numerical experiments behave as theory says: first- and second-order time stepping, and sparse elimination whose cost follows the structure of the circuit. The parts that took the most care were not the main algorithms but the edges: tiny steps, extreme values, junctions without a current limit, and deciding when an answer deserves to be shown. The most useful next steps would be more detailed transistor models and digital parts.</p>
 </section>
 
 <section>
