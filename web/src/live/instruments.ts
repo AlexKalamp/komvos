@@ -74,7 +74,7 @@ export function probesOf(d: Drawing, nets: Nets): readonly (Clip | undefined)[] 
   const seen = new Set<string | undefined>(["0", undefined]), out: Clip[] = [];
   const offer = (part: Part | undefined, ...order: number[]) => {
     if (!part) return;
-    const points = pins(part), pin = order.find((i) => !seen.has(nets.at.get(key(points[i]!))));
+    const points = pins(part), pin = order.find((i) => points[i] && !seen.has(nets.at.get(key(points[i]!))));
     if (pin === undefined) return;
     seen.add(nets.at.get(key(points[pin]!)));
     out.push({ part: part.name, pin });

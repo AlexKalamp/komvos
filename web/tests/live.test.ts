@@ -2,10 +2,11 @@ import { describe, expect, test } from "vitest";
 import type { Drawing, Part } from "../src/circuit/drawing";
 import { DC } from "../src/circuit/drawing";
 import { addPart, removePart } from "../src/circuit/edit";
+import { EXAMPLES } from "../src/circuit/examples";
 import { parseFile, serialise } from "../src/circuit/file";
 import { drawnPart, drawnParts, findNets, toNetlist } from "../src/circuit/netlist";
 import { meterRows, metersOf, readMeter, scopesOf } from "../src/live/bench";
-import { NO_INSTRUMENTS, nearestPin, probesOf, setClip, tidyInstruments } from "../src/live/instruments";
+import { NO_INSTRUMENTS, nearestPin, netOf, probesOf, setClip, tidyInstruments } from "../src/live/instruments";
 import { crossings, fitScale, measure, roundUp, stepBy, triggered } from "../src/live/measure";
 import { Past } from "../src/live/past";
 import type { TransientResult } from "../src/protocol";
@@ -118,6 +119,14 @@ describe("probes", () => {
 
   test("the site picks the source and what comes out", () => {
     expect(probesOf(d, nets)).toEqual([{ part: "V1", pin: 0 }, { part: "C1", pin: 0 }, undefined, undefined]);
+  });
+
+  test.each(EXAMPLES)("in $source they look at different wires, not at ground", ({ drawing }) => {
+    const all = findNets(drawing), seen = probesOf(drawing, all).filter((c) => c).map((clip) => netOf(drawing, all, clip));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).not.toContain("0");
+    expect(seen).not.toContain(undefined);
   });
 
   test("clipping one keeps the others, and a part that goes takes its clip along", () => {
