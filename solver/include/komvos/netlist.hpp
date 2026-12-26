@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -147,10 +148,47 @@ struct AcCommand {
     double stop = 0.0;
 };
 
+// What a sweep changes: the ohms, farads or henries of a part, or the steady value of a source, in
+// volts or amperes. Or, with two resistors, the slider of a potentiometer that they form: the share
+// of their total that the second one has, in percent.
+struct SweepTarget {
+    std::string name;  // as in the circuit, or "POT(first,second)"
+    std::size_t part = 0;               // index in Circuit::parts
+    std::optional<std::size_t> second;  // of a potentiometer
+};
+
+// .dc name start stop step: solve DC for one value after another.
+struct DcCommand {
+    SweepTarget target;
+    double start = 0.0, stop = 0.0;
+    double step = 0.0;  // negative if stop is below start
+};
+
+// .step name list value value ...: the whole analysis again for each value.
+struct StepCommand {
+    SweepTarget target;
+    std::vector<double> values;
+};
+
+// .mc runs seed name=percent ...: the whole analysis again and again, with these parts anywhere within
+// their tolerance.
+struct ToleranceCommand {
+    struct Loose {
+        SweepTarget target;
+        double share;  // 0.05 for 5%
+    };
+    std::size_t runs = 0;    // besides the one with every part exactly as given
+    std::uint32_t seed = 0;  // the same seed gives the same parts
+    std::vector<Loose> parts;
+};
+
 struct ParseResult {
     Circuit circuit;
-    std::optional<TranCommand> tran;
-    std::optional<AcCommand> ac;  // never together with tran
+    std::optional<TranCommand> tran;  // at most one of these three
+    std::optional<AcCommand> ac;
+    std::optional<DcCommand> dc;
+    std::optional<StepCommand> step;  // at most one of these two, with any analysis
+    std::optional<ToleranceCommand> tolerance;
     std::vector<Diagnostic> errors;  // every problem found, not just the first
     bool ok() const { return errors.empty(); }
 };
@@ -183,7 +221,9 @@ struct ParseResult {
 // "*" starts a comment line and ";" a comment at the end of a line. Ground is
 // "0" or "gnd". ".tran step stop [uic]" asks for a transient analysis,
 // ".ac dec|oct|lin points start stop" for a frequency sweep, ".op" is
-// accepted, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
+// accepted, ".dc name start stop step" solves DC for a row of values,
+// ".step name list value value ..." repeats any analysis for each value, and
+// ".mc runs seed name=percent ..." for parts within a tolerance: see sweep.hpp. The last is ours, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
 // channel width.  Unlike SPICE, the first line is NOT a
 // title: it is read like any other. Pulse edges must take some time. SPICE writes a
 // switch differently, with nodes that control it, and its coils have no RS. It has no

@@ -66,6 +66,7 @@ public:
         }
         attach_models();
         attach_couplings();
+        attach_sweeps();
         add_series_resistance();
         std::stable_sort(result_.errors.begin(), result_.errors.end(),
                          [](const Diagnostic& p, const Diagnostic& q) { return p.line < q.line; });
@@ -90,11 +91,19 @@ private:
             read_ac(tokens);
             return false;
         }
+        if (command == ".dc" || command == ".step" || command == ".mc") {
+            const auto same = [&](const Sweep& s) { return s.command == command || (s.command != ".dc" && command != ".dc"); };
+            if (std::any_of(sweeps_.begin(), sweeps_.end(), same))
+                error(Code::Syntax, command == ".dc" ? "use one .dc line only; .step repeats it for other values" : "use one .step or .mc line only");
+            else
+                sweeps_.push_back({command, {tokens.begin() + 1, tokens.end()}, line_});
+            return false;
+        }
         if (command == ".model") {
             read_model(line);
             return false;
         }
-        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .ac, .op and .end are");
+        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .ac, .dc, .step, .mc, .op and .end are");
         return false;
     }
 
@@ -279,6 +288,125 @@ private:
             circuit.parts[index].b = resistor.a;
             circuit.parts.push_back(std::move(resistor));
         }
+    }
+
+    // Also after the last line, for the same reason.
+    void attach_sweeps() {
+        // .dc first: the others may not change the same part.
+        std::stable_sort(sweeps_.begin(), sweeps_.end(), [](const Sweep& p, const Sweep& q) { return p.command == ".dc" && q.command != ".dc"; });
+        for (const Sweep& s : sweeps_) {
+            line_ = s.line;
+            if (s.command == ".dc") attach_dc(s.words);
+            else if (s.command == ".step") attach_step(s.words);
+            else attach_tolerance(s.words);
+        }
+    }
+
+    // A part, or POT(R1,R2). fixed: a sine or pulse has more than one number, so it cannot be changed.
+    std::optional<SweepTarget> target(const std::string& command, std::string_view text, bool fixed) {
+        const auto find = [&](std::string_view name) -> std::optional<std::size_t> {
+            const auto& parts = result_.circuit.parts;
+            const auto it = std::find_if(parts.begin(), parts.end(), [&](const Part& p) { return lower(p.name) == lower(name); });
+            if (it != parts.end()) return static_cast<std::size_t>(it - parts.begin());
+            // Unless the part was there, but wrong: that has been reported.
+            if (part_lines_.count(lower(name)) == 0) error(Code::UnknownPart, command + ": there is no part " + quoted(name));
+            return std::nullopt;
+        };
+        if (lower(text.substr(0, 4)) == "pot(") {
+            const std::size_t comma = text.find(',');
+            if (text.back() != ')' || comma == text.npos) {
+                error(Code::Syntax, command + ": expected 'POT(resistor,resistor)' without spaces");
+                return std::nullopt;
+            }
+            const auto first = find(text.substr(4, comma - 4)), second = find(text.substr(comma + 1, text.size() - comma - 2));
+            if (!first || !second) return std::nullopt;
+            const auto& parts = result_.circuit.parts;
+            if (*first == *second || parts[*first].kind != PartKind::Resistor || parts[*second].kind != PartKind::Resistor) {
+                error(Code::Unsupported, command + ": a potentiometer is made of two resistors");
+                return std::nullopt;
+            }
+            return SweepTarget{"POT(" + parts[*first].name + "," + parts[*second].name + ")", *first, *second};
+        }
+        const auto index = find(text);
+        if (!index) return std::nullopt;
+        const Part& part = result_.circuit.parts[*index];
+        const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
+        if (!source && part.kind != PartKind::Resistor && part.kind != PartKind::Capacitor && part.kind != PartKind::Inductor) {
+            error(Code::Unsupported, command + ": only resistors, capacitors, coils and sources can be changed, not " + part.name, {part.name});
+            return std::nullopt;
+        }
+        if (source && fixed && !std::holds_alternative<Dc>(part.waveform)) {
+            error(Code::Unsupported, command + ": " + part.name + " is a sine or pulse; only a source with a steady value can be changed", {part.name});
+            return std::nullopt;
+        }
+        return SweepTarget{part.name, *index, std::nullopt};
+    }
+
+    // Whether the target can have this value. Reports it if not.
+    bool fits(const std::string& command, const SweepTarget& t, double value) {
+        const PartKind kind = result_.circuit.parts[t.part].kind;
+        if (t.second ? value >= 0.0 && value <= 100.0 : kind == PartKind::VoltageSource || kind == PartKind::CurrentSource || (value > 0.0 && std::isfinite(1.0 / value)))
+            return true;
+        error(Code::InvalidValue, command + ": " + t.name + (t.second ? " must stay from 0 to 100 percent" : " must stay above zero"));
+        return false;
+    }
+
+    void attach_dc(const std::vector<std::string_view>& words) {
+        if (words.size() != 4) return error(Code::Syntax, "expected '.dc name start stop step', as in .dc V1 0 5 0.1");
+        if (result_.tran || result_.ac) return error(Code::Syntax, "use only one of .dc, .tran and .ac");
+        const auto t = target(".dc", words[0], false);
+        if (!t) return;
+        const auto start = parse_value(words[1]), stop = parse_value(words[2]), step = parse_value(words[3]);
+        if (!start || !stop || !step) return error(Code::InvalidValue, ".dc: use values like 0, 5, 100m or 4.7k");
+        if (*step == 0.0 || (*start != *stop && (*stop > *start) != (*step > 0.0)))
+            return error(Code::InvalidValue, ".dc: the step must lead from the start to the stop, so it is negative if the stop is lower");
+        if (fits(".dc", *t, *start) && fits(".dc", *t, *stop)) result_.dc = DcCommand{*t, *start, *stop, *step};
+    }
+
+    // Whether .dc already changes this part, or a part of this potentiometer.
+    bool swept(const SweepTarget& t) const {
+        if (!result_.dc) return false;
+        const SweepTarget& d = result_.dc->target;
+        return d.part == t.part || d.second == t.part || (t.second && (d.part == *t.second || d.second == t.second));
+    }
+
+    void attach_step(const std::vector<std::string_view>& words) {
+        if (words.size() < 3 || lower(words[1]) != "list") return error(Code::Syntax, "expected '.step name list value value ...', as in .step R1 list 1k 2k 5k");
+        const auto t = target(".step", words[0], true);
+        if (!t) return;
+        if (swept(*t)) return error(Code::Syntax, ".step: " + t->name + " is already swept by .dc");
+        StepCommand out{*t, {}};
+        for (std::size_t i = 2; i < words.size(); ++i) {
+            const auto value = parse_value(words[i]);
+            if (!value) return error(Code::InvalidValue, ".step: " + quoted(words[i]) + " is not a valid value: use forms like 100, 4.7k, 10m or 1meg");
+            if (!fits(".step", *t, *value)) return;
+            out.values.push_back(*value);
+        }
+        result_.step = std::move(out);
+    }
+
+    void attach_tolerance(const std::vector<std::string_view>& words) {
+        if (words.size() < 3) return error(Code::Syntax, "expected '.mc runs seed name=percent ...', as in .mc 100 1 R1=5 C1=10");
+        const auto runs = parse_value(words[0]), seed = parse_value(words[1]);
+        if (!runs || *runs < 1.0 || *runs > 1e5 || *runs != std::floor(*runs)) return error(Code::InvalidValue, ".mc: the number of runs must be a whole number from 1 to 100000");
+        if (!seed || *seed < 0.0 || *seed > 4294967295.0 || *seed != std::floor(*seed)) return error(Code::InvalidValue, ".mc: the seed must be a whole number, zero or more");
+        ToleranceCommand out{static_cast<std::size_t>(*runs), static_cast<std::uint32_t>(*seed), {}};
+        for (std::size_t i = 2; i < words.size(); ++i) {
+            const std::size_t equals = words[i].find('=');
+            if (equals == words[i].npos) return error(Code::Syntax, ".mc: expected name=percent, as in R1=5");
+            const auto t = target(".mc", words[i].substr(0, equals), true);
+            if (!t) return;
+            std::string_view percent = words[i].substr(equals + 1);
+            if (percent.ends_with('%')) percent.remove_suffix(1);
+            const auto value = parse_value(percent);
+            if (!value || !(*value > 0.0 && *value < 100.0)) return error(Code::InvalidValue, ".mc: the tolerance of " + t->name + " must be above 0 and below 100 percent");
+            if (t->second) return error(Code::Unsupported, ".mc: a slider has no tolerance; its two resistors can have one");
+            if (swept(*t)) return error(Code::Syntax, ".mc: " + t->name + " is already swept by .dc");
+            if (std::any_of(out.parts.begin(), out.parts.end(), [&](const auto& p) { return p.target.name == t->name; }))
+                return error(Code::DuplicateName, ".mc: " + t->name + " is listed twice");
+            out.parts.push_back({*t, *value / 100.0});
+        }
+        result_.tolerance = std::move(out);
     }
 
     void read_coupling(const std::string& name, const std::vector<std::string_view>& tokens) {
@@ -547,6 +675,12 @@ private:
         double ohms;
     };
     std::vector<Series> series_;
+    struct Sweep {
+        std::string command;
+        std::vector<std::string_view> words;  // what follows it
+        int line;
+    };
+    std::vector<Sweep> sweeps_;
     int line_ = 0;
 };
 

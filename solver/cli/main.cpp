@@ -1,6 +1,7 @@
 // Command-line program: komvos [--json | --csv] file.cir
 // A netlist with a .tran line gets a transient analysis, one with an .ac line a
-// frequency sweep, and any other DC.
+// frequency sweep, one with a .dc line a DC sweep, and any other DC. With .step or .mc the
+// analysis is repeated. A netlist with any of the last three gives {"runs": [...]} as JSON.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -13,6 +14,7 @@
 
 #include "komvos/ac.hpp"
 #include "komvos/dc.hpp"
+#include "komvos/sweep.hpp"
 #include "komvos/transient.hpp"
 
 namespace {
@@ -76,7 +78,7 @@ std::string json_status(const Result& r) {
     return out + "]";
 }
 
-void print_json(const komvos::TransientResult& r) {
+std::string to_json(const komvos::TransientResult& r) {
     std::string out = "{" + json_status(r) + ", \"times\": " + json(r.times) + ", \"voltages\": {";
     for (std::size_t n = 0; n < r.voltages.size(); ++n) out += (n ? ", " : "") + json(r.nodes[n]) + ": " + json(r.voltages[n]);
     out += "}, \"currents\": {";
@@ -84,17 +86,23 @@ void print_json(const komvos::TransientResult& r) {
     out += "}, \"rejected_steps\": " + std::to_string(r.rejected_steps) + ", \"jumps\": " + std::to_string(r.jumps) +
            ", \"iterations\": " + std::to_string(r.iterations) + ", \"kcl_error\": " + json(r.kcl_error) +
            ", \"estimated_error\": " + json(r.estimated_error) + "}";
-    std::puts(out.c_str());
+    return out;
 }
 
+// What is different in this run, as extra columns in front. The heading is written once.
+struct Lead {
+    std::string names, values;
+    bool heading = true;
+};
+
 // One row per time, in seconds, volts and amperes.
-void print_csv(const komvos::TransientResult& r) {
-    std::string header = "time";
+void print_csv(const komvos::TransientResult& r, const Lead& lead) {
+    std::string header = lead.names + "time";
     for (const auto& n : r.nodes) header += ",V(" + n + ")";
     for (const auto& p : r.parts) header += ",I(" + p + ")";
-    std::puts(header.c_str());
+    if (lead.heading) std::puts(header.c_str());
     for (std::size_t t = 0; t < r.times.size(); ++t) {
-        std::string row = json(r.times[t]);
+        std::string row = lead.values + json(r.times[t]);
         for (const auto& v : r.voltages) row += "," + json(v[t]);
         for (const auto& c : r.currents) row += "," + json(c[t]);
         std::puts(row.c_str());
@@ -107,33 +115,56 @@ std::string json(const std::vector<komvos::Complex>& values) {
     return out + "]";
 }
 
-void print_json(const komvos::AcResult& r) {
+std::string to_json(const komvos::AcResult& r) {
     std::string out = "{" + json_status(r) + ", \"frequencies\": " + json(r.frequencies) + ", \"voltages\": {";
     for (std::size_t n = 0; n < r.voltages.size(); ++n) out += (n ? ", " : "") + json(r.nodes[n]) + ": " + json(r.voltages[n]);
     out += "}, \"currents\": {";
     for (std::size_t k = 0; k < r.currents.size(); ++k) out += (k ? ", " : "") + json(r.parts[k]) + ": " + json(r.currents[k]);
     out += "}, \"kcl_error\": " + json(r.kcl_error) + ", \"estimated_error\": " + json(r.estimated_error) + "}";
-    std::puts(out.c_str());
+    return out;
 }
 
 double degrees(komvos::Complex v) { return std::arg(v) * 180.0 / std::numbers::pi; }
 
 // One row per frequency: hertz, then amplitude (volts or amperes) and phase
 // (degrees) for each signal.
-void print_csv(const komvos::AcResult& r) {
-    std::string header = "frequency";
+void print_csv(const komvos::AcResult& r, const Lead& lead) {
+    std::string header = lead.names + "frequency";
     for (const auto& n : r.nodes) header += ",V(" + n + "),V(" + n + ") degrees";
     for (const auto& p : r.parts) header += ",I(" + p + "),I(" + p + ") degrees";
-    std::puts(header.c_str());
+    if (lead.heading) std::puts(header.c_str());
     for (std::size_t f = 0; f < r.frequencies.size(); ++f) {
-        std::string row = json(r.frequencies[f]);
+        std::string row = lead.values + json(r.frequencies[f]);
         for (const auto* signals : {&r.voltages, &r.currents})
             for (const auto& s : *signals) row += "," + json(std::abs(s[f])) + "," + json(degrees(s[f]));
         std::puts(row.c_str());
     }
 }
 
-void print_json(const komvos::DcResult& r) {
+// Points without an answer are null.
+std::string to_json(const komvos::DcSweepResult& r) {
+    std::string out = "{" + json_status(r) + ", \"values\": " + json(r.values) + ", \"voltages\": {";
+    for (std::size_t n = 0; n < r.voltages.size(); ++n) out += (n ? ", " : "") + json(r.nodes[n]) + ": " + json(r.voltages[n]);
+    out += "}, \"currents\": {";
+    for (std::size_t k = 0; k < r.currents.size(); ++k) out += (k ? ", " : "") + json(r.parts[k]) + ": " + json(r.currents[k]);
+    return out + "}, \"kcl_error\": " + json(r.kcl_error) + ", \"estimated_error\": " + json(r.estimated_error) + "}";
+}
+
+// One row per value. Points without an answer have empty cells.
+void print_csv(const komvos::DcSweepResult& r, const Lead& lead) {
+    std::string header = lead.names + "value";
+    for (const auto& n : r.nodes) header += ",V(" + n + ")";
+    for (const auto& p : r.parts) header += ",I(" + p + ")";
+    if (lead.heading) std::puts(header.c_str());
+    for (std::size_t i = 0; i < r.values.size(); ++i) {
+        std::string row = lead.values + json(r.values[i]);
+        for (const auto* signals : {&r.voltages, &r.currents})
+            for (const auto& s : *signals) row += "," + (std::isfinite(s[i]) ? json(s[i]) : "");
+        std::puts(row.c_str());
+    }
+}
+
+std::string to_json(const komvos::DcResult& r) {
     std::string out = "{" + json_status(r);
     const char* separator = "";
     out += ", \"voltages\": {";
@@ -150,7 +181,7 @@ void print_json(const komvos::DcResult& r) {
     out += "}, \"unknowns\": " + std::to_string(r.unknowns) + ", \"iterations\": " + std::to_string(r.iterations) +
            ", \"help\": " + json(std::string(to_string(r.help))) + ", \"equation_error\": " + json(r.equation_error) +
            ", \"kcl_error\": " + json(r.kcl_error) + ", \"estimated_error\": " + json(r.estimated_error) + "}";
-    std::puts(out.c_str());
+    return out;
 }
 
 template <class Result>
@@ -201,6 +232,21 @@ void print_text(const komvos::AcResult& r) {
     std::puts("Use --csv for every value.");
 }
 
+void print_text(const komvos::DcSweepResult& r) {
+    print_status(r, stdout);
+    if (r.status == komvos::Status::Failed) return;
+    std::printf("\n%zu points, %zu without an answer\n\n  %-10s %14s %14s\n", r.values.size(), r.failed, "", "lowest", "highest");
+    const auto row = [](const std::string& name, const std::vector<double>& values, const char* unit) {
+        double low = INFINITY, high = -INFINITY;
+        for (double v : values)
+            if (std::isfinite(v)) low = std::min(low, v), high = std::max(high, v);
+        std::printf("  %-10s %14s %14s\n", name.c_str(), engineering(low, unit).c_str(), engineering(high, unit).c_str());
+    };
+    for (std::size_t n = 0; n < r.nodes.size(); ++n) row("V(" + r.nodes[n] + ")", r.voltages[n], "V");
+    for (std::size_t k = 0; k < r.parts.size(); ++k) row("I(" + r.parts[k] + ")", r.currents[k], "A");
+    std::puts("Use --csv for every value.");
+}
+
 void print_text(const komvos::DcResult& r) {
     print_status(r, stdout);
     if (r.status == komvos::Status::Failed) return;
@@ -222,20 +268,65 @@ void print_text(const komvos::DcResult& r) {
     }
 }
 
-// Prints a transient or AC result, and returns the exit code.
-template <class Result>
-int print(const Result& result, bool as_json, bool as_csv) {
-    const bool failed = result.status == komvos::Status::Failed;
-    if (as_json) print_json(result);
-    else if (!as_csv) print_text(result);
-    else if (failed) print_status(result, stderr);
-    else print_csv(result);
-    return failed ? 1 : 0;
+// Never reached: main refuses --csv for a single DC answer.
+void print_csv(const komvos::DcResult&, const Lead&) {}
+
+enum class Form { Text, Json, Csv };
+
+// Solves every run with "solve", prints the results, and returns the exit code.
+template <class Solve>
+int print(const komvos::ParseResult& parsed, Form form, Solve&& solve) {
+    using Result = decltype(solve(parsed.circuit));
+    const bool many = parsed.step || parsed.tolerance, swept = many || parsed.dc;
+    if (!parsed.ok()) {
+        Result failed;
+        failed.diagnostics = parsed.errors;
+        if (form == Form::Json) std::puts(to_json(failed).c_str());
+        else print_status(failed, form == Form::Csv ? stderr : stdout);
+        return 1;
+    }
+    bool all_solved = true;
+    Lead lead;
+    if (form == Form::Json && swept) std::puts("{\"runs\": [");
+    const auto all = komvos::runs(parsed);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const komvos::Circuit circuit = komvos::with_run(parsed.circuit, all[i]);
+        const Result result = solve(circuit);
+        const bool failed = result.status == komvos::Status::Failed;
+        all_solved &= !failed;
+        // The first tolerance run changes nothing, but its values belong in the table too.
+        std::string values, title;
+        lead.names = lead.values = "";
+        for (const auto& [target, changed] : all.back().values) {
+            double value = circuit.parts[target.part].value;
+            if (const auto* dc = std::get_if<komvos::Dc>(&circuit.parts[target.part].waveform); dc && value == 0.0) value = dc->value;
+            if (target.second) value = all[i].values[0].second;
+            values += (values.empty() ? "" : ", ") + json(target.name) + ": " + json(value);
+            title += (title.empty() ? "" : ", ") + target.name + " = " + engineering(value, "");
+            lead.names += target.name.find(',') == std::string::npos ? target.name + "," : "\"" + target.name + "\",";
+            lead.values += json(value) + ",";
+        }
+        if (form == Form::Json) {
+            std::string text = to_json(result);
+            if (swept) text = "{\"values_set\": {" + values + "}, " + text.substr(1) + (i + 1 < all.size() ? "," : "\n]}");
+            std::puts(text.c_str());
+        } else if (form == Form::Csv) {
+            if (failed) print_status(result, stderr);
+            else {
+                print_csv(result, lead);
+                lead.heading = false;
+            }
+        } else {
+            if (many) std::printf("%s== %s\n", i ? "\n" : "", title.c_str());
+            print_text(result);
+        }
+    }
+    return all_solved ? 0 : 1;
 }
 
 }  // namespace
 
-// Exit code: 0 solved (perhaps with a warning), 1 failed, 2 wrong usage.
+// Exit code: 0 solved (perhaps with a warning), 1 if any run failed, 2 wrong usage.
 int main(int argc, char** argv) {
     bool as_json = false, as_csv = false;
     komvos::DcSettings checks;
@@ -251,7 +342,7 @@ int main(int argc, char** argv) {
         else usage_ok = false;
     }
     if (!usage_ok || path.empty() || (as_json && as_csv)) {
-        std::fputs("usage: komvos [--json | --csv] [--dense | --sparse] FILE\n  FILE is a netlist, or - to read standard input\n  --csv needs a .tran or .ac line in the netlist\n"
+        std::fputs("usage: komvos [--json | --csv] [--dense | --sparse] FILE\n  FILE is a netlist, or - to read standard input\n  --csv needs a .tran, .ac or .dc line in the netlist\n"
                    "  --dense, --sparse: how to solve the equations, instead of choosing by size\n", stderr);
         return 2;
     }
@@ -267,25 +358,23 @@ int main(int argc, char** argv) {
         }
     }
     const auto parsed = komvos::parse_netlist(text);
+    const Form form = as_json ? Form::Json : as_csv ? Form::Csv : Form::Text;
     if (auto settings = komvos::transient_settings(parsed)) {
         settings->checks = checks;
-        komvos::TransientResult result;
-        if (parsed.ok()) result = komvos::solve_transient(parsed.circuit, *settings);
-        else result.diagnostics = parsed.errors;
-        return print(result, as_json, as_csv);
+        return print(parsed, form, [&](const komvos::Circuit& c) { return komvos::solve_transient(c, *settings); });
     }
     if (auto settings = komvos::ac_settings(parsed)) {
         settings->checks = checks;
-        komvos::AcResult result;
-        if (parsed.ok()) result = komvos::solve_ac(parsed.circuit, *settings);
-        else result.diagnostics = parsed.errors;
-        return print(result, as_json, as_csv);
+        return print(parsed, form, [&](const komvos::Circuit& c) { return komvos::solve_ac(c, *settings); });
+    }
+    if (parsed.dc) {
+        komvos::DcSweepSettings settings;
+        settings.checks = checks;
+        return print(parsed, form, [&](const komvos::Circuit& c) { return komvos::solve_dc_sweep(c, *parsed.dc, settings); });
     }
     if (as_csv) {
-        std::fputs("komvos: --csv needs a .tran or .ac line in the netlist\n", stderr);
+        std::fputs("komvos: --csv needs a .tran, .ac or .dc line in the netlist\n", stderr);
         return 2;
     }
-    const komvos::DcResult result = komvos::solve_dc(text, checks);
-    as_json ? print_json(result) : print_text(result);
-    return result.status == komvos::Status::Failed ? 1 : 0;
+    return print(parsed, form, [&](const komvos::Circuit& c) { return komvos::solve_dc(c, checks); });
 }

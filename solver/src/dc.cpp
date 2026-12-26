@@ -80,7 +80,7 @@ std::string number(double value) {
 
 DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) { return solve_dc(circuit, settings, nullptr); }
 
-DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* capture) {
+DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* capture, const std::vector<double>& from) {
     DcResult result;
     result.diagnostics = check_topology(circuit, Analysis::Dc);
     if (!result.diagnostics.empty()) return result;
@@ -95,7 +95,15 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     const std::vector<double> zero(mna.size(), 0.0);
     Newton newton(circuit, mna, settings);
     if (capture) newton.record = &capture->iterations;
-    const bool solved = newton.solve(mna.dc_terms(), zero, newton.devices().starting_point(), true);
+    const auto from_last = [&] {
+        if (from.empty() || newton.devices().empty()) return false;
+        if (newton.solve(mna.dc_terms(), zero, newton.devices().voltages(from), false)) return true;
+        // The state is gone, or far away. Let the circuit find its own way from there, as a real one does.
+        std::vector<double> charged(mna.size(), 0.0);
+        std::copy(from.begin() + 1, from.end(), charged.begin());
+        return newton.solve_by_settling(mna.dc_terms(), charged);
+    };
+    const bool solved = from_last() || newton.solve(mna.dc_terms(), zero, newton.devices().starting_point(), true);
     const bool several = solved && newton.leave_balance(mna.dc_terms(), zero);
     result.iterations = newton.iterations;
     result.help = newton.used;

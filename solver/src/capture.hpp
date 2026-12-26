@@ -21,7 +21,9 @@ struct Capture {
 };
 
 // solve_dc, saving its working.
-DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* capture);
+//   from: node voltages, ground first, of a similar circuit to start from. A circuit that can rest in several
+//   states then stays in the one it is in, if that still exists. Empty to start from nothing.
+DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* capture, const std::vector<double>& from = {});
 
 // Runs until the first step that ends at capture.time or later, and saves that
 // step. The result is only complete enough to tell whether it failed.
