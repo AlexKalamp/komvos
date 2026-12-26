@@ -2,7 +2,7 @@ import "@fontsource/barlow/latin-400.css";
 import "@fontsource/barlow/latin-500.css";
 import "@fontsource/barlow/latin-600.css";
 import "./style.css";
-import { type Analysis, type Drawing, EMPTY, type Part, normalise } from "./circuit/drawing";
+import { type Analysis, type Drawing, EMPTY, type Part, normalise, pins } from "./circuit/drawing";
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
@@ -395,7 +395,7 @@ function renderLive(drawing: Drawing, nets: Nets, part: Part | undefined): void 
   mark("red", clipAt(drawing, settings.red));
   mark("black", clipAt(drawing, settings.black));
   const held = drawing.parts.find((p) => p.name === settings.clamp);
-  if (held) mark("clamp", [held.x, held.y]);
+  if (held) clips.push({ name: "clamp", at: [held.x, held.y], beside: pins(held).every(([x]) => x === held.x) });
   const say = (name: string, unit: "V" | "A") => meterRows(scope.reading(name), unit);
   editor.show({
     drawing: shown, nets, readings, clips, ...marked(failed), selectedPart: part?.name,
@@ -425,7 +425,7 @@ function renderLive(drawing: Drawing, nets: Nets, part: Part | undefined): void 
   else {
     const some = (kind: Part["kind"]) => present.parts.some((p) => p.kind === kind);
     const ways = [...(some("S") ? ["Click a switch to flip it."] : []), ...(some("K") ? ["Drag along a potentiometer to turn it."] : []),
-      `Change ${some("S") || some("K") ? "other" : "resistor or source"} values in the panel, and drag the probes to other wires.`];
+      `Change ${some("S") || some("K") ? "other" : "resistor or source"} values in the panel${clips.length ? ", and drag the probes to other wires" : ""}.`];
     lines.push(`Running. ${ways.join(" ")}`);
   }
   showStatus(live.problem || failed ? "bad" : live.last?.status === "warning" ? "warn" : "", lines);

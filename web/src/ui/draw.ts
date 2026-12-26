@@ -37,6 +37,8 @@ export interface Scene {
 export interface ClipMark {
   readonly name: ClipName;
   readonly at: Point;
+  /** The ammeter hangs beside an upright part and below the others, clear of what is clipped to its ends. */
+  readonly beside?: boolean;
 }
 
 const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", O: "Oscilloscope", U: "Voltmeter", A: "Ammeter", G: "Ground" } as const;
@@ -307,9 +309,12 @@ const CLIPS: Record<ClipName, { offset: Point; text: string; colour: string; wor
   "probe-3": { offset: [21, 27], text: "4", colour: "var(--trace-4)", words: "Channel 4 of the oscilloscope" },
   red: { offset: [-34, -9], text: "+", colour: "var(--lead)", words: "Red lead of the voltmeter" },
   black: { offset: [-34, 9], text: "−", colour: "var(--ink)", words: "Black lead of the voltmeter" },
-  clamp: { offset: [27, 27], text: "A", colour: "var(--ink)", words: "Ammeter clip" },
+  clamp: { offset: [0, 42], text: "A", colour: "var(--ink)", words: "Ammeter clip" },
 };
-const clipCentre = ({ name, at }: ClipMark): Point => [at[0] * STEP + CLIPS[name].offset[0], at[1] * STEP + CLIPS[name].offset[1]];
+const clipCentre = ({ name, at, beside }: ClipMark): Point => {
+  const [x, y] = CLIPS[name].offset;
+  return beside ? [at[0] * STEP + y, at[1] * STEP + x] : [at[0] * STEP + x, at[1] * STEP + y];
+};
 
 /** A probe: a round mark on a stalk, so that it does not hide what it holds. */
 export function clipMark(clip: ClipMark): SVGElement {
