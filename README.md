@@ -11,7 +11,7 @@ A circuit simulator with its own C++ solver, running in the browser.
 Draw a circuit of resistors, potentiometers, capacitors, inductors, transformers, switches,
 diodes, Zener diodes, LEDs, NPN and PNP transistors, MOSFETs, op-amps and sources.
 Komvos shows its DC voltages and currents, plots how they change over time or with
-frequency, shows the equations behind every answer, and puts the circuit in a link.
+frequency, tries many values of a part or its tolerance, shows the equations behind every answer, and puts the circuit in a link.
 
 **[Read the report (PDF)](report/komvos-report.pdf)**: how the solver works, how accurate
 it is and how fast.
@@ -19,8 +19,8 @@ it is and how fast.
 After the first visit it also works without a connection, and can be installed as an app.
 
 **Current state: version 1 is complete. Since then: an ideal op-amp, N and P MOSFETs,
-charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers, and
-the numbers of 17 common parts.**
+charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers,
+the numbers of 17 common parts, and sweeps.**
 
 ## How accurate is it?
 
@@ -40,7 +40,10 @@ Two of them miss, and are not counted in the table's worst differences:
 - **62-high-voltage-breakdown:** ngspice replaces the breakdown current it was given, and ends 0.4 V away in 1000 V. Komvos
   matches the exact formula.
 
-97 circuits also have an exact formula, with much stricter limits. One misses: a source whose
+**Sweeps** have 16 circuits of their own, with 154 runs in total. All agree with ngspice, and with the exact
+formula where there is one (8 circuits), within the same limits. They are [listed too](validation/results-sweeps.md).
+
+97 of the 174 circuits also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Two circuits whose output jumps in no time are also allowed a tiny shift in time, as their
 table explains. Every result is listed for [DC](validation/results.md),
@@ -65,6 +68,10 @@ table explains. Every result is listed for [DC](validation/results.md),
 - Some circuits with nothing to limit a junction's current are refused, with an error.
 - About 1 in 100 randomly wired op-amp circuits is refused, because no solution was found.
 - A circuit that can rest in more than one state, such as a latch, is shown in one of them, with a warning.
+- **A sweep** changes resistors, capacitors, coils, potentiometers and steady sources. It has 200 even steps and up to 8
+  curves. Temperature, transistors and transformers cannot be swept.
+- **Tolerances** are 100 random circuits, in which every value within the tolerance is equally likely. The lowest and highest are those
+  of the 100, not the worst that is possible.
 - There are no digital parts yet.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
@@ -111,6 +118,13 @@ In **AC**, the plot shows the size of each signal in decibels and its phase, fro
 lowest to the highest frequency. Give the source that is your input an AC amplitude
 first; with 1, every result is a gain. The drawing shows sizes at the cursor's frequency.
 
+**Sweep** solves the circuit for many values and draws all the answers together:
+
+- In DC, a value along the axis: the voltage of a source, a resistance, or the slider of a potentiometer.
+- One curve for each value of a part. Click a value to see that circuit on the drawing.
+- Parts within a tolerance: a hundred random circuits, with the lowest, average and highest value at the cursor. A shared link
+  shows the same hundred. **Pick new parts** gives others.
+
 **Show the maths** lists the equations behind the answer on show. Click a number to see
 which parts it comes from, or a part to see where it appears. With diodes, transistors
 and op-amps it also lists every round of Newton's method.
@@ -151,6 +165,18 @@ X1 p n out AMP                          ; + input, - input, output, model
 ; or, instead of .tran:  .ac dec 20 1 1meg   (points per decade, from 1 Hz to 1 MHz; also oct, lin)
 .end
 ```
+
+To solve a circuit many times:
+
+```
+.dc V1 0 5 0.1                ; V1 from 0 to 5 V in steps of 0.1. From 5 to 0 with a step of -0.1
+.step R1 list 1k 2k 5k        ; once for each value, with .dc, .tran, .ac or plain DC
+.mc 100 1 R1=5 R2=5 C1=10     ; or: 100 random circuits within these percentages. 1 picks which hundred
+```
+
+`.dc` and `.step` can also move a slider: `.step POT(R1,R2) list 10 50 90` gives R1 that percentage of R1 + R2.
+Each point of a `.dc` sweep starts from the answer before it, so a circuit with a memory shows
+different curves upwards and downwards. `.mc` and `POT` are our own.
 
 - Ground is `0` or `gnd`. Upper and lower case mean the same.
 - Suffixes: `t g meg k m u n p f`. Both `m` and `M` mean milli.
@@ -193,13 +219,16 @@ python3 validation/random_opamps.py         # needs ngspice: 400 random op-amp c
 python3 validation/random_mosfets.py        # needs ngspice: 400 random MOSFET circuits at DC, 200 over time
 python3 validation/random_charge.py         # needs ngspice: 200 random circuits that store charge over time, 200 for AC
 python3 validation/random_parts.py          # needs ngspice: 600 random circuits with the newest parts: DC, over time and AC
+python3 validation/random_sweeps.py         # needs ngspice: 300 random DC sweeps
+python3 validation/make_sweep_reference.py  # needs ngspice
+python3 validation/validate_sweeps.py --write
 python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits
 ```
 
 Small circuits use a dense matrix. To test the sparse one on all of them, add
-`--komvos validation/komvos-sparse` to the three `validate` scripts, or set
+`--komvos validation/komvos-sparse` to the four `validate` scripts, or set
 `KOMVOS=validation/komvos-sparse` for the random ones.
 
 The report and its measurements: see [report/README.md](report/README.md).

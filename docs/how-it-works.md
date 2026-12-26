@@ -876,3 +876,70 @@ point: the forward voltage, the voltage between base and emitter, or the resista
 | A switch with a flip time | Works with the solver as it is, and the result can be repeated | Not something you click while it runs |
 | Named parts as plain numbers | Nothing hidden: you see and can change them | Not the makers' own models |
 | Potentiometer and transformer built from simple parts | Very little new solver code | Their parts have names of their own in the plot, such as `LT1_1` |
+
+## After version 1: sweeps
+
+One answer says what a circuit does. Many answers side by side say *why*, and what would happen with other parts. **Sweep**
+solves the same circuit again and again with something changed, and draws all the answers together.
+
+### Three kinds
+
+- **Along the axis (DC).** A source, a resistor or a slider goes from one value to another in 200 steps. This gives the
+  classic pictures of electronics: the curve of a diode, or the load that takes the most power.
+- **One curve for each value.** Four capacitors charging, or resonance with five resistors. Together with the first kind it gives
+  the curves of a transistor. Click a value and the drawing shows that circuit.
+- **Parts within a tolerance.** A 1 kΩ resistor with 5% tolerance can be anything from 950 to 1050 Ω. The solver builds the circuit
+  a hundred times with random parts, and shows the lowest, average and highest result.
+
+### How it works (`sweep.cpp`)
+
+- **The solver runs the sweep, not the site.** The command line program does the same with `.dc`, `.step` and `.mc` lines.
+- **Each DC point starts from the answer before it.** The next answer is close by, which helps Newton's method. More
+  important, a circuit with a *memory* behaves correctly. A Schmitt trigger whose input rises switches at +7.5 V. When the input falls it
+  switches at -7.5 V. Solving every point from scratch would lose that.
+- **When a state ends.** At the switching point the old answer stops existing. The solver then lets the circuit find its own way
+  from there in small steps of imaginary time, as a real one would.
+- **Random, but repeatable.** The value of a part comes from three things: a seed, the number of the run, and the name of the part. So a
+  shared link shows everyone the same hundred circuits, and adding a resistor does not change the values of the others.
+- **Every run keeps its own status.** Where there is no answer the curve has a gap, and the status line says which value
+  failed and why. A line is never drawn across a gap.
+- **Slow sweeps** show how many runs are done, and can be cancelled. A change to the circuit stops them too.
+
+### Two problems that the tests found in the solver
+
+Both refused good answers. Neither showed a wrong one.
+
+- **Too strict about its own leftovers.** Elimination with one very strong transistor left a small imbalance in 2 of 4000 random
+  circuits. The solver now refines such an answer once (it solves for what is still missing) and checks
+  again. The limit is the same.
+- **Circuits in which no current flows.** Take a battery with a resistor connected at one end only. The current is zero, but
+  the computer finds something like 0.000000000000000002 A. That is pure rounding, so its *relative* error is 100% or more, and the answer was
+  refused. This was not new: it happened in DC and AC with nearly all values that are not round numbers. The transient solver
+  already had the right rule: if every current is smaller than its own rounding error, call it zero, and compare the error with
+  the smallest current that could matter. DC and AC now use it too.
+
+### Can it be trusted?
+
+- **16 circuits**, chosen before the solver ran them, with 154 runs: 12 DC, 2 over time and 2 AC. All agree with ngspice, and the 8 that have an
+  exact formula agree with it.
+- For tolerances ngspice was given the values that our solver had picked, so the same circuits were compared.
+- **4000 random DC sweeps:** none differs from ngspice by more than 0.1%. The worst differs by 0.019%.
+- The site and the native program agree on every run, and each new example matches its validated circuit.
+
+### What it does not do
+
+- The axis has 200 even steps. A sharp jump is placed to within one step.
+- Up and down are two separate sweeps: swap the two ends to go the other way.
+- Temperature, transistor numbers and transformers cannot be swept.
+- Only resistors, capacitors and coils have a tolerance.
+- The drawing keeps the value you gave a part beside it, while the readings belong to the selected curve. The panel says which one that is.
+- A hundred very long transients can need more memory than the browser gives. They are then refused.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Random parts instead of every extreme combination | Works with any number of parts, and shows what is typical | The true worst case can be worse than the 100 shown |
+| Every value within the tolerance equally likely | Simple and cautious | Real parts are more often near the middle |
+| At most 8 values | Every curve can be told apart and read at the cursor | More values need a second sweep |
+| One run after another | Simple, and results never mix | Slower than several at once |
