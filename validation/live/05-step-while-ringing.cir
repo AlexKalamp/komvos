@@ -1,0 +1,9 @@
+* The source changes while the circuit still rings from the last change
+V1 in 0 0
+R1 in a 20
+L1 a b 1m
+C1 b 0 1u
+.tran 2u 1500u
+.change 100u V1=5
+.change 370u V1=2
+.end

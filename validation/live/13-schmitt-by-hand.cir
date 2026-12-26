@@ -1,0 +1,14 @@
+* A steady source is turned past both thresholds of a Schmitt trigger. In between nothing may happen
+V1 in 0 0
+R3 in a 1k
+C1 a 0 100n
+R1 p 0 10k
+R2 p out 20k
+X1 p a out AMP
+.model AMP OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.tran 10u 5m uic
+.change 500u V1=8
+.change 2m V1=0
+.change 3m V1=-8
+.change 4m V1=0
+.end

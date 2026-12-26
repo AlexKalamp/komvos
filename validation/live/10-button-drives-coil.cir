@@ -1,0 +1,15 @@
+* A button turns a transistor on and off. The coil's current moves into the diode
+V1 vcc 0 12
+S1 vcc a OPEN
+R1 a b 4.7k
+R2 b 0 10k
+Q1 c b 0 QX
+L1 vcc m 50m
+R3 m c 100
+D1 c vcc DX
+.model QX NPN(IS=10f BF=100 BR=1)
+.model DX D(IS=1n N=1.8)
+.tran 20u 6m
+.change 1m S1=CLOSED
+.change 4m S1=OPEN
+.end

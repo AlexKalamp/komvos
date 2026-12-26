@@ -1,0 +1,13 @@
+* A converter's load doubles while it switches
+V1 in 0 12
+V2 g 0 PULSE(12 0 0 100n 100n 8u 20u)
+M1 x g in in MP
+D1 0 x DX
+L1 x out 100u
+C1 out 0 10u
+R1 out 0 10
+.model MP PMOS(VTO=-3 KP=1)
+.model DX D(IS=1n N=1.5)
+.tran 500n 600u uic
+.change 303u R1=5
+.end

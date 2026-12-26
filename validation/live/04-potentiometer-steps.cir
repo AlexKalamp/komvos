@@ -1,0 +1,11 @@
+* A slider moves in four steps, as it does when dragged, with a capacitor on it
+V1 in 0 9
+R1 in w 5k
+R2 w 0 5k
+C1 w 0 100n
+.tran 20u 4m
+.change 500u POT(R1,R2)=40
+.change 1m POT(R1,R2)=20
+.change 1500u POT(R1,R2)=0
+.change 3m POT(R1,R2)=90
+.end

@@ -1,0 +1,16 @@
+* A potentiometer before an amplifier is turned up while music plays
+V1 vcc 0 12
+V2 in 0 SIN(0 100m 1k)
+R5 in w 9k
+R6 w 0 1k
+C1 w b 10u
+R1 vcc b 47k
+R2 b 0 10k
+R3 vcc c 4.7k
+R4 e 0 1k
+Q1 c b e QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.tran 10u 6m
+.change 2300u POT(R5,R6)=50
+.change 4100u POT(R5,R6)=95
+.end

@@ -1,0 +1,17 @@
+* Two inverters remember which button was pressed last
+V1 vdd 0 5
+R1 vdd q 10k
+R2 vdd p 12k
+M1 q p 0 0 MN
+M2 p q 0 0 MN
+C1 q 0 1n
+C2 p 0 1n
+S1 q 0 OPEN RON=100
+S2 p 0 OPEN RON=100
+.model MN NMOS(VTO=1 KP=1m)
+.tran 2u 1m uic
+.change 200u S1=CLOSED
+.change 300u S1=OPEN
+.change 600u S2=CLOSED
+.change 700u S2=OPEN
+.end

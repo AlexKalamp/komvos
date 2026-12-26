@@ -1,0 +1,9 @@
+* A source and a resistor change at the same instant
+V1 in 0 5
+R1 in out 1k
+R2 out 0 1k
+C1 out 0 1u
+.tran 50u 5m
+.change 1m V1=12
+.change 1m R2=3k
+.end

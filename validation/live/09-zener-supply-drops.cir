@@ -1,0 +1,11 @@
+* The supply of a Zener regulator falls below its voltage and returns
+V1 in 0 12
+R1 in out 470
+D1 0 out DZ
+C1 out 0 1u
+R2 out 0 1k
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m)
+.tran 50u 9m
+.change 2m V1=6
+.change 6m V1=12
+.end

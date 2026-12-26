@@ -1,0 +1,11 @@
+* A capacitor charges, discharges and charges again as a switch is clicked three times
+V1 in 0 5
+S1 in a OPEN
+R1 a out 1k
+R2 out 0 2k
+C1 out 0 1u
+.tran 50u 8m uic
+.change 1m S1=CLOSED
+.change 3m S1=OPEN
+.change 5m S1=CLOSED
+.end

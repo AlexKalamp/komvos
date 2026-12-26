@@ -1,0 +1,8 @@
+* The source of a coil is turned up, then below zero. The current cannot jump
+V1 in 0 5
+R1 in a 100
+L1 a 0 10m
+.tran 5u 1m
+.change 200u V1=10
+.change 600u V1=-3
+.end
