@@ -1,0 +1,7 @@
+* Fifty dividers from resistors that are within 5% of their value
+V1 in 0 10
+R1 in out 10k
+R2 out 0 10k
+.op
+.mc 50 1 R1=5 R2=5
+.end

@@ -1,0 +1,8 @@
+* Drain current against drain voltage, for four gate voltages, one of them below the threshold
+V1 d 0 5
+V2 g 0 2
+M1 d g 0 0 MN
+.model MN NMOS(VTO=1.5 KP=1m LAMBDA=0.02)
+.dc V1 0 10 0.125
+.step V2 list 1 2.5 3.5 4.5
+.end

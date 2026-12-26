@@ -1,0 +1,9 @@
+* Output of an inverter while its input rises
+V1 vdd 0 5
+V2 in 0 0
+M1 out in 0 0 MN
+M2 out in vdd vdd MP
+.model MN NMOS(VTO=1 KP=200u LAMBDA=0.02)
+.model MP PMOS(VTO=-1 KP=200u LAMBDA=0.02)
+.dc V2 0 5 0.05
+.end

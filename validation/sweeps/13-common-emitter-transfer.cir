@@ -1,0 +1,10 @@
+* Amplifier: off, then amplifying, then saturated, for three loads
+V1 vcc 0 12
+V2 in 0 0
+R1 vcc c 4.7k
+R2 e 0 470
+Q1 c in e QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.dc V2 0 4 0.04
+.step R1 list 2.2k 4.7k 10k
+.end

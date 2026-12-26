@@ -1,0 +1,6 @@
+* A load takes the most power when it equals the resistance of its source
+V1 a 0 12
+R1 a out 50
+R2 out 0 50
+.dc R2 5 205 5
+.end

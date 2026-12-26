@@ -1,0 +1,8 @@
+* A Zener diode takes over once the supply is high enough
+V1 in 0 12
+R1 in z 470
+R2 z 0 1k
+D1 0 z DZ
+.model DZ D(IS=10f N=1 BV=5.1 IBV=5m)
+.dc V1 0 20 0.25
+.end

@@ -1,0 +1,8 @@
+* The same circuit with a falling input switches near -7.5 V
+V1 in 0 0
+R1 p 0 10k
+R2 p out 10k
+X1 p in out ideal
+.model ideal OPAMP(GAIN=1meg LOW=-15 HIGH=15)
+.dc V1 10 -10 -0.16
+.end

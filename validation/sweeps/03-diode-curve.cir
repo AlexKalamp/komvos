@@ -1,0 +1,6 @@
+* The curve of a diode, from blocking to well beyond its knee
+V1 d 0 0
+D1 d 0 DX
+.model DX D(IS=10f N=1)
+.dc V1 -1 0.75 0.0125
+.end

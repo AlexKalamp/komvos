@@ -1,0 +1,12 @@
+* The radio filter of ac/08, built thirty times from 5% coils and capacitors
+V1 in 0 AC 2
+R1 in a 50
+C1 a 0 1.967n
+L1 a b 12.88u
+C2 b 0 6.366n
+L2 b out 12.88u
+C3 out 0 1.967n
+R2 out 0 50
+.ac dec 10 10k 10meg
+.mc 30 1 C1=5 L1=5 C2=5 L2=5 C3=5
+.end

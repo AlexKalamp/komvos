@@ -1,0 +1,7 @@
+* The same resistor charging four capacitors
+V1 in 0 5
+R1 in out 1k
+C1 out 0 1u
+.tran 50u 5m uic
+.step C1 list 220n 470n 1u 2.2u
+.end

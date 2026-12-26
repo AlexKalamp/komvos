@@ -1,0 +1,8 @@
+* Collector current against collector voltage, for five base currents
+V1 c 0 5
+I1 0 b 10u
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=100 BR=1)
+.dc V1 0 10 0.125
+.step I1 list 10u 20u 30u 40u 50u
+.end

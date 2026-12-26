@@ -1,0 +1,6 @@
+* A divider while its lower resistor grows from 100 ohm to 10k
+V1 in 0 10
+R1 in out 1k
+R2 out 0 1k
+.dc R2 100 10k 100
+.end
