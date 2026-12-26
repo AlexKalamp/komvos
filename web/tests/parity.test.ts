@@ -10,7 +10,9 @@ import { NAMED_PARTS } from "../src/circuit/named";
 import { findNets, toNetlist } from "../src/circuit/netlist";
 import { parseValue, valueProblem } from "../src/circuit/value";
 import { makeRounds, makeTable } from "../src/equations";
-import { firstVoltages, Recording, Sweep } from "../src/ui/results";
+import { type AcResult, type DcSweepResult, type Family, type TransientResult } from "../src/protocol";
+import { type SweepSettings, NO_SWEEP, forSweep, planSweep } from "../src/circuit/sweep";
+import { Curves, DcCurve, firstVoltages, playFamily, Recording, Sweep } from "../src/ui/results";
 import createKomvos, { type MainModule } from "../src/wasm/komvos.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -27,11 +29,29 @@ interface NativeResult {
   unknowns: number;
 }
 
-let komvos: MainModule;
+/** The solver, with the first run of a sweep unless another is asked for. */
+type Komvos = Pick<MainModule, "parseValue" | "solveDc" | "listRuns"> & {
+  solveDcSweep(netlist: string, run?: number): ReturnType<MainModule["solveDcSweep"]>;
+  solveTransient(netlist: string, stop: number, steady: boolean, run?: number): ReturnType<MainModule["solveTransient"]>;
+  solveAc(netlist: string, start: number, stop: number, run?: number): ReturnType<MainModule["solveAc"]>;
+  explainDc(netlist: string, value?: number, run?: number): ReturnType<MainModule["explainDc"]>;
+  explainAc(netlist: string, frequency: number, run?: number): ReturnType<MainModule["explainAc"]>;
+  explainTransient(netlist: string, stop: number, steady: boolean, time: number, run?: number): ReturnType<MainModule["explainTransient"]>;
+};
+let komvos: Komvos;
 beforeAll(async () => {
   if (!existsSync(native)) throw new Error("Build the native program first: cmake -S solver -B build && cmake --build build");
   const wasmBinary = readFileSync(new URL("../src/wasm/komvos.wasm", import.meta.url));
-  komvos = await createKomvos({ wasmBinary });
+  const m = await createKomvos({ wasmBinary });
+  komvos = {
+    parseValue: (text) => m.parseValue(text), solveDc: (n) => m.solveDc(n), listRuns: (n) => m.listRuns(n),
+    solveDcSweep: (n, run = 0) => m.solveDcSweep(n, run),
+    solveTransient: (n, stop, steady, run = 0) => m.solveTransient(n, stop, steady, run),
+    solveAc: (n, start, stop, run = 0) => m.solveAc(n, start, stop, run),
+    explainDc: (n, value = 0, run = 0) => m.explainDc(n, value, run),
+    explainAc: (n, frequency, run = 0) => m.explainAc(n, frequency, run),
+    explainTransient: (n, stop, steady, time, run = 0) => m.explainTransient(n, stop, steady, time, run),
+  };
 });
 
 function runNative(netlist: string): NativeResult {
@@ -70,6 +90,8 @@ interface NativeTransient {
   voltages: Record<string, number[]>;
   currents: Record<string, number[]>;
 }
+
+const isSwept = ({ drawing }: (typeof EXAMPLES)[number]): boolean => drawing.analysis.sweep?.on === true;
 
 type Values = ArrayLike<number>;
 const peak = (v: Values): number => Array.from(v).reduce((most, x) => Math.max(most, Math.abs(x)), 0);
@@ -294,7 +316,7 @@ describe("the equations", () => {
     expect(Math.abs(e.solution[2]! - 5 * (1 - Math.exp(-e.time / 1e-3)))).toBeLessThan(5e-3);
   });
   // Every table must be true: the numbers shown, times the answers, give the known side.
-  test.each(EXAMPLES.filter((e) => !e.source.startsWith("errors/")))("of $source add up", ({ drawing }) => {
+  test.each(EXAMPLES.filter((e) => !e.source.startsWith("errors/") && !isSwept(e)))("of $source add up", ({ drawing }) => {
     const { type, stop, from, to } = drawing.analysis;
     const netlist = toNetlist(normalise(drawing));
     const e = type === "dc" ? komvos.explainDc(netlist) : type === "ac" ? komvos.explainAc(netlist, Math.sqrt(sweepEnds(from, to).reduce((a, b) => a * b)))
@@ -327,6 +349,13 @@ describe("the equations", () => {
   });
 });
 
+/** Every run of a netlist, by name of the part changed. */
+function solveRuns(netlist: string, type: "dc" | "transient" | "ac") {
+  const runs = komvos.listRuns(netlist);
+  return { runs, results: Array.from({ length: runs.count }, (_, run) => type === "transient" ? komvos.solveTransient(netlist, 0, false, run)
+    : type === "ac" ? komvos.solveAc(netlist, 0, 0, run) : komvos.solveDcSweep(netlist, run)) };
+}
+
 test("a transient that cannot run says why", () => {
   const r = komvos.solveTransient("V1 a 0 SIN(0 1 1g)\nR1 a 0 1k\n", 1, false);
   expect([r.status, r.diagnostics[0]!.code, r.times.length, r.voltages.length]).toEqual(["failed", "too-many-steps", 0, 0]);
@@ -337,6 +366,119 @@ test("with no stop time the solver chooses one", () => {
   const r = komvos.solveTransient("V1 a 0 5\nR1 a b 1k\nC1 b 0 1u\n", 0, false);
   expect(r.stop).toBe(5e-3);
   expect(r.times.at(-1)).toBe(5e-3);
+});
+
+describe("validation/sweeps", () => {
+  const folder = new URL("validation/sweeps/", root);
+  test.each(readdirSync(folder).filter((name) => name.endsWith(".cir")))("%s", (name) => {
+    // The site always has a range for DC. A single point is compared as the end of one.
+    const netlist = readFileSync(new URL(name, folder), "utf8").replace(/^\.op$/m, ".dc V1 6 12 6");
+    const { runs } = JSON.parse(execFileSync(native, ["--json", "-"], { input: netlist, encoding: "utf8", maxBuffer: 2 ** 28 })) as { runs: Record<string, any>[] };
+    const type = /^\.tran/m.test(netlist) ? "transient" : /^\.ac/m.test(netlist) ? "ac" : "dc";
+    const mine = solveRuns(netlist, type);
+    expect(mine.runs.count).toBe(runs.length);
+    mine.results.forEach((r, run) => {
+      const want = runs[run]!;
+      expect(r.status).toBe(want.status);
+      r.nodes.forEach((node, i) => {
+        const n = r.voltages.length / r.nodes.length, a = r.voltages.subarray(i * n, (i + 1) * n);
+        const b = [want.voltages[node]].flat(3).map((v: number | null) => v ?? NaN) as number[];
+        if ("times" in r) expect(gap(r.times, a, want.times, b), node).toBeLessThanOrEqual(WAVES * peak(b));
+        else expect(farthest(a, b), node).toBeLessThanOrEqual(1e-10 * peak(b));
+      });
+    });
+  });
+});
+
+describe("a sweep on the site", () => {
+  const at = (kind: Part["kind"], name: string, x: number, value: string): Part => ({ kind, name, x, y: 0, rot: 1, value });
+  const divider = (sweep: Partial<SweepSettings>, r2 = "3k") => normalise({ ...EMPTY, analysis: { ...EMPTY.analysis, sweep: { ...NO_SWEEP, on: true, ...sweep } },
+    parts: [at("V", "V1", 0, "10"), at("R", "R1", 6, "1k"), { ...at("R", "R2", 6, r2), y: 4 }, { ...at("G", "G1", 6, ""), y: 6 }], wires: [[0, -2, 6, -2], [0, 2, 0, 6], [0, 6, 6, 6]] });
+  const play = (d: ReturnType<typeof divider>, run = 0) => {
+    const plan = planSweep(d)!, netlist = toNetlist(forSweep(d, plan), undefined, plan.lines);
+    expect(plan.problem).toBeUndefined();
+    const { runs, results } = solveRuns(netlist, "dc");
+    return playFamily({ runs, results }, plan, netlist, run);
+  };
+  const out = "V(n2)";
+
+  test("along the value of a source", () => {
+    const p = play(divider({ from: "-4", to: "4" }));
+    expect(p).toBeInstanceOf(DcCurve);
+    expect(p.view.positions.length).toBe(201);
+    expect([p.view.reading(out, 2), p.view.reading(out, 0), p.view.reading(out, 2, 1)]).toEqual(["1.5 V", "0 V", "1.5 V (+750 mV)"]);
+    expect(p.at(2)!.amperes.get("R1")).toBeCloseTo(0.5e-3, 12);
+    expect(p.csv().split("\n").length).toBe(203);
+    expect(p.csv().startsWith("V1,V(n1),V(n2),I(V1),I(R1),I(R2),P(R1),P(R2)\n-4,-4,-3,")).toBe(true);
+  });
+  test("downwards, the axis still rises", () => {
+    const up = play(divider({ from: "0", to: "8" })), down = play(divider({ from: "8", to: "0" }));
+    expect(down.view.positions[0]).toBe(0);
+    expect(farthest(down.view.positions, up.view.positions)).toBeLessThan(1e-12);
+    expect(down.view.reading(out, 6)).toBe("4.5 V");
+  });
+  test("a load takes the most power when it equals its source", () => {
+    const { view } = play(divider({ along: "R2", from: "100", to: "4100" }));
+    const power = view.charts[2]!.curves.get("P(R2)")!;
+    expect(view.positions[power.indexOf(Math.max(...power))]).toBeCloseTo(1000, 6);
+    expect(Math.max(...power)).toBeCloseTo(0.025, 12);
+  });
+  test("one curve for each value", () => {
+    const p = play(divider({ curves: "values", of: "R2", values: "3k 1k", show: out }), 1);
+    expect(p).toBeInstanceOf(Curves);
+    expect((p as Curves).labels).toEqual(["R2 = 1 kΩ", "R2 = 3 kΩ"]);
+    expect(p.view.reading(out, 10)).toBe("7.5 V");
+    expect(p.view.chosen).toEqual([out]);
+    const rows = p.csv().trim().split("\n");
+    expect(rows.length).toBe(1 + 2 * 201);
+    expect(rows[0]!.startsWith("R2,V1,")).toBe(true);
+    expect([rows[1]!.split(",")[0], rows[202]!.split(",")[0]]).toEqual(["1000", "3000"]);
+  });
+  test("parts within their tolerance", () => {
+    const d = divider({ curves: "tolerance", R: "10" }), p = play(d) as Curves;
+    const s = p.view.family!.summary(out, 10)!;
+    const least = 30 * 0.9 / (3 * 0.9 + 1.1), most = 30 * 1.1 / (3 * 1.1 + 0.9);
+    expect(s.low).toBeGreaterThan(least);
+    expect(s.high).toBeLessThan(most);
+    expect((s.high - s.low) / (most - least)).toBeGreaterThan(0.6);
+    expect(Math.abs(s.mean - 7.5)).toBeLessThan(0.1);
+    // The same seed gives the same parts, another seed gives others.
+    expect(play(d).csv()).toBe(p.csv());
+    expect(play(divider({ curves: "tolerance", R: "10", seed: 2 })).csv()).not.toBe(p.csv());
+    const rows = p.csv().trim().split("\n").map((r) => r.split(","));
+    expect(rows[0]!.slice(0, 4)).toEqual(["run", "R1", "R2", "V1"]);
+    expect(rows[1]!.slice(0, 3)).toEqual(["0", "1000", "3000"]);
+    // The listed resistors must give the listed voltage.
+    const last = rows.at(-1)!.map(Number), [r1, r2, v1] = [last[1]!, last[2]!, last[3]!];
+    expect(last[0]).toBe(100);
+    expect(last[rows[0]!.indexOf(out)]).toBeCloseTo((v1 * r2) / (r1 + r2), 9);
+  });
+  test("a point without an answer leaves a gap", () => {
+    const d = divider({}), plan = planSweep(d)!, netlist = toNetlist(d, undefined, plan.lines);
+    const result = komvos.solveDcSweep(netlist);
+    for (const all of [result.voltages, result.currents]) for (let i = 100; i < all.length; i += 201) all[i] = NaN;
+    const p = new DcCurve({ ...result, failed: 1, status: "warning" }, plan, netlist);
+    expect(p.at(5)).toBeUndefined();
+    expect(p.view.reading(out, 5)).toBe("no answer");
+    expect(p.view.reading(out, 6)).toBe("4.5 V");
+    expect(p.summary).toBe("Solved for 200 values of V1, from 0 V to 10 V.");
+    expect(p.csv().split("\n")[101]).toBe("5,,,,,,,");
+  });
+  test("a run without an answer is left out, and said so", () => {
+    const plan = planSweep(divider({ curves: "values", of: "R2" }))!, netlist = toNetlist(divider({}), undefined, plan.lines);
+    const { runs, results } = solveRuns(netlist, "dc");
+    const bad = { ...results[0]!, status: "failed" as const, diagnostics: [{ severity: "error" as const, code: "x", message: "No.", line: 0, parts: [], nodes: [] }] };
+    const some = new Curves({ runs, results: [bad, ...results.slice(1)] } as Family, plan, netlist, 0);
+    expect([some.run, some.result.status, some.result.diagnostics[0]!.message]).toEqual([1, "warning", "No. (R2 = 1.5 kΩ)"]);
+    expect(some.view.family!.runs.map((r) => r.run)).toEqual([1, 2]);
+    expect(new Curves({ runs, results: [bad, bad, bad] } as Family, plan, netlist, 0).result.status).toBe("failed");
+  });
+  test("a slider from end to end", () => {
+    const d = normalise({ ...divider({ along: "RP1" }), parts: [at("V", "V1", 0, "10"), at("K", "RP1", 6, "R=10k POS=100"), { ...at("G", "G1", 6, ""), y: 2 }], wires: [[0, -2, 6, -2], [0, 2, 6, 2]] });
+    const p = play(d), wiper = `V(${findNets(d).at.get("8,0")})`;
+    const values = p.view.charts[0]!.curves.get(wiper)!;
+    p.view.positions.forEach((percent, i) => expect(Math.abs(values[i]! - percent / 10)).toBeLessThan(2e-3));
+  });
 });
 
 describe.each(["circuits", "errors"])("validation/%s", (folder) => {
@@ -363,7 +505,51 @@ test("text that is not a netlist", () => {
 /** The coils of a drawn transformer T1 are L1 and L2 in the validated circuits. */
 const named = <T extends { parts: string[] }>(result: T): T => ({ ...result, parts: result.parts.map((p) => p.replace(/^LT1_/, "L")) });
 
-test.each(EXAMPLES)("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
+/** A line without its step, with every number read. */
+const readLine = (line: string): (string | number)[] => line.trim().split(/[\s=]+/).map((word) => (/^[\d.+-]/.test(word) ? parseValue(word) ?? word : word));
+
+test.each(EXAMPLES.filter(isSwept))("the sweep drawn in $source matches the validated one", ({ source, drawing }) => {
+  const d = normalise(drawing), plan = planSweep(d)!;
+  const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8");
+  const line = (name: string) => new RegExp(`^\\.${name} .+$`, "m").exec(reference)?.[0];
+  const dc = line("dc"), step = line("step"), mc = line("mc");
+  expect(plan.problem).toBeUndefined();
+  expect(plan.lines.length).toBe([dc, step, mc].filter((l) => l).length);
+  // The site takes 201 points and 100 random circuits. The rest is the same.
+  if (dc) expect(readLine(plan.lines[0]!).slice(0, 4)).toEqual(readLine(dc).slice(0, 4));
+  if (step) expect(readLine(plan.lines.at(-1)!)).toEqual(readLine(step));
+  if (mc) {
+    const parts = (l: string) => l.split(" ").slice(3).sort();
+    expect(parts(plan.lines[0]!)).toEqual(parts(mc));
+  }
+  if (drawing.analysis.type === "ac") {
+    // An example may show only part of the validated range.
+    const [low, high] = sweepEnds(drawing.analysis.from, drawing.analysis.to), [from, to] = line("ac")!.split(" ").slice(3).map((t) => parseValue(t)!);
+    expect(low >= from! && high <= to!).toBe(true);
+  }
+  const lines = reference.split("\n").filter((l) => /^\.(dc|step|mc|tran|ac) /.test(l)).join("\n");
+  const { type } = drawing.analysis;
+  const mine = solveRuns(toNetlist(forSweep(d, plan)).replace(".end", lines), type), theirs = solveRuns(reference, type);
+  expect(mine.runs).toEqual(theirs.runs);
+  mine.results.forEach((r, run) => {
+    const want = theirs.results[run]!;
+    expect(r.status).toBe("solved");
+    const axis = (x: typeof r): Values => "times" in x ? x.times : "frequencies" in x ? x.frequencies : x.values;
+    expect(axis(r)).toEqual(axis(want));
+    const n = want.currents.length / want.parts.length;
+    expect([...r.parts].sort()).toEqual([...want.parts].sort());
+    r.parts.forEach((name, i) => {
+      const j = want.parts.indexOf(name), a = r.currents.subarray(i * n, (i + 1) * n), b = want.currents.subarray(j * n, (j + 1) * n);
+      expect(farthest(a, b), name).toBeLessThanOrEqual(1e-9 * peak(want.currents));
+    });
+  });
+  // What the example shows first must exist in it.
+  const view = (type === "dc" ? new DcCurve(mine.results[0] as DcSweepResult, plan, toNetlist(d)).view
+    : type === "ac" ? new Sweep(mine.results[0] as AcResult).view : new Recording(mine.results[0] as TransientResult).view);
+  expect(view.signals).toContain(drawing.analysis.sweep!.show);
+});
+
+test.each(EXAMPLES.filter((e) => !isSwept(e)))("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
   const netlist = toNetlist(normalise(drawing));
   const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8");
   const { type, stop, from, to } = drawing.analysis;

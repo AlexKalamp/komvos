@@ -5,6 +5,8 @@
 // where wire ends or pins share a point. normalise() splits wires wherever
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
+import type { SweepSettings } from "./sweep";
+
 /** D is a diode, Z a Zener diode, E an LED, Q an NPN transistor, B a PNP, M an NMOS,
  *  P a PMOS, X an op-amp, S a switch, K a potentiometer and T a transformer. */
 export const KINDS = ["R", "C", "L", "V", "I", "D", "Z", "E", "Q", "B", "M", "P", "X", "S", "K", "T", "G"] as const;
@@ -48,6 +50,8 @@ export interface Analysis {
   /** Ends of an AC sweep in hertz, as typed. Empty means 1 Hz and 1 MHz. */
   readonly from: string;
   readonly to: string;
+  /** Kept while switched off, so that switching it on again brings it back. */
+  readonly sweep?: SweepSettings;
 }
 
 export interface Drawing {

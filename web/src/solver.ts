@@ -1,4 +1,4 @@
-import type { Equations, Job, Request, Response, Result } from "./protocol";
+import type { Equations, Job, Place, Request, Response, Result } from "./protocol";
 
 export class Cancelled extends Error {}
 
@@ -8,13 +8,16 @@ export class Solver {
   #nextId = 0;
   #pending: { id: number; resolve: (r: Result | Equations) => void; reject: (e: Error) => void } | undefined;
 
+  /** progress: called after each run of a sweep. */
+  constructor(readonly progress: (done: number, of: number) => void = () => {}) {}
+
   /** Starting a new run cancels the one in progress. */
   solve(job: Job): Promise<Result> {
     return this.#run({ job }) as Promise<Result>;
   }
 
-  /** The equations behind the answer, at a time or frequency. */
-  explain(job: Job, at: number): Promise<Equations> {
+  /** The equations behind the answer, at one place of it. */
+  explain(job: Job, at: Place): Promise<Equations> {
     return this.#run({ job, explain: at }) as Promise<Equations>;
   }
 
@@ -36,6 +39,7 @@ export class Solver {
     const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }: MessageEvent<Response>) => {
       if (data.id !== this.#pending?.id) return;
+      if ("done" in data) return this.progress(data.done, data.of);
       // After a crash the WebAssembly module cannot be used again.
       if ("error" in data) return this.#restart(new Error(data.error));
       this.#pending.resolve(data.result);

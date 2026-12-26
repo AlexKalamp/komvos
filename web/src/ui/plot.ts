@@ -1,4 +1,4 @@
-// Curves against time or frequency, with cursors. Voltages, currents and phases
+// Curves against time, frequency or the values of a part, with cursors. Voltages, currents and phases
 // get separate charts one above the other, because they share no scale.
 import { type Chart, type Numbers, type View, range, thin, valueAt } from "../waves";
 import { svg } from "./draw";
@@ -10,9 +10,18 @@ const MARGIN = { left: 58, right: 14, top: 20, bottom: 24, between: 30 };
 export interface PlotEvents {
   /** The place the reader is looking at has changed. */
   moved(): void;
+  /** With several runs: the reader wants to see another voltage or current, or another run on the drawing. */
+  signal(id: string): void;
+  run(run: number): void;
 }
 
-interface Placed { chart: Chart; curves: [id: string, values: Numbers][]; top: number; height: number; low: number; high: number }
+/** run: only with several runs. */
+interface Curve { id: string; values: Numbers; positions: Numbers; colour: string; run?: number }
+interface Placed { chart: Chart; curves: Curve[]; top: number; height: number; low: number; high: number }
+
+/** Values have an order, so their curves run from pale to dark (or the other way on a dark page). */
+const runColour = (run: number, count: number): string =>
+  `color-mix(in oklab, var(--run-last) ${count > 1 ? ((100 * run) / (count - 1)).toFixed(1) : 100}%, var(--run-first))`;
 
 export class Plot {
   #view: View | undefined;
@@ -31,8 +40,11 @@ export class Plot {
   readonly #lines = svg("g");
   readonly #marks = svg("g");
   readonly #rows = new Map<string, HTMLElement>();
+  /** With several runs: the one signal on show, if the reader or the drawing chose it. */
+  #wanted = "";
+  readonly #runs = new Map<number, HTMLElement>();
 
-  constructor(readonly root: SVGSVGElement, readonly legend: HTMLElement, readonly readout: HTMLElement, readonly events: PlotEvents) {
+  constructor(readonly root: SVGSVGElement, readonly legend: HTMLElement, readonly key: HTMLElement, readonly readout: HTMLElement, readonly events: PlotEvents) {
     root.append(this.#lines, this.#marks);
     root.addEventListener("pointerdown", (e) => {
       if (!this.#view || e.button !== 0) return;
@@ -85,23 +97,33 @@ export class Plot {
     this.#cursor = this.#anchor = this.#hover = undefined;
   }
 
-  show(view: View | undefined): void {
-    if (view === this.#view) return;
+  /** signal: the one to show at first, and the only one with several runs. If there is no such signal, the most telling are shown. */
+  show(view: View | undefined, signal = ""): void {
+    if (view === this.#view && signal === this.#wanted) return;
+    this.#wanted = signal;
     if (view) {
       // On another axis the old cursors would mean something else.
       const last = this.#last;
+      if (view.positions.length === 0) return this.show(undefined);
       this.#last = { axis: view.axis, start: view.positions[0]!, end: view.positions.at(-1)! };
       if (last?.axis !== this.#last.axis || last.start !== this.#last.start || last.end !== this.#last.end) this.#cursor = this.#anchor = this.#hover = undefined;
       const ids = new Set(view.signals);
       for (const id of [...this.#shown.keys()]) if (!ids.has(id)) this.#shown.delete(id);
-      if (!this.#chosen) this.#shown = new Map(view.chosen.map((id, i) => [id, i + 1]));
+      if (!this.#chosen) this.#shown = new Map((ids.has(signal) ? [signal] : view.chosen).map((id, i) => [id, i + 1]));
     }
     this.#view = view;
     this.#buildLegend();
     this.#draw();
   }
 
+  /** With several runs: the signal on show. */
+  get #one(): string {
+    const view = this.#view!;
+    return view.signals.includes(this.#wanted) ? this.#wanted : view.chosen[0]!;
+  }
+
   #toggle(id: string): void {
+    if (this.#view?.family) return this.events.signal(id);
     this.#chosen = true;
     if (!this.#shown.delete(id)) {
       const used = new Set(this.#shown.values());
@@ -125,10 +147,34 @@ export class Plot {
       this.#rows.set(id, value);
       return button;
     }));
+    this.#runs.clear();
+    const family = this.#view?.family;
+    this.key.hidden = !family;
+    this.legend.classList.toggle("one", family !== undefined);
+    this.key.replaceChildren(...(!family ? [] : family.tolerance ? [make("p")] : family.runs.map(({ run }) => {
+      const value = make("span", { className: "reading" });
+      const button = make("button", { type: "button", title: "Show this one on the drawing" }, make("i"), make("span", { textContent: family.labels[run]! }), value);
+      button.dataset.run = String(run);
+      button.setAttribute("aria-pressed", String(run === family.selected));
+      button.querySelector("i")!.style.background = runColour(run, family.labels.length);
+      button.addEventListener("click", () => this.events.run(run));
+      this.#runs.set(run, value);
+      return button;
+    })));
     this.#updateLegend();
   }
 
   #updateLegend(): void {
+    const { family } = this.#view ?? {};
+    if (family) {
+      for (const button of this.legend.querySelectorAll<HTMLButtonElement>("button")) {
+        const on = button.dataset.signal === this.#one;
+        button.setAttribute("aria-pressed", String(on));
+        button.disabled = false;
+        button.title = on ? "On show for every curve" : "Show this instead";
+      }
+      return;
+    }
     const full = this.#shown.size >= COLOURS;
     for (const button of this.legend.querySelectorAll<HTMLButtonElement>("button")) {
       const colour = this.#shown.get(button.dataset.signal!);
@@ -151,14 +197,29 @@ export class Plot {
     return this.#inside(this.#start + (this.#end - this.#start) * (inside / (this.#width - MARGIN.left - MARGIN.right)));
   }
 
+  /** The curves of one chart that are on show. */
+  #curvesOf(view: View, chart: Chart, index: number): Curve[] {
+    const { family } = view, one = family && this.#one;
+    if (!family || one === undefined)
+      return [...chart.curves].filter(([id]) => this.#shown.has(id)).map(([id, values]) =>
+        ({ id, values, positions: view.positions, colour: `var(--trace-${this.#shown.get(id)})` }));
+    const curves = family.runs.flatMap(({ run, view: own }) => {
+      const values = own.charts[index]?.curves.get(one);
+      return values ? [{ id: one, values, positions: own.positions, run,
+        colour: !family.tolerance ? runColour(run, family.labels.length) : run === family.selected ? "var(--ink)" : "var(--trace-1)" }] : [];
+    });
+    // The selected one on top.
+    return curves.sort((a, b) => Number(a.run === family.selected) - Number(b.run === family.selected));
+  }
+
   #layOut(view: View): void {
     const height = this.root.clientHeight - MARGIN.top - MARGIN.bottom;
     const groups = view.charts
-      .map((chart) => ({ chart, curves: [...chart.curves].filter(([id]) => this.#shown.has(id)) }))
+      .map((chart, i) => ({ chart, curves: this.#curvesOf(view, chart, i) }))
       .filter(({ curves }) => curves.length > 0);
     const each = (height - MARGIN.between * (groups.length - 1)) / Math.max(1, groups.length);
     this.#charts = groups.map(({ chart, curves }, i) => {
-      const ranges = curves.map(([, values]) => range(values)).filter(([low, high]) => low <= high); // some are all gaps
+      const ranges = curves.map(({ values }) => range(values)).filter(([low, high]) => low <= high); // some are all gaps
       let low = Math.min(...ranges.map((r) => r[0])), high = Math.max(...ranges.map((r) => r[1]));
       if (ranges.length === 0) low = high = 0;
       low = Math.max(low, high - chart.depth);
@@ -195,14 +256,15 @@ export class Plot {
       for (const { at } of across.labelled) this.#lines.append(svg("path", { class: "rule", d: `M${this.#x(at)} ${top}V${bottom}` }));
       for (const at of across.plain) this.#lines.append(svg("path", { class: "rule minor", d: `M${this.#x(at)} ${top}V${bottom}` }));
       text({ x: MARGIN.left, y: top - 7, class: "tick title" }, chart.title);
-      for (const [id, values] of placed.curves) {
+      for (const { id, values, positions, colour, run } of placed.curves) {
         let drawing = false, d = "";
-        for (const [p, v] of thin(view.positions, values, Math.round(right - MARGIN.left))) {
+        for (const [p, v] of thin(positions, values, Math.round(right - MARGIN.left))) {
           const visible = !Number.isNaN(v);
           if (visible) d += `${drawing ? "L" : "M"}${this.#x(p).toFixed(2)} ${this.#y(placed, v).toFixed(2)}`;
           drawing = visible;
         }
-        this.#lines.append(svg("path", { class: "trace", d, "data-trace": id, style: `stroke:var(--trace-${this.#shown.get(id)})` }));
+        this.#lines.append(svg("path", { d, "data-trace": id, style: `stroke:${colour}`, ...(run !== undefined && { "data-run": run }),
+          class: run === undefined ? "trace" : run === view.family!.selected ? "trace selected" : view.family!.tolerance ? "trace loose" : "trace" }));
       }
     });
     if (this.#charts.length === 0) text({ x: MARGIN.left, y: MARGIN.top + 20 }, "Choose a voltage or current above to plot it.");
@@ -228,21 +290,44 @@ export class Plot {
           svg("path", { class: "cursor", d: `M${this.#x(anchor)} ${first.top}V${bottom}` }));
       }
       this.#marks.append(svg("path", { class: "cursor", d: `M${this.#x(position)} ${first.top}V${bottom}` }));
-      for (const placed of this.#charts)
-        for (const [id, values] of placed.curves) {
-          const v = valueAt(view.positions, values, position);
-          if (!Number.isNaN(v))
-            this.#marks.append(svg("circle", { class: "point", r: 4, cx: this.#x(position), cy: this.#y(placed, v),
-              style: `fill:var(--trace-${this.#shown.get(id)})` }));
+      for (const placed of this.#charts) {
+        const reach: [number, number] = [Infinity, -Infinity];
+        for (const { values, positions, colour, run } of placed.curves) {
+          const v = valueAt(positions, values, position);
+          if (Number.isNaN(v)) continue;
+          if (view.family?.tolerance && run !== view.family.selected) {
+            reach[0] = Math.min(reach[0], v);
+            reach[1] = Math.max(reach[1], v);
+            continue;
+          }
+          if (reach[0] <= reach[1]) // how far the random runs spread, just behind the point
+            this.#marks.append(svg("path", { class: "reach", d: `M${this.#x(position)} ${this.#y(placed, reach[0])}V${this.#y(placed, reach[1])}` }));
+          this.#marks.append(svg("circle", { class: "point", r: 4, cx: this.#x(position), cy: this.#y(placed, v),
+            style: `fill:${colour}` }));
         }
+      }
     }
     const since = anchor === undefined || anchor === position ? undefined : anchor;
     const at = `At ${view.describe(position)}`;
     this.readout.textContent = since === undefined ? at : `${at}. Interval ${view.describeInterval(since, position)}`;
-    for (const [id, value] of this.#rows) value.textContent = view.reading(id, position, since);
+    if (view.family) this.#readRuns(view, view.family, position, since);
+    else for (const [id, value] of this.#rows) value.textContent = view.reading(id, position, since);
     for (const [name, v] of Object.entries({ label: `${view.axis} cursor`, valuemin: this.#start, valuemax: this.#end, valuenow: position,
       valuetext: this.readout.textContent }))
       this.root.setAttribute(`aria-${name}`, String(v));
+  }
+
+  /** The signal on show, for every run. */
+  #readRuns(view: View, family: NonNullable<View["family"]>, position: number, since: number | undefined): void {
+    const one = this.#one;
+    if (!family.tolerance) {
+      for (const { run, view: own } of family.runs) this.#runs.get(run)!.textContent = (own.brief ?? own.reading)(one, position, since);
+      return;
+    }
+    const spread = family.summary(one, position), text = this.key.firstElementChild;
+    if (!text) return;
+    const words = spread ? [["As drawn", view.reading(one, position)], ["lowest", spread.show(spread.low)], ["average", spread.show(spread.mean)], ["highest", spread.show(spread.high)]] : [];
+    text.replaceChildren(...words.flatMap(([name, value]) => [make("span", { textContent: `${name} ` }, make("b", { textContent: value! })), " "]));
   }
 
   #changed(): void {

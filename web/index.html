@@ -129,6 +129,7 @@
           <button type="button" data-analysis="transient" title="Voltages and currents over time">Transient</button>
           <button type="button" data-analysis="ac" title="Response to small sines of every frequency">AC</button>
         </div>
+        <button type="button" id="sweep-toggle" aria-pressed="false" title="Try many values, and see all the curves together">Sweep</button>
         <button type="button" id="show-maths" aria-pressed="false" title="The equations behind the answer">Show the maths</button>
         </div>
         <svg id="canvas" tabindex="0" role="application" aria-label="Circuit drawing" data-tool="select"></svg>
@@ -152,11 +153,31 @@
               <option value="steady">the DC answer</option>
             </select>
           </label>
+          <div id="sweep" role="group" aria-label="Sweep" hidden>
+            <label data-sweep="dc">Along the axis <select id="along"></select></label>
+            <label data-sweep="dc">from <input id="along-from" class="short" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="sweep-note" /></label>
+            <label data-sweep="dc">to <input id="along-to" class="short" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="sweep-note" /></label>
+            <label>Curves
+              <select id="curves">
+                <option value="one">just one</option>
+                <option value="values">one for each value</option>
+                <option value="tolerance">parts within a tolerance</option>
+              </select>
+            </label>
+            <label data-sweep="values">of <select id="of"></select></label>
+            <label data-sweep="values">Values <input id="values" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="sweep-note" /></label>
+            <label data-sweep="tolerance">Resistors ± <input id="loose-R" class="tiny" type="text" inputmode="decimal" autocomplete="off" aria-describedby="sweep-note" /> %</label>
+            <label data-sweep="tolerance">Capacitors ± <input id="loose-C" class="tiny" type="text" inputmode="decimal" autocomplete="off" aria-describedby="sweep-note" /> %</label>
+            <label data-sweep="tolerance">Coils ± <input id="loose-L" class="tiny" type="text" inputmode="decimal" autocomplete="off" aria-describedby="sweep-note" /> %</label>
+            <button type="button" data-sweep="tolerance" id="reroll" title="Pick other random values within the same tolerances">Pick new parts</button>
+            <span id="sweep-note" class="bad"></span>
+          </div>
           <button type="button" id="csv">Download CSV</button>
           <span id="stop-note" class="bad"></span>
           <output id="cursor"></output>
         </div>
         <div id="legend" role="group" aria-label="Curves"></div>
+        <div id="key" role="group" aria-label="Values" hidden></div>
         <svg id="waves" tabindex="0" role="slider" aria-label="Time cursor"></svg>
       </section>
       <section id="maths" aria-label="The maths" tabindex="0" hidden></section>

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { type Drawing, type Part, type Point, type Wire, EMPTY, key, normalise, pins } from "../src/circuit/drawing";
 import { DEFAULTS, addPart, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../src/circuit/edit";
 import { EXAMPLES } from "../src/circuit/examples";
+import { NO_SWEEP, type SweepSettings, planSweep } from "../src/circuit/sweep";
 import { BadFile, fromLink, parseFile, serialise, sweepEnds, sweepProblem, toLink } from "../src/circuit/file";
 import { History } from "../src/circuit/history";
 import { drawnPart, drawnParts, findNets, toNetlist } from "../src/circuit/netlist";
@@ -174,6 +175,62 @@ describe("saving", () => {
     const bomb = await toLink({ ...EMPTY, title: "a".repeat(5_000_000) });
     expect(bomb.length).toBeLessThan(20_000);
     await expect(fromLink(bomb)).rejects.toThrow(BadFile);
+  });
+});
+
+describe("sweeps", () => {
+  const at = (kind: Part["kind"], name: string, value: string): Part => ({ kind, name, x: 0, y: 0, rot: 0, value });
+  const plan = (parts: Part[], sweep: Partial<SweepSettings> = {}, type: "dc" | "transient" | "ac" = "dc") =>
+    planSweep({ ...EMPTY, parts, analysis: { ...EMPTY.analysis, type, sweep: { ...NO_SWEEP, on: true, ...sweep } } })!;
+  const V = at("V", "V1", "12"), R = at("R", "R1", "1k"), C = at("C", "C1", "1u"), K = at("K", "RP1", "R=10k POS=25");
+
+  test("nothing without the button", () => {
+    expect(planSweep(DIVIDER)).toBeUndefined();
+    expect(plan([V, R], { on: false })).toBeUndefined();
+  });
+  test("useful choices before any are made", () => {
+    expect(plan([R, V]).lines).toEqual([".dc V1 0 12 0.06"]);
+    expect(plan([at("V", "V1", "SIN(1 2 1k)")]).lines).toEqual([".dc V1 -1 3 0.02"]);
+    expect(plan([K]).lines).toEqual([".dc POT(RP1_1,RP1_2) 0 100 0.5"]);
+    expect(plan([V, R, C], {}, "transient").lines).toEqual([".step C1 list 5e-7 0.000001 0.000002"]);
+    expect(plan([V, R], { curves: "values" }).lines[1]).toBe(".step R1 list 500 1000 2000");
+    expect(plan([V, R, C], { curves: "tolerance" }, "ac").lines).toEqual([".mc 100 1 R1=5 C1=10"]);
+  });
+  test("a part that is gone gives way to another", () => {
+    expect(plan([V, R], { along: "V9" }).along!.part.name).toBe("V1");
+    // The limits were for the part that is gone.
+    expect(plan([V, R], { along: "R9", from: "100", to: "200" }).lines).toEqual([".dc V1 0 12 0.06"]);
+    expect(plan([V, R], { curves: "values", of: "C9", values: "1u" }).lines[1]).toBe(".step R1 list 500 1000 2000");
+    // One part cannot be both along the axis and the reason for the curves.
+    expect(plan([V, R], { along: "R1", curves: "values", of: "R1" }).of!.part.name).toBe("V1");
+    expect(plan([V, R, at("R", "R2", "1k")], { along: "R1", curves: "tolerance" }).lines[1]).toBe(".mc 100 1 R2=5");
+  });
+  test.each([
+    ["no part to sweep", [C], {}, /Add a source/],
+    ["a bad end", [V], { from: "x" }, /Use numbers/],
+    ["equal ends", [V], { from: "3", to: "3000m" }, /must differ/],
+    ["a resistance of zero", [V, R], { along: "R1", from: "0" }, /above zero/],
+    ["a slider past its end", [K], { to: "120" }, /0 to 100/],
+    ["too many values", [V, R], { curves: "values", values: "1 2 3 4 5 6 7 8 9" }, /Up to 8/],
+    ["a bad value", [V, R], { curves: "values", values: "1k 2x\n.end" }, /Use numbers/],
+    ["nothing else to change", [V], { curves: "values" }, /no other part/],
+    ["a bad tolerance", [V, R], { curves: "tolerance", R: "100" }, /below 100/],
+    ["no tolerance", [V, R], { curves: "tolerance", R: "0" }, /has a tolerance/],
+  ] as [string, Part[], Partial<SweepSettings>, RegExp][])("%s is explained, and never reaches the solver", (_, parts, sweep, words) => {
+    const { lines, problem } = plan(parts, sweep);
+    expect(problem).toMatch(words);
+    expect(lines).toEqual([]);
+  });
+  test("files keep the settings, and refuse bad ones", () => {
+    const d = { ...DIVIDER, analysis: { ...DIVIDER.analysis, sweep: { ...NO_SWEEP, on: true, along: "R1", seed: 7 } } };
+    expect(parseFile(serialise(d))).toEqual(normalise(d));
+    expect(JSON.parse(serialise(d)).sweep).toEqual({ on: true, along: "R1", seed: 7 });
+    expect(serialise(DIVIDER)).not.toContain("sweep");
+    const file = (sweep: unknown) => JSON.stringify({ ...JSON.parse(serialise(DIVIDER)), sweep });
+    for (const bad of [null, 5, [], { on: "yes" }, { curves: "x" }, { seed: 1.5 }, { seed: -1 }, { values: "1".repeat(201) }])
+      expect(() => parseFile(file(bad)), JSON.stringify(bad)).toThrow(BadFile);
+    // Something from a later version is left out.
+    expect(parseFile(file({ on: true, colour: "red" })).analysis.sweep).toEqual({ ...NO_SWEEP, on: true });
   });
 });
 

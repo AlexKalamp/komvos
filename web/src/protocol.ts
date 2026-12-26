@@ -1,18 +1,28 @@
 // Messages between the page and the solver's Web Worker.
-import type { AcResult, DcResult, Equations, TransientResult } from "./wasm/komvos.mjs";
+import type { AcResult, DcResult, DcSweepResult, Equations, Runs, TransientResult } from "./wasm/komvos.mjs";
 
-export type { AcResult, DcResult, Equations, TransientResult };
+export type { AcResult, DcResult, DcSweepResult, Equations, Runs, TransientResult };
 export interface Job {
   readonly netlist: string;
   /** stop: seconds, or 0 to let the solver choose. Without this or ac, DC. */
   readonly transient?: { readonly stop: number; readonly steady: boolean };
   /** Frequencies in hertz. */
   readonly ac?: { readonly start: number; readonly stop: number };
+  /** The netlist has a .dc line, or repeats the analysis with .step or .mc. The answer is then a Family. */
+  readonly sweep?: boolean;
 }
-export type Result = DcResult | TransientResult | AcResult;
-export const isTransient = (r: Result): r is TransientResult => "times" in r;
-export const isAc = (r: Result): r is AcResult => "frequencies" in r;
+/** The answers of all runs of a sweep, in order. */
+export interface Family {
+  readonly runs: Runs;
+  readonly results: readonly (DcSweepResult | TransientResult | AcResult)[];
+}
+export type Result = DcResult | TransientResult | AcResult | Family;
+export const isFamily = (r: Result): r is Family => "results" in r;
+export const isTransient = (r: Result | DcSweepResult): r is TransientResult => "times" in r;
+export const isAc = (r: Result | DcSweepResult): r is AcResult => "frequencies" in r;
 
-/** explain: return the equations instead, at this time or frequency. */
-export type Request = { id: number; job: Job; explain?: number };
-export type Response = { id: number; result: Result | Equations } | { id: number; error: string };
+/** explain: return the equations of one run instead, at this time, frequency or value of a DC sweep. */
+export interface Place { readonly at: number; readonly run: number }
+export type Request = { id: number; job: Job; explain?: Place };
+/** done: how many runs of a sweep are solved so far. */
+export type Response = { id: number; result: Result | Equations } | { id: number; error: string } | { id: number; done: number; of: number };

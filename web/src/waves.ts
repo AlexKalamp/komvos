@@ -4,9 +4,9 @@
 export type Numbers = Float64Array<ArrayBuffer>;
 
 export interface Signal {
-  /** "V(n1)" or "I(R1)": also the heading in the CSV file. */
+  /** "V(n1)", "I(R1)" or "P(R1)": also the heading in the CSV file. */
   readonly id: string;
-  readonly unit: "V" | "A";
+  readonly unit: "V" | "A" | "W";
   readonly values: Numbers;
 }
 
@@ -30,7 +30,7 @@ export interface Chart {
 }
 
 /** What the plot needs to know. Positions run along the horizontal axis:
- *  seconds, or powers of ten of the frequency. */
+ *  seconds, powers of ten of the frequency, or the values of a part. */
 export interface View {
   readonly positions: Numbers;
   readonly charts: readonly Chart[];
@@ -45,6 +45,19 @@ export interface View {
   ticks(about: number): { labelled: { at: number; label: string }[]; plain: number[] };
   /** Text for the legend, with the change since another position if given. */
   reading(id: string, position: number, since?: number): string;
+  /** A shorter one, for when many stand side by side. */
+  brief?(id: string, position: number, since?: number): string;
+  /** With several runs of the same circuit, one signal is on show at a time, with a curve for each run.
+   *  Everything above then belongs to the selected run. */
+  readonly family?: {
+    readonly runs: readonly { readonly run: number; readonly view: View }[];
+    /** By number of the run, also for those without an answer. */
+    readonly labels: readonly string[];
+    readonly selected: number;
+    /** Whether the runs are random, rather than one for each value. */
+    readonly tolerance: boolean;
+    summary(id: string, position: number): { low: number; mean: number; high: number; show(v: number): string } | undefined;
+  };
 }
 
 /** Marks for an axis of powers of ten, from 10^low to 10^high. */
@@ -142,8 +155,8 @@ export function ticks(low: number, high: number, about: number): number[] {
 }
 
 /** One row per time, in seconds, volts and amperes, with nothing rounded. */
-export function toCsv({ times, signals }: Waves): string {
-  const rows = [["time", ...signals.map((s) => s.id)].join()];
+export function toCsv({ times, signals }: Waves, axis = "time"): string {
+  const rows = [[axis, ...signals.map((s) => s.id)].join()];
   for (let i = 0; i < times.length; ++i) rows.push([times[i], ...signals.map((s) => s.values[i])].join());
   return rows.join("\n") + "\n";
 }

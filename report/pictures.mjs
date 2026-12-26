@@ -67,7 +67,7 @@ try {
   };
   const example = async (page, name) => {
     await page.getByRole("button", { name: "Examples" }).click();
-    await page.getByRole("button", { name }).click();
+    await page.locator("#examples button", { hasText: new RegExp(`^${name}`) }).first().click();
     await page.locator("#status", { hasText: "Solved" }).waitFor();
   };
   const move = async (page, share) => {

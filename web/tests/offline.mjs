@@ -67,7 +67,7 @@ const solved = (page) => page.locator("#status", { hasText: "Solved" }).waitFor(
 const saved = (page) => page.locator("#offline:not([hidden])").waitFor({ state: "attached" });
 const example = async (page, name) => {
   await page.getByRole("button", { name: "Examples" }).click();
-  await page.getByRole("button", { name }).click();
+  await page.locator("#examples button", { hasText: new RegExp(`^${name}`) }).first().click();
   await solved(page);
 };
 const look = (page) => page.evaluate(async () => { await (await navigator.serviceWorker.ready).update().catch(() => {}); });

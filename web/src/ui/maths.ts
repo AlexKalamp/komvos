@@ -5,7 +5,9 @@ import { engineering } from "../format";
 import type { Equations } from "../protocol";
 import { make } from "./panel";
 
-export interface Explained { readonly equations: Equations; readonly mode: Mode; readonly at: string }
+export interface Explained { readonly equations: Equations; readonly mode: Mode;
+  /** The place on the axis, and which of several curves. Either may be empty. */
+  readonly at: string; readonly which: string }
 
 const HINT = "Click a number to see which parts it comes from. Click a part on the drawing to see where it appears.";
 
@@ -57,10 +59,10 @@ export class Maths {
       ? `${chosen.cell.text} = ${chosen.cell.shares.map((s) => `${s.text} from ${s.part} (${s.why})`).join(", ")}` : HINT;
   }
 
-  #build({ equations: e, mode, at }: Explained): void {
+  #build({ equations: e, mode, at, which }: Explained): void {
     this.#cells.clear();
     const nodes = e.isVoltage.filter((v) => v === 1).length, n = e.names.length;
-    const parts: Node[] = [make("p", { textContent: intro(e, mode, at) })];
+    const parts: Node[] = [make("p", { textContent: `${which && `With ${which}. `}${intro(e, mode, at)}` })];
     if (e.readable) parts.push(this.#table(e, mode), this.#detail);
     else parts.push(make("p", { textContent: `This circuit has ${n} equations: ${nodes} current balances, one for each node, and ${n - nodes} for the voltage across single parts. That is too many to show as a table. Up to 12 fit.` }));
     const inside = e.names.find((name) => name.endsWith(".rs"));
@@ -116,7 +118,7 @@ export class Maths {
 
 function intro(e: Equations, mode: Mode, at: string): string {
   const rows = "Each row is one equation: its numbers times the unknowns above them add up to the known side.";
-  if (mode === "dc") return rows;
+  if (mode === "dc") return at ? `At ${at}. ${rows}` : rows;
   if (mode === "ac") return `At ${at}. ${rows} j marks a quarter turn of phase.`;
   if (e.step === 0) return `At the start, which is the DC answer. ${rows}`;
   const h = engineering(e.step, "s", 4);

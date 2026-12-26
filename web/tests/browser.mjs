@@ -1,5 +1,5 @@
 // Opens the built site in the installed Chrome and uses it like a person would.
-// Run "npm run build" first.
+// Run "npm run build" first. Give a word to run only the checks with it in their name.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -37,11 +37,12 @@ async function visit({ width = 1200, height = 760, link = url, options = {}, pre
     await page.mouse.move(...target, { steps: 8 });
     await page.mouse.up();
   };
-  const says = (text) => page.locator("#status", { hasText: text }).waitFor();
+  const says = (text, timeout = 5000) => page.locator("#status", { hasText: text }).waitFor({ timeout });
   const reading = (term) => page.locator("#panel dt", { hasText: term }).locator("xpath=following-sibling::dd[1]").textContent();
   const example = async (name) => {
     await page.getByRole("button", { name: "Examples" }).click();
-    await page.getByRole("button", { name }).click();
+    // By how the title starts.
+    await page.locator("#examples button", { hasText: new RegExp(`^${name.replace(/[()]/g, "\\$&")}`) }).first().click();
   };
   const part = (name) => page.locator(`[data-part="${name}"]`);
   return { context, page, at, click, drag, says, reading, example, part };
@@ -341,6 +342,128 @@ const checks = {
     await says("choose a shorter stop time");
     assert.equal(await page.locator("[data-trace]").count(), 0);
     assert.equal(await page.locator("#csv").isDisabled(), true);
+  },
+
+  async "the curves of a transistor: one for each value, with one on the drawing"() {
+    const { page, says, example, part, reading } = await visit();
+    await example("Sweep: the curves of a transistor");
+    await says("Solved for 5 values of I1");
+    assert.equal(await page.locator("[data-trace]").count(), 5);
+    assert.deepEqual(await page.locator("#key button").allTextContents(), [1, 2, 3, 4, 5].map((n) => `I1 = ${10 * n} µA${n} mA`));
+    await part("Q1").click();
+    assert.equal(await reading("Collector current").catch(() => ""), "1 mA");
+    // Another curve goes on the drawing, and the values there follow.
+    await page.locator("#key button").nth(3).click();
+    await page.locator("#panel dd", { hasText: /^4 mA/ }).waitFor();
+    assert.equal(await page.locator(".trace.selected").getAttribute("data-run"), "3");
+    if (shots) await page.screenshot({ path: `${shots}/sweep-transistor.png` });
+    // Another voltage or current, for every curve.
+    await page.locator('[data-signal="V(n2)"]').click();
+    assert.equal(await page.locator("#key button").first().textContent().then((t) => /6\d\d(\.\d)? mV$/.test(t)), true);
+    // The maths belongs to the curve on the drawing.
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.locator("#maths", { hasText: "I1 = 40 µA" }).waitFor();
+  },
+
+  async "a sweep from nothing: chosen, changed, explained, saved and exported"() {
+    const { page, says, example, part } = await visit();
+    await example("Voltage divider");
+    await says("Solved.");
+    await page.getByRole("button", { name: "Sweep", exact: true }).click();
+    await says("Solved for 201 values of V1, from 0 V to 10 V");
+    assert.equal(await page.locator("#along-to").getAttribute("placeholder"), "10 V");
+    await page.locator("#along").selectOption("R2");
+    await says("values of R2, from 300 Ω to 6 kΩ");
+    await page.locator("#along-from").fill("0");
+    await says("R2 must stay above zero.");
+    assert.equal(await page.locator("[data-trace]").count(), 0);
+    await page.locator("#along-from").fill("100");
+    await says("values of R2, from 100 Ω to 6 kΩ");
+    await page.locator("#curves").selectOption("values");
+    await says("Solved for 3 values of R1");
+    await page.locator("#values").fill("1k, 2 kΩ 3000");
+    await says("Solved for 3 values of R1");
+    assert.deepEqual(await page.locator("#key button span:nth-child(2)").allTextContents(), ["R1 = 1 kΩ", "R1 = 2 kΩ", "R1 = 3 kΩ"]);
+    await page.locator("#values").fill("1 2 3 4 5 6 7 8 9");
+    await says("Up to 8 values fit");
+    await page.locator("#values").fill("2k 1k");
+    await says("Solved for 2 values of R1");
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+    const rows = readFileSync(await file.path(), "utf8").trim().split("\n");
+    assert.equal(rows[0], "R1,R2,V(n1),V(n2),I(V1),I(R1),I(R2),P(R1),P(R2)");
+    assert.equal(rows.length, 403);
+    await page.getByRole("button", { name: "Share" }).click();
+    const [netlist] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download netlist" }).click()]);
+    const text = readFileSync(await netlist.path(), "utf8");
+    assert.match(text, /^\.dc R2 100 6000 29\.5$/m);
+    assert.match(text, /^\.step R1 list 1000 2000$/m);
+    await page.keyboard.press("Escape");
+    // Over time there is no axis to sweep, and the choice of values stays.
+    await page.getByRole("button", { name: "Transient" }).click();
+    await says("Solved for 2 values of R1");
+    assert.equal(await page.locator("#along").isVisible(), false);
+    await page.reload();
+    await says("Solved for 2 values of R1");
+    // Deleting the swept part leaves a working page.
+    await page.getByRole("button", { name: "DC", exact: true }).click();
+    await part("R2").click();
+    await page.keyboard.press("Delete");
+    await page.locator('#along-from[placeholder="0 V"]').waitFor(); // V1 takes over, with limits of its own
+    assert.equal(await page.locator("#along-from").inputValue(), "");
+    await says("Solved for 2 values of R1. Currents balance");
+    await page.getByRole("button", { name: "Sweep", exact: true }).click();
+    await page.locator("#plot").waitFor({ state: "hidden" });
+  },
+
+  async "tolerances: a hundred random circuits, the same ones through a link"() {
+    const { page, says, example } = await visit();
+    await example("Tolerance: a radio filter from real parts");
+    await says("Solved 101 times");
+    assert.equal(await page.locator(".trace.loose").count(), 200); // size and phase
+    const spread = () => page.locator("#key p").textContent();
+    const first = await spread();
+    assert.match(first, /^As drawn .+ lowest .+ average .+ highest .+/);
+    if (shots) await page.screenshot({ path: `${shots}/sweep-tolerance.png` });
+    await page.getByRole("button", { name: "Pick new parts" }).click();
+    await page.waitForFunction((old) => { const now = document.querySelector("#key p")?.textContent; return now && now !== old; }, first);
+    const second = await spread();
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await page.getByRole("button", { name: "Copied" }).waitFor();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    const friend = await visit({ link });
+    await friend.says("Solved 101 times");
+    assert.equal(await friend.page.locator("#key p").textContent(), second);
+    await page.keyboard.press("Escape");
+    for (const box of ["#loose-C", "#loose-L"]) await page.locator(box).fill("");
+    await says("No resistor, capacitor or coil here has a tolerance.");
+  },
+
+  async "a slow sweep reports its progress, and stops for a cancel or an edit"() {
+    const { page, says, example } = await visit();
+    await example("Bridge rectifier");
+    await says("Solved from 0");
+    await page.locator("#stop").fill("20");
+    await says("Solved from 0 to 20 s", 20000);
+    await page.getByRole("button", { name: "Sweep", exact: true }).click();
+    await page.locator("#curves").selectOption("tolerance");
+    await page.locator("#status", { hasText: /\d+ of 101/ }).waitFor({ timeout: 20000 });
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await says("Press Run");
+    await page.getByRole("button", { name: "Run" }).click();
+    await page.locator("#status", { hasText: /\d+ of 101/ }).waitFor({ timeout: 20000 });
+    await page.locator("#stop").fill("40m"); // does not wait for the old one
+    await says("Solved 101 times", 10000);
+  },
+
+  async "a sweep on a phone fits the screen"() {
+    const { page, says, example } = await visit({ width: 360, height: 740, options: { hasTouch: true } });
+    await example("Tolerance: a radio filter from real parts");
+    await says("Solved 101 times");
+    const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll("#modes button, #plot button")].map((b) => b.getBoundingClientRect().right - innerWidth)));
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    await page.locator("#waves").scrollIntoViewIfNeeded();
+    if (shots) await page.screenshot({ path: `${shots}/sweep-phone.png` });
   },
 
   async "a diode and a transistor, drawn from nothing"() {
@@ -763,7 +886,7 @@ let failed = 0;
 try {
   // Each check is a separate visitor, so several can run at once. Half the
   // processors, because every page also has a solver of its own.
-  const queue = Object.entries(checks);
+  const word = process.argv[2] ?? "", queue = Object.entries(checks).filter(([name]) => name.includes(word));
   await Promise.all(Array.from({ length: Math.min(8, Math.max(4, availableParallelism() >> 1)) }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [name, check] = next;

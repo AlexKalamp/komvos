@@ -8,16 +8,17 @@ import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
 import { History } from "./circuit/history";
 import { drawnPart, drawnParts, findNets, toNetlist } from "./circuit/netlist";
+import { type SweepPlan, type SweepSettings, axisParts, forSweep, planSweep, presentValue, settingsOf, showValue, sweepOf, valueParts } from "./circuit/sweep";
 import { hasModel, parseValue, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
-import { type DcResult, type Job, isAc, isTransient } from "./protocol";
+import { type DcResult, type Family, type Job, isAc, isFamily, isTransient } from "./protocol";
 import { offerInstall, startOffline } from "./offline";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
 import { type Explained, Maths } from "./ui/maths";
 import { Panel, make } from "./ui/panel";
 import { Plot } from "./ui/plot";
-import { type Played, Readings, Recording, Sweep, dcMoment } from "./ui/results";
+import { Curves, type Played, Readings, Recording, Sweep, dcMoment, playFamily } from "./ui/results";
 
 function element<T extends Element>(id: string): T {
   const found = document.getElementById(id);
@@ -46,6 +47,15 @@ const toBox = element<HTMLInputElement>("to");
 const stopBox = element<HTMLInputElement>("stop");
 const stopNote = element<HTMLElement>("stop-note");
 const startBox = element<HTMLSelectElement>("start");
+const sweepArea = element<HTMLElement>("sweep");
+const sweepButton = element<HTMLButtonElement>("sweep-toggle");
+const sweepNote = element<HTMLElement>("sweep-note");
+const alongBox = element<HTMLSelectElement>("along");
+const curvesBox = element<HTMLSelectElement>("curves");
+const ofBox = element<HTMLSelectElement>("of");
+/** The text boxes of a sweep, by the setting they hold. */
+const sweepBoxes = Object.entries({ from: "along-from", to: "along-to", values: "values", R: "loose-R", C: "loose-C", L: "loose-L" } as const)
+  .map(([setting, id]) => ({ setting: setting as "from" | "to" | "values" | "R" | "C" | "L", box: element<HTMLInputElement>(id) }));
 const csvButton = element<HTMLButtonElement>("csv");
 const small = matchMedia("(max-width: 640px)");
 
@@ -57,9 +67,13 @@ let selection: Selection;
 /** True after Run: results then follow every edit. */
 let live = false;
 /** The latest answer and the exact job it belongs to. */
-let answer: { key: string } & ({ dc: DcResult } | { played: Recording | Sweep } | { problem: string }) | undefined;
+let answer: { key: string } & ({ dc: DcResult } | { played: Played; family?: Family } | { problem: string }) | undefined;
 let solving: string | undefined;
 let slow = false;
+/** Runs of a sweep solved so far. */
+let progress = "";
+/** The run of a sweep that the reader wants on the drawing, and the list it belongs to. */
+let picked: { list: string; run: number } | undefined;
 let hint = "";
 
 /** The equations on show, and what they belong to. */
@@ -69,7 +83,10 @@ let explaining = false;
  *  interrupts the main run. */
 let explainer: Solver | undefined;
 
-const solver = new Solver();
+const solver = new Solver((done, of) => {
+  progress = `Solved ${done} of ${of}`;
+  if (slow) render();
+});
 const maths = new Maths(mathsArea);
 
 const editor = new Editor(element<SVGSVGElement>("canvas"), () => !small.matches, {
@@ -109,7 +126,7 @@ const panel = new Panel(element("panel"), {
   remove: () => editor.remove(),
 });
 
-const plot = new Plot(element<SVGSVGElement>("waves"), element("legend"), element("cursor"), {
+const plot = new Plot(element<SVGSVGElement>("waves"), element("legend"), element("key"), element("cursor"), {
   // The drawing shows the moment under the cursor. Once per frame is enough.
   moved() {
     if (moving) return;
@@ -118,6 +135,14 @@ const plot = new Plot(element<SVGSVGElement>("waves"), element("legend"), elemen
       moving = false;
       render();
     });
+  },
+  signal: (show) => setSweep({ show }, "show"),
+  run(run) {
+    const plan = planSweep(history.present);
+    if (!plan || !answer || !("family" in answer) || !answer.family) return;
+    picked = { list: plan.lines.at(-1)!, run };
+    answer = { ...answer, played: playFamily(answer.family, plan, jobFor(history.present, plan)!.netlist, run) };
+    render();
   },
 });
 let moving = false;
@@ -158,46 +183,60 @@ function open(d: Drawing, run: boolean): void {
 
 // ---- Solving
 
-function jobFor(d: Drawing, netlist: string): Job {
+/** Undefined if the settings of a sweep are not usable. */
+function jobFor(d: Drawing, plan: SweepPlan | undefined, nets = findNets(d)): Job | undefined {
+  if (plan?.problem) return undefined;
   const { type, stop, start, from, to } = d.analysis;
-  if (type === "dc") return { netlist };
+  const netlist = toNetlist(forSweep(d, plan), nets, plan?.lines), sweep = plan && { sweep: true };
+  if (type === "dc") return { netlist, ...sweep };
   if (type === "ac") {
     const [low, high] = sweepEnds(from, to);
-    return { netlist, ac: { start: low, stop: high } };
+    return { netlist, ac: { start: low, stop: high }, ...sweep };
   }
-  return { netlist, transient: { stop: parseValue(stop) ?? 0, steady: start === "steady" } };
+  return { netlist, transient: { stop: parseValue(stop) ?? 0, steady: start === "steady" }, ...sweep };
 }
 
-function solve(job: Job, key: string): void {
+/** The run to show: the reader's choice, or else the value that the part has on the drawing. */
+function runFor(plan: SweepPlan): number {
+  if (picked?.list === plan.lines.at(-1)) return picked!.run;
+  return Math.max(0, plan.of?.values.indexOf(presentValue(plan.of.part)) ?? 0);
+}
+
+function solve(job: Job, key: string, plan: SweepPlan | undefined): void {
   solving = key;
+  progress = "";
+  slow = false;
   // Only mention it if it takes long enough to notice.
   const timer = setTimeout(() => {
-    slow = true;
+    slow = solving === key;
     render();
   }, 300);
   solver.solve(job).then(
     (result) => {
-      answer = isTransient(result) ? { key, played: new Recording(result, job.netlist) } : isAc(result) ? { key, played: new Sweep(result, job.netlist) } : { key, dc: result };
+      if (isFamily(result)) answer = { key, played: playFamily(result, plan!, job.netlist, runFor(plan!)), family: result };
+      else answer = isTransient(result) ? { key, played: new Recording(result, job.netlist) } : isAc(result) ? { key, played: new Sweep(result, job.netlist) } : { key, dc: result };
     },
     (error: unknown) => {
-      if (error instanceof Cancelled) live = false;
+      // Cancelled by the reader, or by an edit that made it pointless.
+      if (error instanceof Cancelled) live = solving !== key;
       else answer = { key, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` };
     },
   ).finally(() => {
     clearTimeout(timer);
+    if (solving !== key) return;
     slow = false;
     solving = undefined;
     render(); // solves again if the circuit changed meanwhile
   });
 }
 
-function explain(job: Job, key: string, value: number, at: string): void {
+function explain(job: Job, key: string, value: number, run: number, { at, which }: { at: string; which: string }): void {
   explaining = true;
   explainer ??= new Solver();
-  explainer.explain(job, value).then(
+  explainer.explain(job, { at: value, run }).then(
     (equations) => {
       explained = equations.status === "failed" ? { key, problem: "There are no equations to show here." }
-        : { key, about: { equations, mode: job.ac ? "ac" : job.transient ? "transient" : "dc", at } };
+        : { key, about: { equations, mode: job.ac ? "ac" : job.transient ? "transient" : "dc", at, which } };
     },
     (error: unknown) => { explained = { key, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` }; },
   ).finally(() => {
@@ -216,17 +255,20 @@ const FRIENDLY: Record<string, string> = {
 function render(): void {
   const drawing = preview ?? history.present;
   const nets = findNets(drawing);
-  const job = jobFor(drawing, toNetlist(drawing, nets));
-  const jobKey = JSON.stringify(job);
+  const plan = planSweep(drawing);
+  const job = jobFor(drawing, plan, nets);
+  const jobKey = JSON.stringify(job) ?? "";
   const hasParts = drawing.parts.some((p) => p.kind !== "G");
-  if (live && hasParts && !solving && answer?.key !== jobKey) solve(job, jobKey);
+  // A quick solve is left to finish. A slow one, such as a hundred transients, is stopped when its circuit changes.
+  if (live && hasParts && job && solving !== jobKey && (!solving || slow) && answer?.key !== jobKey) solve(job, jobKey, plan);
 
   // An answer is shown only for the exact circuit it was worked out for.
-  const current = live && hasParts && answer?.key === jobKey ? answer : undefined;
+  const current = live && hasParts && job && answer?.key === jobKey ? answer : undefined;
   const played = current && "played" in current ? current.played : undefined;
   const result = played?.result ?? (current && "dc" in current ? current.dc : undefined);
   const failed = result?.status === "failed" ? result : undefined;
   showAnalysis(drawing.analysis, failed ? undefined : played, solving !== undefined && !slow);
+  showSweep(drawing, plan);
   const moment = !result || failed ? undefined : played ? played.at(plot.position) : dcMoment(result as DcResult);
   const readings = moment && new Readings(moment, nets);
 
@@ -245,7 +287,7 @@ function render(): void {
     badNets: new Set(failed?.diagnostics.filter((d) => d.code === "floating-node").flatMap((d) => d.nodes)),
   });
 
-  if (part) panel.showPart(part, readings?.part(part), played && !failed ? `at ${played.view.describe(plot.position)}` : undefined, drawing.analysis.type === "ac");
+  if (part) panel.showPart(part, readings?.part(part), played && !failed ? `at ${place(played)}` : undefined, drawing.analysis.type === "ac");
   else if (selection && "wires" in selection) panel.showWire();
   else if (editor.tool === "wire")
     panel.showText("New wire", "Click a pin to start and another to finish.", "Click empty grid to add a corner. Esc cancels.");
@@ -258,7 +300,11 @@ function render(): void {
   status.className = "";
   if (hint) lines.push(hint);
   else if (!hasParts) lines.push("Choose a part, then click the grid to place it. Or open an example.");
-  else if (slow) lines.push("Running");
+  else if (slow) lines.push(progress || "Running");
+  else if (live && plan?.problem) {
+    status.className = "bad";
+    lines.push(plan.problem);
+  }
   else if (current && "problem" in current) {
     status.className = "bad";
     lines.push(current.problem);
@@ -269,7 +315,7 @@ function render(): void {
     status.className = "warn";
     lines.push(`Solved, but take care: ${result.diagnostics.map((d) => drawnParts(d.message)).join("; ")}.`);
   } else if (played) lines.push(`${played.summary} Currents balance at every node.` +
-      (played instanceof Sweep && drawing.parts.some((p) => hasModel(p.kind))
+      (drawing.analysis.type === "ac" && drawing.parts.some((p) => hasModel(p.kind))
         ? " Diodes, transistors and op-amps count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : ""));
   else if (result) lines.push("Solved. Currents balance at every node.");
   else if (!live) lines.push("Press Run to see voltages and currents.");
@@ -287,10 +333,10 @@ function render(): void {
 }
 
 /** pending: a new answer is due any moment, so keep the old curves, faded. */
-function showAnalysis({ type, stop, start, from, to }: Analysis, played: Played | undefined, pending: boolean): void {
+function showAnalysis({ type, stop, start, from, to, sweep }: Analysis, played: Played | undefined, pending: boolean): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysis]"))
     button.setAttribute("aria-pressed", String(button.dataset.analysis === type));
-  const visible = type !== "dc";
+  const visible = type !== "dc" || sweep?.on === true;
   mathsButton.setAttribute("aria-pressed", String(!mathsArea.hidden));
   plotArea.hidden = !visible;
   const needed = visible || !mathsArea.hidden;
@@ -306,9 +352,57 @@ function showAnalysis({ type, stop, start, from, to }: Analysis, played: Played 
   startBox.value = start;
   csvButton.disabled = !played;
   plotArea.classList.toggle("pending", !played && pending);
-  if (!visible || played || !pending) plot.show(visible ? played?.view : undefined);
-  if (played instanceof Recording) stopBox.placeholder = `${engineering(played.result.stop, "s", 4)} (chosen for you)`;
+  if (!visible || played || !pending) plot.show(visible ? played?.view : undefined, sweep?.show);
+  const seconds = chosenStop(played);
+  if (seconds) stopBox.placeholder = `${engineering(seconds, "s", 4)} (chosen for you)`;
   else if (!pending) stopBox.placeholder = "chosen for you";
+}
+
+/** The length of a transient on show. All runs of a sweep have the same. */
+function chosenStop(played: Played | undefined): number | undefined {
+  const one = played instanceof Curves ? played.members.find((m) => m) : played;
+  return one instanceof Recording ? one.result.stop : undefined;
+}
+
+/** What the cursor points at, in words. */
+function place(played: Played): string {
+  const which = whichCurve(played);
+  return played.view.describe(plot.position) + (which && `, ${which}`);
+}
+
+/** The value behind the selected curve, when there is one for each value. */
+function whichCurve(played: Played | undefined): string {
+  return played instanceof Curves && played.plan.of ? played.labels[played.run]! : "";
+}
+
+/** Fills a menu with parts, only when they have changed: an open menu must not be rebuilt. */
+function fillParts(box: HTMLSelectElement, names: readonly string[], chosen: string | undefined): void {
+  if ([...box.options].map((o) => o.value).join() !== names.join()) box.replaceChildren(...names.map((name) => make("option", { value: name, textContent: name })));
+  if (chosen !== undefined) box.value = chosen;
+}
+
+function showSweep(d: Drawing, plan: SweepPlan | undefined): void {
+  const settings = settingsOf(d);
+  sweepButton.setAttribute("aria-pressed", String(settings.on));
+  sweepArea.hidden = !plan;
+  if (!plan) return;
+  const dc = d.analysis.type === "dc";
+  for (const node of sweepArea.querySelectorAll<HTMLElement>("[data-sweep]"))
+    node.hidden = node.dataset.sweep === "dc" ? !dc : node.dataset.sweep !== plan.curves;
+  curvesBox.options[0]!.hidden = curvesBox.options[0]!.disabled = !dc;
+  curvesBox.value = plan.curves;
+  fillParts(alongBox, axisParts(d).map((p) => p.name), plan.along?.part.name);
+  fillParts(ofBox, valueParts(d).filter((p) => p !== plan.along?.part).map((p) => p.name), plan.of?.part.name);
+  // What the site chose is shown as a hint, as with the length of a transient.
+  const hint = { from: plan.along && settings.from === "" ? showValue(plan.along.part, plan.along.from) : "",
+    to: plan.along && settings.to === "" ? showValue(plan.along.part, plan.along.to) : "",
+    values: plan.of && settings.values === "" ? plan.of.values.map((v) => showValue(plan.of!.part, v)).join(", ") : "", R: "0", C: "0", L: "0" };
+  for (const { setting, box } of sweepBoxes) {
+    if (document.activeElement !== box) box.value = settings[setting];
+    box.placeholder = hint[setting];
+    box.setAttribute("aria-invalid", String(plan.problem !== undefined));
+  }
+  sweepNote.textContent = plan.problem ?? "";
 }
 
 function showSettingProblem(type: Analysis["type"]): void {
@@ -318,9 +412,9 @@ function showSettingProblem(type: Analysis["type"]): void {
 }
 
 /** solved: there is an answer on show for this job. */
-function showMaths(job: Job, jobKey: string, solved: { played: Played | undefined } | undefined, part: string | undefined): void {
+function showMaths(job: Job | undefined, jobKey: string, solved: { played: Played | undefined } | undefined, part: string | undefined): void {
   if (mathsArea.hidden) return;
-  if (!solved) {
+  if (!solved || !job) {
     // A new answer is due any moment, so keep the old equations, faded.
     mathsArea.classList.toggle("pending", solving !== undefined);
     if (solving === undefined) maths.showText("Once the circuit is solved, its equations appear here.");
@@ -328,8 +422,9 @@ function showMaths(job: Job, jobKey: string, solved: { played: Played | undefine
   }
   const { played } = solved;
   const value = played ? played.value(plot.position) : 0;
-  const key = `${value} ${jobKey}`;
-  if (explained?.key !== key && !explaining) explain(job, key, value, played?.view.describe(plot.position) ?? "");
+  const run = played instanceof Curves ? played.run : 0;
+  const key = `${run} ${value} ${jobKey}`;
+  if (explained?.key !== key && !explaining) explain(job, key, value, run, { at: played?.view.describe(plot.position) ?? "", which: whichCurve(played) });
   mathsArea.classList.toggle("pending", explained?.key !== key && !explained?.key.endsWith(jobKey));
   if (!explained) maths.showText("Working out the equations.");
   else if ("problem" in explained) maths.showText(explained.problem);
@@ -369,6 +464,33 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysi
     const type = button.dataset.analysis as Analysis["type"];
     if (type !== history.present.analysis.type) setAnalysis({ type });
   });
+function setSweep(change: Partial<SweepSettings>, group?: string): void {
+  setAnalysis({ sweep: { ...sweepOf(history.present.analysis), ...change } }, group);
+}
+sweepButton.addEventListener("click", () => {
+  const on = !sweepOf(history.present.analysis).on;
+  // A sweep says nothing without its answer, so it runs at once.
+  if (on) live = true;
+  setSweep({ on });
+});
+// Limits and values belong to one part, so another part starts with its own.
+alongBox.addEventListener("change", () => setSweep({ along: alongBox.value, from: "", to: "" }));
+ofBox.addEventListener("change", () => setSweep({ of: ofBox.value, values: "" }));
+curvesBox.addEventListener("change", () => setSweep({ curves: curvesBox.value as SweepSettings["curves"] }));
+for (const { setting, box } of sweepBoxes) {
+  box.addEventListener("input", () => {
+    // Typing a limit settles which part it is for, even if the site had chosen that part.
+    const plan = planSweep(history.present);
+    const owner = setting === "from" || setting === "to" ? { along: plan?.along?.part.name ?? "" } : setting === "values" ? { of: plan?.of?.part.name ?? "" } : {};
+    setSweep({ ...owner, [setting]: setting === "values" ? box.value.replace(/[µμ]/g, "u").replace(/[ΩΩ%]/g, "") : tidyValue(box.value) }, `sweep:${setting}`);
+  });
+  box.addEventListener("blur", () => {
+    history.endGroup();
+    render();
+  });
+  box.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === "Escape") && box.blur());
+}
+element("reroll").addEventListener("click", () => setSweep({ seed: (sweepOf(history.present.analysis).seed + 1) % 2 ** 32 }, "seed"));
 mathsButton.addEventListener("click", () => {
   mathsArea.hidden = !mathsArea.hidden;
   render();
@@ -477,10 +599,11 @@ element("download-netlist").addEventListener("click", () => {
   const title = history.present.title.replace(/[^\p{L}\p{N} .,()-]/gu, "");
   // With a time chosen by the solver, only the solver knows it.
   const { type, stop, start, from, to } = history.present.analysis;
-  const seconds = parseValue(stop) ?? (answer && "played" in answer && answer.played instanceof Recording ? answer.played.result.stop : 0);
+  const seconds = parseValue(stop) ?? (answer && "played" in answer ? chosenStop(answer.played) : undefined) ?? 0;
+  const plan = planSweep(history.present);
   const extra = type === "ac" ? [`.ac dec 20 ${sweepEnds(from, to).join(" ")}`] : type === "transient" && seconds > 0
     ? [`.tran ${Number((seconds / 100).toPrecision(12))} ${seconds}${start === "zero" ? " uic" : ""}`] : [];
-  download(`* ${title}\n${toNetlist(history.present, undefined, extra)}`, "cir", "text/plain");
+  download(`* ${title}\n${toNetlist(forSweep(history.present, plan), undefined, [...extra, ...plan?.lines ?? []])}`, "cir", "text/plain");
 });
 const filePicker = element<HTMLInputElement>("file");
 element("open-file").addEventListener("click", () => filePicker.click());

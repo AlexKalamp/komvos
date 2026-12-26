@@ -1,9 +1,10 @@
 // The solver's answer at one moment, arranged for the drawing and side panel.
 import { type Kind, type Part, type Point, isBipolar, isMosfet, key, pins } from "../circuit/drawing";
-import type { Nets } from "../circuit/netlist";
-import { isClosed } from "../circuit/value";
+import { type Nets, drawnParts } from "../circuit/netlist";
+import { type SweepPlan, presentValue, showValue, sweepUnit } from "../circuit/sweep";
+import { isClosed, parseValue } from "../circuit/value";
 import { engineering, plain } from "../format";
-import type { AcResult, DcResult, TransientResult } from "../protocol";
+import { type AcResult, type DcResult, type DcSweepResult, type Family, type TransientResult, isAc, isTransient } from "../protocol";
 import { type Chart, type Numbers, type View, type Waves, angleTicks, decibelTicks, indexAt, logTicks, range, ticks, toCsv, valueAt } from "../waves";
 
 export interface PartReading {
@@ -49,11 +50,12 @@ interface Moment {
 /** A sine of the sweep's frequency: its amplitude, and its phase in degrees. */
 export interface Phasor { readonly size: number; readonly degrees: number }
 
-/** An answer with a horizontal axis: a transient or an AC sweep. */
+/** An answer with a horizontal axis: over time, over frequency or over the values of a part. */
 export interface Played {
+  readonly result: Pick<DcResult, "status" | "diagnostics">;
   readonly view: View;
-  /** The answer at a position of the view. */
-  at(position: number): Moment;
+  /** The answer at a position of the view. None where a DC sweep has a gap. */
+  at(position: number): Moment | undefined;
   /** The time or frequency at a position. */
   value(position: number): number;
   csv(): string;
@@ -164,11 +166,217 @@ export class Recording implements Played {
   at(time: number): Moment {
     const volts = new Map([["0", 0]]), amperes = new Map<string, number>();
     for (const { id, unit, values } of this.waves.signals) {
+      if (unit === "W") continue;
       const v = valueAt(this.waves.times, values, time);
       (unit === "V" ? volts : amperes).set(id.slice(2, -1), Math.abs(v) <= this.#noise[unit] ? 0 : v);
     }
     return { volts, amperes, low: this.#low, high: this.#high, time };
   }
+}
+
+/** A DC sweep. Positions are the values of the part along the axis, rising. */
+export class DcCurve implements Played {
+  readonly waves: Waves;
+  readonly view: View;
+  readonly #part: Part;
+  readonly #low: number;
+  readonly #high: number;
+
+  constructor(readonly result: DcSweepResult, plan: SweepPlan, readonly netlist = "") {
+    this.#part = plan.along!.part;
+    const n = result.values.length, falling = n > 1 && result.values[0]! > result.values[n - 1]!;
+    const cut = (all: Numbers, i: number) => {
+      const values = all.slice(i * n, (i + 1) * n);
+      return falling ? values.reverse() : values;
+    };
+    const signals = [
+      ...result.nodes.map((name, i) => ({ id: `V(${name})`, unit: "V" as const, values: cut(result.voltages, i) })),
+      ...result.parts.map((name, i) => ({ id: `I(${name})`, unit: "A" as const, values: cut(result.currents, i) })),
+    ];
+    this.waves = { times: cut(result.values, 0), signals: [...signals, ...this.#powers(signals)] };
+    const [low, high] = range(result.voltages);
+    this.#low = Math.min(0, low);
+    this.#high = Math.max(0, high);
+    this.view = this.#makeView();
+  }
+
+  /** What each resistor turns into heat. Which load takes the most is a classic question. */
+  #powers(signals: Waves["signals"]): Waves["signals"] {
+    const values = new Map(signals.map((s) => [s.id.toLowerCase(), s.values]));
+    return [...this.netlist.matchAll(/^(R\w+) (\w+) (\w+) /gm)].flatMap(([, name, a, b]) => {
+      const amperes = values.get(`i(${name})`.toLowerCase());
+      if (!amperes) return [];
+      const volts = (node: string, i: number) => (node === "0" ? 0 : values.get(`v(${node})`.toLowerCase())![i]!);
+      return [{ id: `P(${name})`, unit: "W" as const, values: amperes.map((x, i) => x * (volts(a!, i) - volts(b!, i))) }];
+    });
+  }
+
+  #nearest(position: number): number {
+    const { times } = this.waves, i = indexAt(times, position);
+    return i + 1 < times.length && times[i + 1]! - position < position - times[i]! ? i + 1 : i;
+  }
+
+  #makeView(): View {
+    const { times, signals } = this.waves, part = this.#part;
+    const [low, high] = [times[0]!, times[times.length - 1]!];
+    const chart = (unit: "V" | "A" | "W"): Chart => ({
+      title: { V: "Voltage", A: "Current", W: "Power" }[unit],
+      curves: new Map(signals.filter((s) => s.unit === unit).map((s) => [s.id, s.values])),
+      label: (v) => engineering(v, unit, 4), ticks, flat: { below: 0, room: 0 }, depth: Infinity,
+    });
+    const byId = new Map(signals.map((s) => [s.id, { ...s, peak: largest(s.values.filter((v) => !Number.isNaN(v))) }]));
+    const voltages = signals.filter((s) => s.unit === "V").map((s) => s.id);
+    // A supply that stays the same is not worth a curve, unless nothing else moves.
+    const moving = voltages.filter((id) => {
+      const [least, most] = range(byId.get(id)!.values);
+      return most - least > 1e-9 * Math.max(-least, most);
+    });
+    const unit = sweepUnit(part), now = presentValue(part);
+    return {
+      positions: times, charts: [chart("V"), chart("A"), chart("W")], axis: part.name,
+      signals: signals.map((s) => s.id).filter((id) => worthListing(id, byId.get(id)!.peak === 0)),
+      rest: now >= low && now <= high ? now : (low + high) / 2,
+      chosen: firstVoltages(moving.length > 0 ? moving : voltages, this.netlist),
+      describe: (v) => `${part.name} = ${showValue(part, this.value(v))}`,
+      describeInterval: (a, b) => showValue(part, Math.abs(this.value(b) - this.value(a))),
+      ticks: (about) => ({ labelled: ticks(low, high, about).map((at) => ({ at, label: unit === "%" ? plain(at, "%") : engineering(at, unit, 4) })), plain: [] }),
+      reading: (id, v, since) => {
+        const { values, unit: of, peak } = byId.get(id)!;
+        const at = (x: number) => { const y = values[this.#nearest(x)]!; return Math.abs(y) < 1e-12 * peak ? 0 : y; };
+        const here = at(v), change = since === undefined ? 0 : here - at(since);
+        if (Number.isNaN(here)) return "no answer";
+        return engineering(here, of, 4) + (since === undefined || Number.isNaN(change) ? "" : ` (${change > 0 ? "+" : ""}${engineering(change, of, 4)})`);
+      },
+    };
+  }
+
+  /** The nearest value that was solved. In between a circuit may switch, so nothing is made up there. */
+  value(position: number): number { return this.waves.times[this.#nearest(position)]!; }
+
+  at(position: number): Moment | undefined {
+    const i = this.#nearest(position), volts = new Map([["0", 0]]), amperes = new Map<string, number>();
+    const peaks = { V: 0, A: 0, W: 0 };
+    for (const { unit, values } of this.waves.signals) peaks[unit] = Math.max(peaks[unit], Math.abs(values[i]!));
+    for (const { id, unit, values } of this.waves.signals) {
+      const v = values[i]!;
+      if (Number.isNaN(v)) return undefined;
+      if (unit !== "W") (unit === "V" ? volts : amperes).set(id.slice(2, -1), Math.abs(v) <= this.result.estimatedError * peaks[unit] ? 0 : v);
+    }
+    return { volts, amperes, low: this.#low, high: this.#high };
+  }
+
+  /** In the order of the axis. Cells of points without an answer are empty. */
+  csv(): string { return toCsv(this.waves, this.#part.name).replace(/NaN/g, ""); }
+
+  get summary(): string {
+    const { times } = this.waves;
+    return `Solved for ${times.length - this.result.failed} values of ${this.#part.name}, from ${showValue(this.#part, times[0]!)} to ${showValue(this.#part, times[times.length - 1]!)}.`;
+  }
+}
+
+/** The answers for several values of a part, or for parts within their tolerance. */
+export class Curves implements Played {
+  /** Undefined where a run has no answer. */
+  readonly members: readonly (Played | undefined)[];
+  readonly labels: readonly string[];
+  readonly result: Pick<DcResult, "status" | "diagnostics">;
+  readonly view: View;
+  /** The run on the drawing. */
+  readonly run: number;
+
+  constructor(readonly family: Family, readonly plan: SweepPlan, readonly netlist: string, wanted: number) {
+    const { results, runs } = family, { of } = plan;
+    this.members = results.map((r) => r.status === "failed" ? undefined : isTransient(r) ? new Recording(r, netlist) : isAc(r) ? new Sweep(r, netlist) : new DcCurve(r, plan, netlist));
+    this.labels = results.map((_, i) => of ? `${of.part.name} = ${showValue(of.part, runs.values[i]!)}` : i === 0 ? "as drawn" : `run ${i}`);
+    const answered = this.members.findIndex((m) => m);
+    this.run = this.members[wanted] ? wanted : Math.max(0, answered);
+    this.result = this.#judge();
+    this.view = answered < 0 ? { positions: new Float64Array(), charts: [], signals: [], chosen: [], rest: 0, axis: "", describe: () => "", describeInterval: () => "", ticks: () => ({ labelled: [], plain: [] }), reading: () => "" }
+      : this.#makeView();
+  }
+
+  get #selected(): Played { return this.members[this.run]!; }
+
+  /** One verdict for all: failed only if no run has an answer. */
+  #judge(): Pick<DcResult, "status" | "diagnostics"> {
+    const { results } = this.family, failed = results.filter((r) => r.status === "failed").length;
+    if (failed === results.length) return { status: "failed", diagnostics: results[0]!.diagnostics };
+    const seen = new Set<string>(), diagnostics: DcResult["diagnostics"] = [];
+    results.forEach((r, i) => r.diagnostics.forEach((d) => {
+      if (seen.has(d.code)) return;
+      seen.add(d.code);
+      const count = results.filter((other) => other.diagnostics.some((e) => e.code === d.code)).length;
+      diagnostics.push({ ...d, message: `${d.message} (${this.labels[i]}${count > 1 ? `, and ${count - 1} more` : ""})` });
+    }));
+    return { status: failed > 0 || diagnostics.length > 0 ? "warning" : "solved", diagnostics };
+  }
+
+  #makeView(): View {
+    const view = this.#selected.view;
+    const all = this.members.flatMap((m, run) => m ? [{ run, view: m.view }] : []);
+    // Tolerance runs of a transient end at the same time, and all others share their axis anyway.
+    return { ...view, chosen: [this.#mostChanged(all.map((m) => m.view))],
+      family: { runs: all, labels: this.labels, selected: this.run, tolerance: !this.plan.of, summary: (id, position) => this.#spread(id, position) } };
+  }
+
+  /** The voltage that differs most between the runs: what the sweep is about. */
+  #mostChanged(views: readonly View[]): string {
+    let best = views[0]!.signals[0]!, most = -1;
+    for (const id of views[0]!.signals.filter((s) => s.startsWith("V("))) {
+      const features = views.map((v) => {
+        const values = v.charts[0]!.curves.get(id);
+        if (!values || values.length === 0) return [0, 0, 0];
+        const [low, high] = range(values);
+        // Decibels go to minus infinity, so only the top 60 count.
+        return [Math.max(low, v.axis === "Frequency" ? high - 60 : low), high, values[values.length - 1]!].map((x) => (Number.isFinite(x) ? x : 0));
+      });
+      const spread = [0, 1, 2].reduce((sum, k) => sum + Math.max(...features.map((f) => f[k]!)) - Math.min(...features.map((f) => f[k]!)), 0);
+      if (spread > most * (1 + 1e-9) + 1e-12) [best, most] = [id, spread];
+    }
+    return best;
+  }
+
+  /** Lowest, average and highest of all runs at one place. Sizes for AC, not decibels. */
+  #spread(id: string, position: number): { low: number; mean: number; high: number; show(v: number): string } | undefined {
+    const values = this.members.flatMap((m) => {
+      if (!m) return [];
+      const v = valueAt(m.view.positions, m.view.charts.find((c) => c.curves.has(id))!.curves.get(id)!, m instanceof DcCurve ? m.value(position) : position);
+      return Number.isNaN(v) ? [] : [m instanceof Sweep ? 10 ** (v / 20) : v];
+    });
+    if (values.length === 0) return undefined;
+    return { low: Math.min(...values), mean: values.reduce((a, b) => a + b, 0) / values.length, high: Math.max(...values),
+      show: (v) => engineering(Math.abs(v) < 1e-12 * largest(values) ? 0 : v, id[0] === "V" ? "V" : id[0] === "I" ? "A" : "W", 4) };
+  }
+
+  at(position: number): Moment | undefined { return this.#selected.at(position); }
+  value(position: number): number { return this.#selected.value(position); }
+
+  /** The rows of every run, one run after another, with what was changed in front. */
+  csv(): string {
+    const { names, values } = this.family.runs, { of } = this.plan;
+    const heading = of ? [of.part.name] : ["run", ...names.map(drawnParts)];
+    const rows = this.members.flatMap((m, run) => {
+      if (!m) return [];
+      const lines = m.csv().trimEnd().split("\n");
+      // The first tolerance run has every part as drawn, and no list of values.
+      const given = new Map([...this.netlist.matchAll(/^(\w+) \w+ \w+ (\S+)/gm)].map(([, name, value]) => [name!, value!]));
+      const lead = of ? [values[run]] : [run, ...names.map((name, k) => (run === 0 ? parseValue(given.get(name) ?? "") : values[(run - 1) * names.length + k]))];
+      return lines.map((line, i) => (i === 0 ? [...heading, line] : [...lead, line]).join());
+    });
+    return rows.filter((row, i) => i === 0 || row !== rows[0]).join("\n") + "\n";
+  }
+
+  get summary(): string {
+    const { of } = this.plan, count = this.members.filter((m) => m).length;
+    return of ? `Solved for ${count} values of ${of.part.name}.` : `Solved ${count} times: once as drawn, and ${count - 1} times with every part somewhere within its tolerance.`;
+  }
+}
+
+/** Arranges the answers of a sweep. run: the one to show on the drawing. */
+export function playFamily(family: Family, plan: SweepPlan, netlist: string, run: number): Played {
+  const [only] = family.results;
+  return family.results.length === 1 && plan.curves === "one" && "values" in only! ? (only.status === "failed" ? new Curves(family, plan, netlist, 0) : new DcCurve(only, plan, netlist))
+    : new Curves(family, plan, netlist, run);
 }
 
 const DEGREES = 180 / Math.PI;
@@ -236,6 +444,10 @@ export class Sweep implements Played {
       label: (v) => plain(v, "dB"), ticks: decibelTicks, flat: { below: 1e-4, room: 1 }, depth: 200,
     });
     const [low, high] = [positions[0]!, positions[n - 1]!];
+    const change = (id: string, p: number, since?: number): string => {
+      const more = since === undefined ? NaN : valueAt(positions, size.get(id)!, p) - valueAt(positions, size.get(id)!, since);
+      return Number.isNaN(more) ? "" : ` (${more > 0.0005 ? "+" : ""}${level(more, "dB")})`;
+    };
     return {
       positions, signals: [...ids.V, ...ids.A].filter((id) => worthListing(id, size.get(id)!.every(Number.isNaN))), rest: (low + high) / 2, axis: "Frequency",
       charts: [decibels("V"), decibels("A"),
@@ -251,14 +463,13 @@ export class Sweep implements Played {
         return { labelled: labelled.map((at) => ({ at, label: engineering(10 ** at, "Hz", 4) })), plain };
       },
       reading: (id, p, since) => {
-        const at = (x: number) => [valueAt(positions, size.get(id)!, x), valueAt(positions, phase.get(id)!, x)] as const;
-        const [db, angle] = at(p);
-        const unit = id[0] === "V" ? "V" : "A";
+        const db = valueAt(positions, size.get(id)!, p), unit = id[0] === "V" ? "V" : "A";
         if (Number.isNaN(db)) return `0 ${unit}`;
-        const now = `${engineering(10 ** (db / 20), unit, 4)}, ${plain(db, "dB")}, ${plain(angle, "°")}`;
-        const [before] = since === undefined ? [NaN] : at(since);
-        const change = clearOfRounding(db - before);
-        return Number.isNaN(change) ? now : `${now} (${change > 0 ? "+" : ""}${plain(change, "dB")})`;
+        return `${engineering(10 ** (db / 20), unit, 4)}, ${level(db, "dB")}, ${level(valueAt(positions, phase.get(id)!, p), "°")}${change(id, p, since)}`;
+      },
+      brief: (id, p, since) => {
+        const db = valueAt(positions, size.get(id)!, p);
+        return Number.isNaN(db) ? `0 ${id[0] === "V" ? "V" : "A"}` : level(db, "dB") + change(id, p, since);
       },
     };
   }
@@ -311,8 +522,8 @@ export class Sweep implements Played {
   }
 }
 
-/** Changes in dB too small to be more than rounding. */
-const clearOfRounding = (decibels: number): number => (Math.abs(decibels) < 1e-9 ? 0 : decibels);
+/** A level or angle for reading: nobody needs less than a thousandth. */
+const level = (value: number, unit: string): string => plain(Math.round(value * 1000) / 1000, unit);
 
 export class Readings {
   readonly low: number;

@@ -1,6 +1,7 @@
 // Example drawings. Each is one of the circuits in validation/, and a test
 // checks that the drawing and the validated netlist give the same currents.
-import { DC, type Drawing, type Kind, type Part, type Wire } from "./drawing";
+import { type Analysis, DC, type Drawing, type Kind, type Part, type Wire } from "./drawing";
+import { NO_SWEEP, type SweepSettings } from "./sweep";
 
 const part = (name: string, x: number, y: number, rot = 0, value = ""): Part =>
   ({ kind: name[0] as Part["kind"], name, x, y, rot, value });
@@ -21,6 +22,10 @@ const example = (source: string, title: string, parts: Part[], wires: Wire[], st
 /** The same drawing as an AC sweep between two frequencies. */
 const sweep = ({ source, drawing }: Example, from: string, to: string): Example =>
   ({ source, drawing: { ...drawing, analysis: { ...DC, type: "ac", from, to } } });
+
+/** The same drawing, solved for many values. show: the signal on the plot at first. */
+const repeated = (source: string, title: string, { drawing }: Example, settings: Partial<SweepSettings>, analysis: Partial<Analysis> = {}): Example =>
+  ({ source, drawing: { ...drawing, title, analysis: { ...drawing.analysis, ...analysis, sweep: { ...NO_SWEEP, on: true, ...settings } } } });
 
 const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1", OPAMP = "GAIN=1meg LOW=-15 HIGH=15";
 
@@ -59,6 +64,23 @@ const pulsed = (source: string, title: string, [v1, v2, r1, r2]: readonly [strin
       part("G1", 10, 15), ...(speedUp === undefined ? [] : [part("C1", 3, 5, 0, speedUp)])],
     [[-2, 9, -2, 10], [-2, 9, 1, 9], [5, 9, 8, 9], [10, 5, 10, 7], [10, 0, 10, 1], [10, 0, 17, 0], [17, 0, 17, 4], [17, 8, 17, 14], [10, 11, 10, 14],
       [10, 14, 10, 15], [-2, 14, 17, 14], ...(speedUp === undefined ? [] : [[1, 5, 1, 9], [5, 5, 5, 9]] as Wire[])], stop, "steady");
+
+const RESONANCE = sweep(example("ac/03-rlc-resonance", "Resonance",
+  [part("V1", 0, 4, 1, "0 AC 1"), part("R1", 5, 0, 0, "10"), part("L1", 11, 0, 0, "1m"), part("C1", 16, 4, 1, "1u"),
+    part("G1", 8, 9)],
+  [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 9, 0], [13, 0, 16, 0], [16, 0, 16, 2], [0, 6, 0, 8], [0, 8, 16, 8],
+    [16, 6, 16, 8], [8, 8, 8, 9]]), "100", "1meg");
+
+const RADIO_FILTER = sweep(example("ac/08-butterworth-ladder", "Fifth-order radio filter",
+  [part("V1", 0, 4, 1, "0 AC 2"), part("R1", 4, 0, 0, "50"), part("C1", 8, 4, 1, "1.967n"), part("L1", 12, 0, 0, "12.88u"),
+    part("C2", 16, 4, 1, "6.366n"), part("L2", 20, 0, 0, "12.88u"), part("C3", 24, 4, 1, "1.967n"), part("R2", 30, 4, 1, "50"), part("G1", 16, 9)],
+  [[0, 2, 0, 0], [0, 0, 2, 0], [6, 0, 10, 0], [8, 0, 8, 2], [14, 0, 18, 0], [16, 0, 16, 2], [22, 0, 30, 0], [24, 0, 24, 2],
+    [30, 0, 30, 2], [0, 6, 0, 8], [8, 6, 8, 8], [16, 6, 16, 8], [24, 6, 24, 8], [30, 6, 30, 8], [0, 8, 30, 8], [16, 8, 16, 9]]), "10k", "100meg");
+
+/** A transistor between a supply V1 and ground, with a source at its input. */
+const transistorTest = (input: Part, transistor: string, model: string): Example =>
+  example("", "", [part("V1", 14, 7, 1, "5"), input, part(transistor, 8, 8, 0, model), part("G1", 8, 15)],
+    [[0, 8, 6, 8], [0, 8, 0, 9], [0, 13, 0, 14], [8, 3, 8, 6], [8, 3, 14, 3], [14, 3, 14, 5], [14, 9, 14, 14], [8, 10, 8, 14], [0, 14, 14, 14], [8, 14, 8, 15]]);
 
 export const EXAMPLES: readonly Example[] = [
   example("circuits/01-divider", "Voltage divider",
@@ -233,21 +255,13 @@ export const EXAMPLES: readonly Example[] = [
     [part("V1", 0, 4, 1, "0 AC 1"), part("C1", 5, 0, 0, "100n"), part("R1", 10, 4, 1, "1k"), part("G1", 5, 9)],
     [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8],
       [5, 8, 5, 9]]), "1", "1meg"),
-  sweep(example("ac/03-rlc-resonance", "Resonance",
-    [part("V1", 0, 4, 1, "0 AC 1"), part("R1", 5, 0, 0, "10"), part("L1", 11, 0, 0, "1m"), part("C1", 16, 4, 1, "1u"),
-      part("G1", 8, 9)],
-    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 9, 0], [13, 0, 16, 0], [16, 0, 16, 2], [0, 6, 0, 8], [0, 8, 16, 8],
-      [16, 6, 16, 8], [8, 8, 8, 9]]), "100", "1meg"),
+  RESONANCE,
   sweep(example("ac/06-twin-t-notch", "Twin-T notch filter",
     [part("V1", 0, 7, 1, "0 AC 1"), part("R1", 7, 0, 0, "10k"), part("R2", 15, 0, 0, "10k"), part("C3", 11, 3, 1, "20n"),
       part("C1", 7, 8, 0, "10n"), part("C2", 15, 8, 0, "10n"), part("R3", 11, 11, 1, "5k"), part("G1", 11, 15), part("G2", 11, 6)],
     [[0, 5, 0, 4], [0, 4, 4, 4], [4, 0, 4, 8], [4, 0, 5, 0], [4, 8, 5, 8], [9, 0, 13, 0], [11, 0, 11, 1], [11, 5, 11, 6],
       [9, 8, 13, 8], [11, 8, 11, 9], [17, 0, 19, 0], [17, 8, 19, 8], [19, 0, 19, 8], [11, 13, 11, 15], [0, 9, 0, 14], [0, 14, 11, 14]]), "10", "1meg"),
-  sweep(example("ac/08-butterworth-ladder", "Fifth-order radio filter",
-    [part("V1", 0, 4, 1, "0 AC 2"), part("R1", 4, 0, 0, "50"), part("C1", 8, 4, 1, "1.967n"), part("L1", 12, 0, 0, "12.88u"),
-      part("C2", 16, 4, 1, "6.366n"), part("L2", 20, 0, 0, "12.88u"), part("C3", 24, 4, 1, "1.967n"), part("R2", 30, 4, 1, "50"), part("G1", 16, 9)],
-    [[0, 2, 0, 0], [0, 0, 2, 0], [6, 0, 10, 0], [8, 0, 8, 2], [14, 0, 18, 0], [16, 0, 16, 2], [22, 0, 30, 0], [24, 0, 24, 2],
-      [30, 0, 30, 2], [0, 6, 0, 8], [8, 6, 8, 8], [16, 6, 16, 8], [24, 6, 24, 8], [30, 6, 30, 8], [0, 8, 30, 8], [16, 8, 16, 9]]), "10k", "100meg"),
+  RADIO_FILTER,
   sweep(example("ac/19-sallen-key", "Filter with an op-amp (Sallen-Key)",
     [part("V1", 0, 9, 1, "0 AC 1"), part("R1", 5, 6, 0, "10k"), part("R2", 11, 6, 0, "10k"), part("C1", 14, 0, 0, "22n"),
       part("C2", 16, 9, 1, "11n"), part("X1", 20, 5, 0, OPAMP), part("G1", 7, 13)],
@@ -273,6 +287,29 @@ export const EXAMPLES: readonly Example[] = [
     [[-9, 17, -9, 18], [-9, 17, -7, 17], [-3, 17, -1, 17], [3, 17, 12, 17], [6, 6, 6, 17], [6, 17, 6, 19], [6, 0, 6, 2], [6, 0, 26, 0], [14, 0, 14, 1],
       [14, 5, 14, 6], [10, 8, 12, 8], [10, 8, 10, 9], [14, 10, 14, 15], [14, 19, 14, 20], [14, 19, 20, 19], [20, 19, 20, 20], [26, 0, 26, 11],
       [26, 15, 26, 26], [-9, 22, -9, 26], [6, 23, 6, 26], [14, 24, 14, 26], [20, 24, 20, 26], [-9, 26, 26, 26], [10, 26, 10, 27]]), "10", "1g"),
+  repeated("sweeps/04-npn-curves", "Sweep: the curves of a transistor", transistorTest(part("I1", 0, 11, 3, "10u"), "Q1", NPN),
+    { along: "V1", from: "0", to: "10", curves: "values", of: "I1", values: "10u 20u 30u 40u 50u", show: "I(Q1.c)" }),
+  repeated("sweeps/05-nmos-curves", "Sweep: the curves of a MOSFET", transistorTest(part("V2", 0, 11, 1, "2"), "M1", "VTO=1.5 KP=1m LAMBDA=0.02"),
+    { along: "V1", from: "0", to: "10", curves: "values", of: "V2", values: "1 2.5 3.5 4.5", show: "I(M1.d)" }),
+  repeated("sweeps/02-load-power", "Sweep: which load takes the most power", example("", "",
+    [part("V1", 0, 4, 1, "12"), part("R1", 5, 0, 0, "50"), part("R2", 10, 4, 1, "50"), part("G1", 5, 9)],
+    [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8], [5, 8, 5, 9]]),
+    { along: "R2", from: "5", to: "205", show: "P(R2)" }),
+  repeated("sweeps/09-cmos-inverter", "Sweep: where an inverter switches", example("", "",
+    [part("V1", 18, 7, 1, "5"), part("V2", 0, 10, 1, "0"), pmos("M2", 10, 3, 0, "VTO=-1 KP=200u LAMBDA=0.02"), part("M1", 10, 11, 0, "VTO=1 KP=200u LAMBDA=0.02"), part("G1", 10, 15)],
+    [[10, 0, 18, 0], [10, 0, 10, 1], [18, 0, 18, 5], [10, 5, 10, 9], [10, 7, 13, 7], [6, 3, 8, 3], [6, 3, 6, 11], [6, 11, 8, 11], [0, 7, 6, 7], [0, 7, 0, 8],
+      [0, 12, 0, 14], [10, 13, 10, 14], [10, 14, 10, 15], [18, 9, 18, 14], [0, 14, 18, 14]]),
+    { along: "V2", from: "0", to: "5", show: "V(n3)" }),
+  repeated("sweeps/11-schmitt-trigger-up", "Sweep: a circuit with a memory", example("", "",
+    [part("V1", 0, 4, 1, "0"), part("X1", 8, 3, 0, OPAMP), part("R1", 6, 12, 1, "10k"), part("R2", 8, 9, 0, "10k"), part("G1", 3, 16)],
+    [[0, 2, 6, 2], [6, 4, 6, 10], [10, 3, 10, 9], [10, 3, 13, 3], [0, 6, 0, 15], [0, 15, 6, 15], [6, 14, 6, 15], [3, 15, 3, 16]]),
+    { along: "V1", from: "-10", to: "10", show: "V(n3)" }),
+  repeated("sweeps/06-rc-charging-capacitors", "Sweep: four capacitors charging", rc("", "", "5", "1u", "5m"),
+    { curves: "values", of: "C1", values: "220n 470n 1u 2.2u", show: "V(n2)" }),
+  repeated("sweeps/07-rlc-resonance-resistors", "Sweep: resonance with five resistors", RESONANCE,
+    { curves: "values", of: "R1", values: "2 5 10 31.6 100", show: "V(n3)" }),
+  repeated("sweeps/15-butterworth-tolerance", "Tolerance: a radio filter from real parts", RADIO_FILTER,
+    { curves: "tolerance", R: "", C: "5", L: "5", show: "V(n4)" }, { from: "500k", to: "1.5meg" }),
   example("errors/parallel-sources", "Mistake: sources in parallel",
     [part("V1", 0, 4, 1, "5"), part("V2", 6, 4, 1, "5"), part("R1", 12, 4, 1, "1k"), part("G1", 6, 9)],
     [[0, 2, 0, 0], [0, 0, 12, 0], [6, 0, 6, 2], [12, 0, 12, 2], [0, 6, 0, 8], [0, 8, 12, 8], [6, 6, 6, 8], [6, 8, 6, 9],

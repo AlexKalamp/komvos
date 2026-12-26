@@ -1,6 +1,7 @@
 // Saved circuits: the text in files and browser storage, and the short form in
 // links. Files and links may come from anyone, so everything is checked.
 import { type Analysis, DC, type Drawing, type Kind, KINDS, type Part, type Wire, letterOf, normalise } from "./drawing";
+import { NO_SWEEP, type SweepSettings, sweepOf } from "./sweep";
 import { parseValue, valueProblem } from "./value";
 
 const LIMITS = { bytes: 1_000_000, parts: 1000, wires: 5000, coordinate: 1000, title: 80 };
@@ -13,6 +14,7 @@ export function serialise(d: Drawing): string {
     parts: d.parts.map((p) => [p.kind, p.name, p.x, p.y, p.rot, p.value]),
     wires: d.wires,
     ...savedAnalysis(d.analysis),
+    ...savedSweep(sweepOf(d.analysis)),
   });
 }
 
@@ -20,6 +22,28 @@ export function serialise(d: Drawing): string {
 function savedAnalysis({ type, stop, start, from, to }: Analysis): { analysis?: string[] } {
   if (from !== "" || to !== "") return { analysis: [type, stop, start, from, to] };
   return type === "dc" && stop === "" && start === "zero" ? {} : { analysis: [type, stop, start] };
+}
+
+/** Only what differs from the defaults. Older versions of Komvos ignore it. */
+function savedSweep(s: SweepSettings): { sweep?: Partial<SweepSettings> } {
+  const changed = Object.entries(s).filter(([name, value]) => value !== NO_SWEEP[name as keyof SweepSettings]);
+  return changed.length > 0 ? { sweep: Object.fromEntries(changed) } : {};
+}
+
+function readSweep(data: unknown): SweepSettings {
+  need(typeof data === "object" && data !== null && !Array.isArray(data), "This circuit has bad sweep settings.");
+  const out: Record<string, unknown> = { ...NO_SWEEP };
+  for (const [name, value] of Object.entries(data)) {
+    // What a later version may add is left out.
+    if (!Object.hasOwn(NO_SWEEP, name)) continue;
+    need(typeof value === typeof out[name], "This circuit has bad sweep settings.");
+    if (typeof value === "string") need(value.length <= 200, "This circuit has bad sweep settings.");
+    out[name] = value;
+  }
+  const sweep = out as unknown as SweepSettings;
+  need(["one", "values", "tolerance"].includes(sweep.curves) && Number.isInteger(sweep.seed) && sweep.seed >= 0 && sweep.seed < 2 ** 32, "This circuit has bad sweep settings.");
+  // Texts are not checked further: a wrong one is explained beside its box, and never reaches the solver.
+  return sweep;
 }
 
 /** Explains why a stop time cannot be used. */
@@ -99,6 +123,7 @@ export function parseFile(text: string): Drawing {
     need(typeof from === "string" && typeof to === "string" && !sweepProblem(from, to), "This circuit has bad frequency settings.");
     analysis = { type, stop, start, from, to } satisfies Analysis;
   }
+  if (data.sweep !== undefined) analysis = { ...analysis, sweep: readSweep(data.sweep) };
   return normalise({
     analysis,
     title: typeof title === "string" ? title.slice(0, LIMITS.title) : "",

@@ -21,6 +21,9 @@
   --trace-6: light-dark(#008a17, #0aac23);
   --trace-7: light-dark(#6a4ce2, #9887ef);
   --trace-8: light-dark(#ec4647, #eb6263);
+  /* Curves for several values of a part, from the first to the last. */
+  --run-first: light-dark(#74b0f2, #4a7fc4);
+  --run-last: light-dark(#0a2757, #e6f1ff);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -99,10 +102,12 @@ kbd { font: inherit; color: var(--quiet); }
 #stage { flex: 1; }
 #modes { position: absolute; z-index: 1; left: 0.6rem; top: 0.6rem; display: flex; gap: 0.5rem; }
 #analysis { display: flex; }
-#analysis, #show-maths { background: var(--bar); border: 1px solid var(--line); border-radius: 4px; }
+#analysis, #sweep-toggle, #show-maths { background: var(--bar); border: 1px solid var(--line); border-radius: 4px; }
 #modes button[aria-pressed="true"] { background: var(--ink); color: var(--bar); font-weight: 600; }
 
 #lower { display: flex; flex: 0 0 clamp(15rem, 48%, 32rem); min-height: 0; border-top: 1px solid var(--line); }
+/* The settings and curves of a sweep need more room. */
+#lower:has(#sweep:not([hidden])) { flex-basis: clamp(15rem, 56%, 38rem); }
 #lower[hidden] { display: none; }
 #plot { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
 #plot[hidden] { display: none; }
@@ -113,14 +118,28 @@ kbd { font: inherit; color: var(--quiet); }
 #plot .controls [data-for="ac"] input { width: 6rem; }
 #plot .controls :is(input, select) { color: var(--ink); padding-block: 0.2rem; }
 #plot .controls button { padding-block: 0.2rem; }
-#stop-note:empty { display: none; }
+#plot .controls input.short { width: 4.5rem; }
+#plot .controls input.tiny { width: 3rem; }
+#sweep { display: contents; }
+#sweep[hidden], #stop-note:empty, #sweep-note:empty { display: none !important; }
 #cursor { margin-left: auto; font-weight: 500; }
 #legend { display: flex; flex-wrap: wrap; gap: 0 0.2rem; padding: 0.2rem 0.4rem; max-height: 4.4rem; overflow: auto; flex: none; }
 #legend button { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.4rem; font-size: 0.9rem; color: var(--quiet); }
 #legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--line); }
 #legend button[aria-pressed="true"] { color: var(--ink); }
+#legend.one i { display: none; }
+#legend.one button[aria-pressed="true"] { font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--ink); }
 #legend .reading { display: none; font-weight: 600; }
 #legend button[aria-pressed="true"] .reading { display: inline; }
+#key { display: flex; flex-wrap: wrap; gap: 0 0.2rem; padding: 0 0.4rem 0.2rem; max-height: 4.4rem; overflow: auto; flex: none; font-size: 0.9rem; }
+#key[hidden] { display: none; }
+#key button { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.4rem; }
+#key button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+#key i { width: 14px; height: 3px; border-radius: 2px; }
+#key .reading { font-weight: 600; }
+#key p { margin: 0.15rem 0.4rem; color: var(--quiet); }
+#key p span { margin-right: 0.9rem; }
+#key b { color: var(--ink); font-weight: 600; }
 #waves { flex: 1; min-height: 0; width: 100%; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 #waves:focus { outline: none; }
 [data-keyboard] #waves:focus { outline: 2px solid var(--low); outline-offset: -2px; }
@@ -131,6 +150,9 @@ kbd { font: inherit; color: var(--quiet); }
 .rule.minor { opacity: 0.3; }
 .rule.zero { opacity: 1; stroke: var(--quiet); }
 .trace { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trace.selected { stroke-width: 3.2; }
+.trace.loose { stroke-width: 1; opacity: 0.35; }
+.reach { stroke: var(--trace-1); stroke-width: 5; opacity: 0.5; }
 .cursor { stroke: var(--ink); stroke-width: 1; }
 .interval { fill: var(--ink); opacity: 0.08; }
 .point { stroke: var(--bar); stroke-width: 2; }
@@ -184,9 +206,12 @@ footer.bad { font-weight: 500; }
   main:has(#lower:not([hidden])) #panel { max-height: none; }
   #lower:not([hidden]) { display: block; }
   #plot { height: 23rem; }
+  #plot:has(#sweep:not([hidden])) { height: 34rem; }
   #plot:not([hidden]) + #maths { border-left: 0; border-top: 1px solid var(--line); }
   #centre:has(#lower:not([hidden])) #stage { flex: none; height: 17rem; }
   #plot .controls input { width: 9.5rem; }
+  #modes { left: 0.4rem; right: 0.4rem; gap: 0.3rem; }
+  #modes button { padding-inline: 0.45rem; }
   header { padding-inline: 0.5rem; }
   header button { padding-inline: 0.5rem; }
 }
