@@ -9,6 +9,7 @@
 #include "komvos/ac.hpp"
 #include "komvos/dc.hpp"
 #include "komvos/explain.hpp"
+#include "komvos/sweep.hpp"
 #include "komvos/transient.hpp"
 #include "komvos/value.hpp"
 
@@ -18,6 +19,8 @@ EMSCRIPTEN_DECLARE_VAL_TYPE(JsDcResult);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsTransientResult);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsAcResult);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsEquations);
+EMSCRIPTEN_DECLARE_VAL_TYPE(JsRuns);
+EMSCRIPTEN_DECLARE_VAL_TYPE(JsDcSweepResult);
 
 namespace {
 
@@ -82,22 +85,33 @@ val to_js(const std::vector<std::vector<komvos::Complex>>& signals) {
     return to_js(all);
 }
 
-// A .tran line overrides the other two. A stop of 0 lets the solver choose.
+// Reads a netlist and gives it the part values of one of its runs. See komvos/sweep.hpp.
+komvos::ParseResult parse_run(const std::string& netlist, double run) {
+    komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+    if (!parsed.ok()) return parsed;
+    const auto all = komvos::runs(parsed);
+    parsed.circuit = komvos::with_run(parsed.circuit, all.at(static_cast<std::size_t>(run)));
+    return parsed;
+}
+
+// A .tran line overrides the other two. A stop of 0 lets the solver choose, for all runs together.
 komvos::TransientSettings transient_settings(const komvos::ParseResult& parsed, double stop, bool steady) {
     komvos::TransientSettings settings;
     if (const auto from_netlist = komvos::transient_settings(parsed)) {
         settings = *from_netlist;
     } else {
-        settings.stop = stop == 0.0 ? komvos::suggest_stop_time(parsed.circuit) : stop;
+        settings.stop = stop == 0.0 ? komvos::suggest_stop_time(parsed.circuit, komvos::runs(parsed)) : stop;
         settings.start = steady ? komvos::Start::SteadyState : komvos::Start::InitialConditions;
     }
     settings.max_points = 200'000;    // a few seconds
-    settings.max_values = 5'000'000;  // 40 MB, copied once on its way to the page
+    // 40 MB, copied once on its way to the page. Several runs share twice that.
+    const std::size_t count = komvos::runs(parsed).size();
+    settings.max_values = count == 1 ? 5'000'000 : 10'000'000 / count;
     return settings;
 }
 
-JsAcResult solve_ac(const std::string& netlist, double start, double stop) {
-    const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+JsAcResult solve_ac(const std::string& netlist, double start, double stop, double run) {
+    const komvos::ParseResult parsed = parse_run(netlist, run);
     komvos::AcResult r;
     if (!parsed.ok()) {
         r.diagnostics = parsed.errors;
@@ -170,28 +184,31 @@ JsEquations to_js(const komvos::Equations& e) {
 }
 
 template <class Explain>
-JsEquations explain(const std::string& netlist, Explain&& how) {
-    const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+JsEquations explain(const std::string& netlist, double run, Explain&& how) {
+    const komvos::ParseResult parsed = parse_run(netlist, run);
     if (parsed.ok()) return to_js(how(parsed));
     komvos::Equations failed;
     failed.diagnostics = parsed.errors;
     return to_js(failed);
 }
 
-JsEquations explain_dc(const std::string& netlist) {
-    return explain(netlist, [](const auto& parsed) { return komvos::explain_dc(parsed.circuit); });
+// value: of what a .dc line sweeps, to look at one point of it. It is reached as in the sweep.
+JsEquations explain_dc(const std::string& netlist, double value, double run) {
+    return explain(netlist, run, [&](const auto& parsed) {
+        return parsed.dc ? komvos::explain_dc_sweep(parsed.circuit, *parsed.dc, value) : komvos::explain_dc(parsed.circuit);
+    });
 }
-JsEquations explain_ac(const std::string& netlist, double frequency) {
-    return explain(netlist, [&](const auto& parsed) { return komvos::explain_ac(parsed.circuit, frequency); });
+JsEquations explain_ac(const std::string& netlist, double frequency, double run) {
+    return explain(netlist, run, [&](const auto& parsed) { return komvos::explain_ac(parsed.circuit, frequency); });
 }
-JsEquations explain_transient(const std::string& netlist, double stop, bool steady, double time) {
-    return explain(netlist, [&](const auto& parsed) {
+JsEquations explain_transient(const std::string& netlist, double stop, bool steady, double time, double run) {
+    return explain(netlist, run, [&](const auto& parsed) {
         return komvos::explain_transient(parsed.circuit, transient_settings(parsed, stop, steady), time);
     });
 }
 
-JsTransientResult solve_transient(const std::string& netlist, double stop, bool steady) {
-    const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+JsTransientResult solve_transient(const std::string& netlist, double stop, bool steady, double run) {
+    const komvos::ParseResult parsed = parse_run(netlist, run);
     komvos::TransientResult r;
     komvos::TransientSettings settings;
     if (!parsed.ok()) {
@@ -246,6 +263,43 @@ JsDcResult solve_dc(const std::string& netlist) {
     return JsDcResult(out);
 }
 
+JsDcSweepResult solve_dc_sweep(const std::string& netlist, double run) {
+    const komvos::ParseResult parsed = parse_run(netlist, run);
+    komvos::DcSweepResult r;
+    if (!parsed.ok()) r.diagnostics = parsed.errors;
+    else if (parsed.dc) r = komvos::solve_dc_sweep(parsed.circuit, *parsed.dc);
+    val out = val::object();
+    out.set("status", std::string(to_string(r.status)));
+    out.set("diagnostics", to_js(r.diagnostics));
+    out.set("values", to_js(r.values));
+    out.set("failed", static_cast<double>(r.failed));
+    out.set("nodes", to_js(r.nodes));
+    out.set("voltages", to_js(r.voltages));
+    out.set("parts", to_js(r.parts));
+    out.set("currents", to_js(r.currents));
+    out.set("estimatedError", r.estimated_error);
+    return JsDcSweepResult(out);
+}
+
+JsRuns list_runs(const std::string& netlist) {
+    const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+    std::vector<std::string> names;
+    std::vector<double> values;
+    std::size_t count = 1;
+    if (parsed.ok()) {
+        const auto all = komvos::runs(parsed);
+        count = all.size();
+        for (const auto& [target, value] : all.back().values) names.push_back(target.name);
+        for (const auto& run : all)
+            for (const auto& [target, value] : run.values) values.push_back(value);
+    }
+    val out = val::object();
+    out.set("count", static_cast<double>(count));
+    out.set("names", to_js(names));
+    out.set("values", to_js(values));
+    return JsRuns(out);
+}
+
 }  // namespace
 
 EMSCRIPTEN_BINDINGS(komvos) {
@@ -288,7 +342,7 @@ EMSCRIPTEN_BINDINGS(komvos) {
   voltageError: number;
   currentError: number;
 })");
-    emscripten::function("solveTransient(netlist, stop, steady)", &solve_transient);
+    emscripten::function("solveTransient(netlist, stop, steady, run)", &solve_transient);
 
     // Amplitude and phase as complex numbers: signal i at frequency f has its real
     // part at 2 * (i * frequencies.length + f), and its imaginary part next to it.
@@ -303,7 +357,27 @@ EMSCRIPTEN_BINDINGS(komvos) {
   currents: Float64Array<ArrayBuffer>;
   estimatedError: number;
 })");
-    emscripten::function("solveAc(netlist, start, stop)", &solve_ac);
+    emscripten::function("solveAc(netlist, start, stop, run)", &solve_ac);
+
+    // A DC sweep, for a netlist with a .dc line. Signals as in a transient. NaN where there is no answer.
+    emscripten::register_type<JsDcSweepResult>("DcSweepResult", R"({
+  status: "solved" | "warning" | "failed";
+  diagnostics: { severity: "error" | "warning"; code: string; message: string; line: number; parts: string[]; nodes: string[] }[];
+  values: Float64Array<ArrayBuffer>;
+  failed: number;
+  nodes: string[];
+  voltages: Float64Array<ArrayBuffer>;
+  parts: string[];
+  currents: Float64Array<ArrayBuffer>;
+  estimatedError: number;
+})");
+    emscripten::function("solveDcSweep(netlist, run)", &solve_dc_sweep);
+
+    // The runs that a .step or .mc line asks for; one without. The functions here take the number of a
+    // run, from 0. values holds names.length numbers per run, but none for the first run of .mc, in which
+    // every part is as given.
+    emscripten::register_type<JsRuns>("Runs", R"({ count: number; names: string[]; values: Float64Array<ArrayBuffer> })");
+    emscripten::function("listRuns(netlist)", &list_runs);
 
     // The equations A x = b behind an answer. See komvos/explain.hpp. Entry k adds
     // entryValues[2k] + j entryValues[2k + 1] at a row and column; the column after
@@ -328,7 +402,7 @@ EMSCRIPTEN_BINDINGS(komvos) {
   step: number;
   trapezoidal: boolean;
 })");
-    emscripten::function("explainDc(netlist)", &explain_dc);
-    emscripten::function("explainAc(netlist, frequency)", &explain_ac);
-    emscripten::function("explainTransient(netlist, stop, steady, time)", &explain_transient);
+    emscripten::function("explainDc(netlist, value, run)", &explain_dc);
+    emscripten::function("explainAc(netlist, frequency, run)", &explain_ac);
+    emscripten::function("explainTransient(netlist, stop, steady, time, run)", &explain_transient);
 }

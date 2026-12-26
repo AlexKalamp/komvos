@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include "komvos/explain.hpp"
+#include "komvos/sweep.hpp"
 
 using namespace komvos;
 using Catch::Matchers::WithinAbs;
@@ -131,5 +132,19 @@ TEST_CASE("equations that cannot be solved give the reason only") {
         CHECK(e.entries.empty());
         CHECK(e.solution.empty());
         CHECK_FALSE(e.diagnostics.empty());
+    }
+}
+
+TEST_CASE("one point of a sweep is explained in the state that the sweep is in") {
+    // At 0 V a Schmitt trigger can be in either state. Which one depends on where the input came from.
+    const std::string circuit = "V1 in 0 0\nR1 p 0 10k\nR2 p out 10k\nX1 p in out U\n.model U OPAMP(GAIN=1meg LOW=-15 HIGH=15)\n";
+    for (const auto& [line, expected] : {std::pair{".dc V1 -10 10 0.5\n", 15.0}, {".dc V1 10 -10 -0.5\n", -15.0}}) {
+        const auto parsed = parse_netlist(circuit + line);
+        const Equations e = explain_dc_sweep(parsed.circuit, *parsed.dc, 0.1);  // nearest to 0
+        REQUIRE(e.status == Status::Solved);
+        for (std::size_t i = 0; i < e.unknowns.size(); ++i) {
+            if (e.unknowns[i].name == "in") CHECK(e.solution[i].real() == 0.0);
+            if (e.unknowns[i].name == "out") CHECK_THAT(e.solution[i].real(), Catch::Matchers::WithinRel(expected, 1e-6));
+        }
     }
 }

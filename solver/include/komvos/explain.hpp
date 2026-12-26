@@ -47,6 +47,9 @@ struct Equations {
 };
 
 Equations explain_dc(const Circuit& circuit, const DcSettings& settings = {});
+// The point of a DC sweep nearest to the value, reached through the points before it. So the iterations
+// start from the last answer, and a circuit with a memory is in the same state as in the sweep.
+Equations explain_dc_sweep(const Circuit& circuit, const DcCommand& sweep, double value, const DcSettings& settings = {});
 Equations explain_ac(const Circuit& circuit, double frequency, const DcSettings& settings = {});
 // The first step that ends at the given time or later, found by running again.
 Equations explain_transient(const Circuit& circuit, const TransientSettings& settings, double time);

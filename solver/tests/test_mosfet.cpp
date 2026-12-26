@@ -300,3 +300,16 @@ TEST_CASE("the equations of a MOSFET, as shown to people") {
     CHECK(named);
     for (double s : sum) CHECK_THAT(s, WithinAbs(0.0, 1e-12));
 }
+
+TEST_CASE("a weak gate network beside a strong transistor is not refused for a little rounding") {
+    // Found by validation/random_sweeps.py. Elimination solves the gate's row with that of the transistor,
+    // which is 2000 times larger, and left 4e-16 A in it. Refinement takes that away.
+    const std::string circuit =
+        "V1 vdd 0 12\nR0 n0 0 760658\nR1 n0 n5 405.706\nR2 n1 0 34674\nR3 n1 vdd 423.801\nR4 n2 0 12932.5\nR5 n2 n0 222628\n"
+        "R6 n2 n5 29104.9\nR7 n3 0 154733\nR8 n3 n4 9146.45\nR9 n4 0 81704.4\nR10 n4 in 13145.1\nR11 n4 n1 6697.95\n"
+        "R12 n5 0 353186\nR13 n5 n0 196569\nM0 n4 n2 vdd vdd BIGP\n.model BIGP PMOS(VTO=-2 KP=0.02 LAMBDA=0.01)\n";
+    for (const char* volts : {"1.2", "2.6", "4", "4.2"}) {
+        CAPTURE(volts);
+        CHECK(solve_dc(circuit + "V2 in 0 " + volts + "\n").status == Status::Solved);
+    }
+}

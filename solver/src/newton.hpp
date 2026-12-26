@@ -36,6 +36,9 @@ public:
     // with both outputs half way, moves on to a state that lasts and returns true.
     // The members below then describe that one.
     bool leave_balance(const Terms& terms, const std::vector<double>& guess);
+    // After solve() succeeded: solves the last linear equations again with iterative refinement, for the
+    // rare case that elimination mixed rows of very different size and left more than rounding in one.
+    void refine();
 
     Code failure = Code::NoConvergence;
     Terms terms;  // with the tangents filled in
@@ -84,6 +87,7 @@ private:
     const Mna& mna_;
     const NewtonSettings& settings_;
     Devices devices_;
+    std::vector<double> guess_;  // of the last iteration
     std::vector<double> asked_;  // node voltages where plain iteration gave up
 };
 

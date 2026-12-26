@@ -120,8 +120,15 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     const Solution& solution = newton.solution;
     const double largest_voltage = largest_magnitude(solution.volts);
     const double largest_current = largest_magnitude(solution.amperes);
-    Mna::Checks checks = mna.check(newton.matrix, newton.right_side, newton.change, solution, newton.terms,
-                                   settings.equation_tolerance, largest_voltage, largest_current);
+    const auto check = [&] {
+        return mna.check(newton.matrix, newton.right_side, newton.change, solution, newton.terms,
+                         settings.equation_tolerance, largest_voltage, largest_current);
+    };
+    Mna::Checks checks = check();
+    if (!checks.passed) {
+        newton.refine();
+        checks = check();
+    }
     if (!newton.devices().empty()) checks.kcl_error += largest_magnitude(newton.mismatch.total);
     result.equation_error = checks.equation_error;
     result.kcl_error = checks.kcl_error;

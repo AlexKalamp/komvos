@@ -51,8 +51,14 @@ bool Newton::solve_by_settling(const Terms& base, const std::vector<double>& gue
     return settle(base, guess);
 }
 
+void Newton::refine() {
+    change = lu.solve_refined(matrix, right_side.values);
+    solution = mna_.unpack(guess_, change, terms);
+}
+
 bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::vector<double> at) {
     terms = base;
+    guess_ = guess;
     std::vector<double> before;  // node voltages of the previous iteration
     double last_change = INFINITY;
     std::vector<char> turned(at.size(), false);

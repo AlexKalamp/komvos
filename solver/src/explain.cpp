@@ -1,3 +1,4 @@
+#include "komvos/sweep.hpp"
 #include "komvos/explain.hpp"
 
 #include <algorithm>
@@ -87,6 +88,22 @@ Equations explain_dc(const Circuit& circuit, const DcSettings& settings) {
     Capture capture;
     DcResult r = solve_dc(circuit, settings, &capture);
     return from_capture(circuit, capture, r.status, std::move(r.diagnostics));
+}
+
+Equations explain_dc_sweep(const Circuit& circuit, const DcCommand& sweep, double value, const DcSettings& settings) {
+    const std::vector<double> values = sweep_values(sweep, DcSweepSettings{}.max_points);
+    std::vector<double> volts;  // of the last answer
+    double nearest = INFINITY;
+    for (double v : values) nearest = std::min(nearest, std::abs(v - value));
+    for (double v : values) {
+        Circuit now = circuit;
+        set_value(now, sweep.target, v);
+        Capture capture;
+        DcResult r = solve_dc(now, settings, &capture, volts);
+        if (std::abs(v - value) == nearest) return from_capture(now, capture, r.status, std::move(r.diagnostics));
+        volts = capture.solution.volts;
+    }
+    return {};
 }
 
 Equations explain_transient(const Circuit& circuit, const TransientSettings& settings, double time) {
