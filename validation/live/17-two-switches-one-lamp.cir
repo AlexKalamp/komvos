@@ -1,0 +1,17 @@
+* Either switch turns the lamp on or off, as on a staircase: an XOR gate and an LED
+V1 vcc 0 5
+S1 vcc a OPEN
+R1 a 0 10k
+S2 vcc b OPEN
+R2 b 0 10k
+U1 a b y either
+R3 y k 220
+D1 k 0 led
+.model either XOR(VDD=5 ROUT=50 TD=10n)
+.model led D(IS=1e-18 N=1.8 RS=4)
+.tran 1u 50u
+.change 10u S1=CLOSED
+.change 20u S2=CLOSED
+.change 30u S1=OPEN
+.change 40u S2=OPEN
+.end
