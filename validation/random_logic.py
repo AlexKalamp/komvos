@@ -102,8 +102,13 @@ def check(seed):
     for node, values in ours["voltages"].items():
         a = [t for t in crossings(ours["times"], values, high / 2) if t > SETTLED]
         b = [t for t in crossings(waves["time"], waves[f"v({node.lower()})"], high / 2) if t > SETTLED]
-        # One right at the end may be on either side of it.
-        a, b = ([t for t in x if t < STOP - 2 * LIMIT] for x in (a, b))
+        # Leave out what comes right at the end. A crossing just there may be on either side of the line for one of the two
+        # simulators, so the last one is left out if only one of them has it and it is that close.
+        end = STOP - 2 * LIMIT
+        a, b = ([t for t in x if t < end] for x in (a, b))
+        longer = max(a, b, key=len)
+        if abs(len(a) - len(b)) == 1 and longer[-1] > end - LIMIT:
+            longer.pop()
         if len(a) != len(b):
             first = next((x for x, y in zip(a, b) if abs(x - y) > LIMIT), "the end")
             return float("inf"), f"{len(a)} crossings at {node}, {len(b)} in ngspice, from {first}", circuit, 0
