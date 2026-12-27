@@ -29,6 +29,7 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 14-buck-load-step | solved | 4881 | | | | no formula |
 | 15-schmitt-with-a-clear-start | solved | 485 | | | | no formula |
 | 16-switch-counts | warning | 873 | | | | no formula |
+| 17-two-switches-one-lamp | solved | 93 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -54,5 +55,6 @@ own points, as on the plot. Within 0.01% of the run around a change, and everywh
 | 14-buck-load-step | solved | 4881 | 6608 | 0.043% | V(x) at 0.000179 s | pass |
 | 15-schmitt-with-a-clear-start | solved | 485 | 2952 | 2.8e-05% | I(v1) at 0.00175 s | pass |
 | 16-switch-counts | warning | 873 | 4008 | 9e-05% | I(v1) at 0.00696 s | pass |
+| 17-two-switches-one-lamp | solved | 93 | 2970 | 3.2e-05% | V(k) at 1e-05 s | pass |
 
 Known miss, 13-schmitt-by-hand: with 0 V everywhere, this circuit starts exactly on its balance point, like a pencil on its tip. ngspice stays there, with 0 V at the output, until the first change at 0.5 ms pushes it off. Komvos lets it fall to one side at once, as the noise in a real one would. From 0.6 ms on, both agree. 15-schmitt-with-a-clear-start is the same circuit without this choice at the start. It was added after this result was seen.
