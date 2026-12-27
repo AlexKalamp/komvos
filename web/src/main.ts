@@ -261,12 +261,14 @@ function solve(job: Job, key: string, plan: SweepPlan | undefined): void {
 }
 
 function explain(job: Job, key: string, value: number, run: number, { at, which }: { at: string; which: string }): void {
+  const { title } = history.present;
   explaining = true;
   explainer ??= new Solver();
   explainer.explain(job, { at: value, run }).then(
     (equations) => {
       explained = equations.status === "failed" ? { key, problem: "There are no equations to show here." }
-        : { key, about: { equations, mode: job.ac ? "ac" : job.transient ? "transient" : "dc", at, which } };
+        : { key, about: { equations, mode: job.ac ? "ac" : job.transient ? "transient" : "dc", at, which,
+          netlist: job.netlist, title, frequency: job.ac ? value : 0 } };
     },
     (error: unknown) => { explained = { key, problem: `The solver stopped: ${error instanceof Error ? error.message : String(error)}` }; },
   ).finally(() => {

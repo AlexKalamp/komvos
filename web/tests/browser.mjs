@@ -849,6 +849,67 @@ const checks = {
     assert.equal(await page.locator("#lower").isVisible(), false);
   },
 
+  async "step by step: read, copied as LaTeX, and kept while the answer changes"() {
+    const { page, says, example } = await visit();
+    await example("Voltage divider");
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.locator("#matrix").waitFor();
+    await page.getByRole("button", { name: "Step by step" }).click();
+    const step = (title) => page.locator("#steps li", { has: page.locator("h2", { hasText: title }) });
+    await step("The general formula").waitFor();
+    assert.equal(await page.locator("#matrix").count(), 0);
+    // The browser draws a fraction: what is over the line is above what is under it.
+    const [over, under] = await step("The general formula").locator("mfrac").last().evaluate((f) => [...f.children].map((c) => c.getBoundingClientRect().bottom));
+    assert.ok(over < under, "the fraction is not drawn as one");
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    await step("The general formula").getByRole("button", { name: "Copy LaTeX" }).click();
+    await step("The general formula").getByText("Copied").waitFor();
+    assert.equal(await clipboard(), "\\[\n\\begin{aligned}\n\\frac{V_{\\mathrm{n2}}}{V_{1}} &= \\frac{R_{2}}{R_{1} + R_{2}}\n\\end{aligned}\n\\]");
+    await page.getByRole("button", { name: "Copy all as LaTeX" }).click();
+    await page.getByRole("button", { name: "Copied" }).first().waitFor();
+    const all = await clipboard();
+    assert.match(all, /^% Made by Komvos\. Needs \\usepackage\{amsmath\}\nVoltage divider\./);
+    assert.equal(all.match(/\\paragraph/g).length, await page.locator("#steps li").count());
+    if (shots) await page.screenshot({ path: `${shots}/steps-dc.png` });
+
+    // The steps follow an edit, and another moment or frequency.
+    await page.locator('[data-part="R1"]').click();
+    await page.locator("#value").fill("3k");
+    await step("Solve it").locator("math", { hasText: /=5V$/ }).waitFor();
+    await example("Charging a capacitor");
+    await page.locator("#maths", { hasText: "One time step of the solver, which ends at 5 ms" }).waitFor();
+    await step("Replace the change over time by a step").waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/steps-transient.png` });
+    await example("Low-pass filter");
+    await page.locator("#maths", { hasText: "At 1 kHz." }).waitFor();
+    await step("The general formula").getByRole("button").click();
+    await step("The general formula").getByText("Copied").waitFor();
+    assert.match(await clipboard(), /1 \+ \\mathrm\{j\} \\omega R_\{1\} C_\{1\}/);
+    if (shots) await page.screenshot({ path: `${shots}/steps-ac.png` });
+
+    // Where copying is blocked, the text appears, selected.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("blocked")); });
+    await step("The general formula").getByRole("button").click();
+    await page.locator("#latex").waitFor();
+    assert.match(await page.evaluate(() => { const t = document.activeElement; return t.value.slice(t.selectionStart, t.selectionEnd); }), /omega R/);
+    await page.getByRole("button", { name: "Table", exact: true }).click();
+    await page.locator("#matrix").waitFor();
+    await says("Solved at");
+  },
+
+  async "step by step on a phone, in the dark"() {
+    const { page, says, example } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
+    await example("Resonance");
+    await says("Solved at");
+    await page.getByRole("button", { name: "Show the maths" }).tap();
+    await page.getByRole("button", { name: "Step by step" }).tap();
+    await page.locator("#steps li").nth(5).waitFor();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    await page.locator("#steps li").nth(2).scrollIntoViewIfNeeded();
+    if (shots) await page.screenshot({ path: `${shots}/steps-phone.png` });
+  },
+
   async "the maths of diodes and transistors shows Newton's rounds"() {
     const { page, example, says } = await visit({ width: 1440, height: 900 });
     await example("Common-emitter");

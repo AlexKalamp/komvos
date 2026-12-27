@@ -207,6 +207,20 @@ input[type="range"] { padding: 0; vertical-align: middle; accent-color: var(--in
 #maths table { border-collapse: collapse; }
 #maths :is(th, td) { padding: 0.1rem 0.5rem; text-align: right; white-space: nowrap; font-weight: 400; }
 #maths thead th { color: var(--quiet); border-bottom: 1px solid var(--line); }
+#maths-view { display: inline-flex; margin-bottom: 0.6rem; border: 1px solid var(--line); border-radius: 4px; }
+#maths-view button[aria-pressed="true"] { background: var(--ink); color: var(--bar); }
+#steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+#steps li { counter-increment: step; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+#maths .step-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.3rem; }
+#maths .step-head h2 { margin: 0; }
+#maths .step-head h2::before { content: counter(step) ". "; }
+#maths .copy { flex: none; padding: 0.15rem 0.5rem; border: 1px solid var(--line); border-radius: 4px; }
+#maths .lines td { padding: 0.3rem 0; text-align: left; vertical-align: middle; }
+#maths .lines td:first-child { padding-right: 0.9rem; color: var(--quiet); }
+#maths .lines td:first-child:empty { padding: 0; }
+#maths math { font-size: 1.1rem; text-align: left; }
+#maths math[display="block"] { display: block math; margin: 0; width: max-content; }
+#latex { display: block; width: 100%; margin-bottom: 0.6rem; font: 0.8rem/1.4 ui-monospace, monospace; }
 #matrix tr > :first-child { padding-left: 0; text-align: left; }
 #matrix td { padding: 0.1rem 0; }
 #matrix td button { padding: 0.15rem 0.4rem; width: 100%; text-align: right; }
