@@ -251,7 +251,7 @@ describe("on paper", () => {
     expect(worked).toBeGreaterThan(1000);
     expect(spoilt).toBeLessThan(worked / 20);
     expect(formulas).toBeGreaterThan(300);
-  });
+  }, 60_000); // 1,700 analyses take about 3 s, and longer on a busy computer
   test("too many equations: no steps", () => {
     expect(work(`V1 n0 0 1\n${Array.from({ length: 20 }, (_, i) => `R${i} n${i} n${i + 1} 1k`).join("\n")}\nRL n20 0 1k\n`).steps).toEqual([]);
   });

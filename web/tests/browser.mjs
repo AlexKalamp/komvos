@@ -1,6 +1,7 @@
 // Opens the built site in the installed Chrome and uses it like a person would.
 // Run "npm run build" first. Give a word to run only the checks with it in their name.
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { chromium } from "playwright-core";
@@ -12,10 +13,13 @@ const url = "http://localhost:4179/komvos/";
 const browser = await chromium.launch({ channel: "chrome" });
 const shots = process.env.SCREENSHOTS;
 const problems = [];
+/** The visitors of the check that is running, closed when it ends. A page left open keeps its solver, and live mode keeps running. */
+const visitors = new AsyncLocalStorage();
 
 /** A new visitor: empty storage, one page, and helpers to use it. */
 async function visit({ width = 1200, height = 760, link = url, options = {}, prepare = async () => {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, permissions: ["clipboard-read", "clipboard-write"], ...options });
+  visitors.getStore().push(context);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.on("pageerror", (error) => problems.push(String(error)));
@@ -1174,14 +1178,16 @@ try {
   const word = process.argv[2] ?? "", queue = Object.entries(checks).filter(([name]) => name.includes(word));
   await Promise.all(Array.from({ length: Math.min(8, Math.max(4, availableParallelism() >> 1)) }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const [name, check] = next;
+      const [name, check] = next, open = [];
       try {
-        await check();
+        await visitors.run(open, check);
         console.log(`ok: ${name}`);
       } catch (error) {
         ++failed;
-        if (shots) await Promise.all(browser.contexts().flatMap((c) => c.pages()).map((p, i) => p.screenshot({ path: `${shots}/failed-${i}.png` }).catch(() => {})));
+        if (shots) await Promise.all(open.flatMap((c) => c.pages()).map((p, i) => p.screenshot({ path: `${shots}/failed-${i}.png` }).catch(() => {})));
         console.log(`FAILED: ${name}\n  ${String(error.stack).split("\n").filter((l) => !l.includes("node_modules")).slice(0, 14).join("\n  ")}`);
+      } finally {
+        await Promise.all(open.map((context) => context.close()));
       }
     }
   }));
