@@ -1055,3 +1055,78 @@ equations out the way you would on paper, and lets you copy the result into a re
 | MathML, drawn by the browser | No library, works offline, readable by screen readers | Looks slightly different in each browser |
 | Only formulas that were checked with numbers | No wrong formula is shown | The check covers the current values, not every possible one |
 | Our own algebra with letters | Small, and made for circuits | Cannot simplify any formula you like, as a full algebra program can |
+
+## After version 1: digital parts
+
+Gates, flip-flops, a counter and the 555 timer can now be mixed with every other part. A gate can light an LED, switch a transistor or a
+relay, and read the slow voltage of a capacitor.
+
+### The model
+
+| Part of a chip | How it behaves |
+|---|---|
+| Input | Counts as 1 above half the supply. It takes no current |
+| Output | A voltage (0 V or the supply) behind a small resistance, 50 Ω at first |
+| Delay | After an input changes, the output answers 10 ns later. If the input goes back sooner, the output never moves |
+
+You can set the supply, the resistance and the delay. The Schmitt inverter has two levels, a third and two thirds of the supply, so noise cannot make
+it flicker. Flip-flops and the counter act when the clock rises, and start at 0.
+
+**The 555** is built from its real insides: three equal resistors that divide the supply, two comparators, a memory, and switches for its output and its
+discharge pin. So its supply and control pins work as on the real chip.
+
+### How logic and voltages meet (`logic.cpp`)
+
+The equations know nothing about 0 and 1. For them an output is a voltage and a resistor. A separate piece of code watches the voltages and decides when an
+output switches. In a transient it goes like this:
+
+1. The solver takes a step as usual.
+2. **Did an input cross its level during that step?** If so, the solver goes back and takes a shorter step that ends just at the crossing.
+3. The chip works out its new output and plans the change for one delay later.
+4. The solver lands exactly on that moment, switches the output, and starts again with very short steps, as after a switch flips.
+
+Going back matters. If the crossing were only noticed at the end of the step, every gate would be a little late, and in a ring of gates the lateness adds up.
+ngspice does it that way.
+
+### At rest (DC)
+
+Without time, the solver looks for a state in which nothing wants to change: solve the voltages, update the gates, and repeat. There are three outcomes:
+
+- **One state:** that is the answer.
+- **More than one,** as in a latch. It is solved from two different starts. If they end differently, you get one of the two, with a warning.
+- **None,** as in an inverter that feeds itself. You get a message that names the chips and suggests a transient. No numbers are shown.
+
+### On the site
+
+- Each logic pin shows its **0 or 1** on the drawing, and a counter shows its number.
+- **The timing diagram** has one row for each signal, as on a logic analyser. What comes from outside is at the top, then the outputs of each chip.
+  **Curves** still shows the voltages.
+- Both also work in live mode: click a switch and watch the lamp and the diagram follow.
+- **Show the maths** draws each output as a source and a resistance, and says so in a step of its own.
+
+### Can it be trusted?
+
+- 20 new validation circuits, chosen before their results were seen: 3 for DC, 15 over time and 2 in live mode.
+- Exact formulas for the oscillators. The period of the 555 agrees with them, delay included.
+- 200 randomly wired logic circuits against ngspice. Of these, 193 were compared: 18,809 times at which a signal crosses half the supply. None was more than
+  1.4 ns apart. The other 7 reset a flip-flop just while it answers its clock, which the two programs treat differently.
+- The native and browser builds switch at the same times, within a hundredth of a nanosecond.
+- **Four circuits miss against ngspice,** and the tables say why. Two differ only in the first 100 ns, because ngspice starts every output at 0. One starts
+  exactly on a threshold. In the fourth, ngspice's lateness adds up around a ring: its half period is 251.415 ns, ours 251.379 ns, and the exact one 251.380 ns.
+
+### What it does not do
+
+- Real gates have a small gap around their level, and delays that differ from piece to piece. Ours do not.
+- Gates take no current from a supply. The 555 has supply pins, but does not show what it needs to run.
+- A real flip-flop may start at 0 or at 1. Ours starts at 0. If its data changes at the very moment of the clock, a real one can hesitate. Ours never does.
+- In AC a logic output is a fixed voltage. Sweeps and AC show no 0 and 1 on the drawing.
+- No converters, displays, memories or truth tables.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Behave like a real chip, not like pure 0 and 1 | Logic and analogue parts mix freely | Slower than a purely digital simulator, so not for thousands of gates |
+| Go back to each crossing | Times are right, also in long chains | More steps |
+| No supply pins on gates | Drawings stay simple | Cannot show what happens when a supply drops, except with the 555 |
+| Start flip-flops at 0 | The same answer every time | Hides that a real one needs a reset |

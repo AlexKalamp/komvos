@@ -91,6 +91,10 @@ try {
   await sharp.waitForTimeout(300);
   await sharp.screenshot({ path: path("report/pictures/sweep.png") });
 
+  await example(sharp, "Logic: a counter that starts again");
+  await sharp.waitForTimeout(300);
+  await sharp.screenshot({ path: path("report/pictures/timing.png") });
+
   // The end of the steps of a resonant circuit, without the rest of the page.
   await example(sharp, "Resonance");
   await sharp.getByRole("button", { name: "Show the maths" }).click();

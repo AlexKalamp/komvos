@@ -27,8 +27,9 @@ MOSFETS = {p.stem for p in (ROOT / "validation" / "circuits").glob("*.cir")
            if {line[0].upper() for line in p.read_text().splitlines() if line} & set("DQXM") == {"M"}}
 
 
-# Misses against ngspice that section 6.2 explains, one for DC and one for transients.
-NGSPICE_MISSES = {"DC": "62-high-voltage-breakdown", "Transient": "60-flyback-converter"}
+# Misses against ngspice that section 6.2 explains.
+NGSPICE_MISSES = {"DC": ["62-high-voltage-breakdown"], "AC": [],
+                  "Transient": ["60-flyback-converter", "67-gated-ring-oscillator", "68-schmitt-oscillator", "74-555-astable", "79-slow-ramp"]}
 
 
 def data(name):
@@ -104,10 +105,10 @@ def accuracy():
             row["exact"] = exact.get(row["Circuit"])
             row["exact_error"] = number(row["exact"][column]) if row["exact"] else None
         # Every result must be accounted for: a new failure must not pass unnoticed.
-        failed = [r["Circuit"] for r in ngspice if r["Result"] != "pass" and r["Circuit"] != NGSPICE_MISSES.get(title)]
+        failed = {r["Circuit"] for r in ngspice if r["missed"]} ^ set(NGSPICE_MISSES[title])
         missed = [name for name, r in exact.items() if r["Result"] != "pass"]
         if failed or missed != (["10-extreme-values"] if title == "DC" else []):
-            sys.exit(f"{file}: unexpected results {failed + missed}; the text of the report must be revised")
+            sys.exit(f"{file}: unexpected results {[*failed, *missed]}; the text of the report must be revised")
         version = next(h for h in tables if h.startswith("Against ngspice")).split()[-1]
         out.append({"title": title, "rows": ngspice, "exact_limit": limits[0], "limit": limits[1], "misses": len(missed),
                     "ngspice_misses": sum(r["missed"] for r in ngspice), "worst": max(r["error"] for r in ngspice if not r["missed"]), "version": version})
@@ -232,7 +233,7 @@ def main():
         "ngspice": dc["version"],
         "worst_dc": small(dc["worst"]), "worst_transient": share(transient["worst"]),
         "worst_ac": small(ac["worst"]),
-        "flyback_worst": share(next(r["error"] for r in transient["rows"] if r["missed"])),
+        "flyback_worst": share(next(r["error"] for r in transient["rows"] if r["Circuit"] == "60-flyback-converter")),
         "largest_unknowns": max(r["native"]["unknowns"] for r in runs),
         "grid_unknowns": grid_dense["unknowns"], "grid_speedup": digits(grid_dense["median"] / grid_sparse["median"]),
         "grid_zero": share(1 - grid_sparse["stored"] / grid_dense["stored"]),
@@ -272,6 +273,7 @@ def main():
         "figure_accuracy": figures.accuracy([(a["title"], a["limit"], [r["error"] for r in a["rows"]]) for a in acc]), "figure_speed": figures.speed(equations),
         "picture_screen": f'<img alt="The Komvos screen" src="{embedded(HERE / "pictures" / "screen.png", "image/png")}">',
         "picture_sweep": f'<img alt="Five curves of a transistor" src="{embedded(HERE / "pictures" / "sweep.png", "image/png")}">',
+        "picture_timing": f'<img alt="A counter and its timing diagram" src="{embedded(HERE / "pictures" / "timing.png", "image/png")}">',
         "picture_live": f'<img alt="An amplifier while its volume is turned up" src="{embedded(HERE / "pictures" / "live.png", "image/png")}">',
         "picture_steps": f'<img alt="Answers, a check and two transfer functions" src="{embedded(HERE / "pictures" / "steps.png", "image/png")}">',
         "picture_maths": f'<img alt="A table of equations" src="{embedded(HERE / "pictures" / "maths.png", "image/png")}">',
