@@ -1,0 +1,10 @@
+* A sine turned square by a plain gate and by a Schmitt inverter, which switch at different voltages
+V1 in 0 SIN(2.5 2 10k)
+U1 in plain gate
+U2 in square trigger
+R1 plain 0 10k
+R2 square 0 10k
+.model gate NOT(VDD=5 ROUT=50 TD=50n)
+.model trigger SCHMITT(VDD=5 ROUT=50 TD=50n)
+.tran 1u 300u
+.end

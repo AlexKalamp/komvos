@@ -1,0 +1,11 @@
+* One pulse of about 1.1 RC for each trigger
+V1 vcc 0 5
+V2 trig 0 PULSE(5 0 50u 100n 100n 10u 400u)
+R1 vcc c 10k
+C1 c 0 10n
+U1 0 trig out vcc ctrl c c vcc timer
+R2 out 0 1k
+C2 ctrl 0 1n
+.model timer TIMER(ROUT=10 TD=100n)
+.tran 5u 800u
+.end

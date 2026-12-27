@@ -1,0 +1,17 @@
+* The control pin changes the width of the pulses, and a transistor dims an LED
+V1 vcc 0 9
+V2 clk 0 PULSE(9 0 5u 100n 100n 5u 100u)
+V3 mod 0 SIN(5 2 1k)
+R1 mod ctrl 100
+R2 vcc c 10k
+C1 c 0 6n
+U1 0 clk out vcc ctrl c c vcc timer
+R3 out b 1k
+Q1 k b 0 npn
+R4 vcc a 330
+D1 a k led
+.model timer TIMER(ROUT=10 TD=100n)
+.model npn NPN(IS=10f BF=200 BR=4)
+.model led D(IS=1e-18 N=1.8)
+.tran 5u 1m
+.end

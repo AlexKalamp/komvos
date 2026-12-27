@@ -1,0 +1,19 @@
+* A counter that counts the clicks of a switch, cleaned up by an RC and a Schmitt inverter
+V1 vcc 0 5
+S1 a 0 OPEN
+R1 vcc a 10k
+C1 a 0 10n
+U1 a clk trigger
+U2 clk 0 q0 q1 q2 q3 count
+R2 q0 0 10k
+R3 q1 0 10k
+.model trigger SCHMITT(VDD=5 ROUT=50 TD=100n)
+.model count COUNTER(VDD=5 ROUT=50 TD=100n)
+.tran 50u 8m
+.change 1m S1=CLOSED
+.change 2m S1=OPEN
+.change 3m S1=CLOSED
+.change 4m S1=OPEN
+.change 5m S1=CLOSED
+.change 6m S1=OPEN
+.end

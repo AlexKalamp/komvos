@@ -1,0 +1,15 @@
+* A counter and an R-2R ladder make a staircase: a simple digital-to-analogue converter
+V1 clk 0 PULSE(0 5 5u 20n 20n 5u 10u)
+U1 clk 0 q0 q1 q2 q3 count
+R1 q0 a 20k
+R2 a 0 20k
+R3 a b 10k
+R4 q1 b 20k
+R5 b c 10k
+R6 q2 c 20k
+R7 c out 10k
+R8 q3 out 20k
+C1 out 0 50p
+.model count COUNTER(VDD=5 ROUT=50 TD=50n)
+.tran 1u 200u
+.end

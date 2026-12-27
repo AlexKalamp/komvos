@@ -1,0 +1,9 @@
+* Two D flip-flops, each fed by its own inverse
+V1 clk 0 PULSE(0 5 1u 20n 20n 1u 2u)
+U1 nq1 clk 0 q1 nq1 ff
+U2 nq2 nq1 0 q2 nq2 ff
+R1 q1 0 10k
+R2 q2 0 10k
+.model ff DFF(VDD=5 ROUT=50 TD=30n)
+.tran 100n 20u
+.end

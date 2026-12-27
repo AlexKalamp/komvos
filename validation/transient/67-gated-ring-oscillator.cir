@@ -1,0 +1,14 @@
+* A ring of a NAND gate and two inverters, slowed by RC, that runs while V1 is high
+V1 run 0 PULSE(0 5 1u 10n 10n 15u 40u)
+U1 run c a nand
+R1 a a2 1k
+C1 a2 0 200p
+U2 a2 b inv
+R2 b b2 1k
+C2 b2 0 300p
+U3 b2 c inv
+R3 c 0 10k
+.model nand NAND(VDD=5 ROUT=50 TD=20n)
+.model inv NOT(VDD=5 ROUT=50 TD=20n)
+.tran 50n 20u
+.end

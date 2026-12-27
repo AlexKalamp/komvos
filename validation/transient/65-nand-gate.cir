@@ -1,0 +1,10 @@
+* Two square waves of different speed into a NAND gate with a load
+Va a 0 PULSE(0 5 1u 20n 20n 2u 4u)
+Vb b 0 PULSE(0 5 2u 20n 20n 4u 8u)
+U1 a b y gate
+R1 y out 1k
+C1 out 0 100p
+R2 out 0 10k
+.model gate NAND(VDD=5 ROUT=50 TD=20n)
+.tran 100n 20u
+.end

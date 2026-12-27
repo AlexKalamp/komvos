@@ -1,0 +1,11 @@
+* Hold, set, toggle and reset, and a reset that does not wait for the clock
+V1 clk 0 PULSE(0 5 1u 20n 20n 1u 2u)
+V2 j 0 PULSE(0 5 2u 20n 20n 12.5u 100u)
+V3 k 0 PULSE(0 5 4u 20n 20n 4.5u 9u)
+V4 r 0 PULSE(0 5 11.5u 20n 20n 1u 100u)
+U1 j k clk r q nq ff
+R1 q 0 10k
+R2 nq 0 10k
+.model ff JKFF(VDD=5 ROUT=50 TD=30n)
+.tran 100n 24u
+.end

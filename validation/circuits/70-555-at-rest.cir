@@ -1,0 +1,10 @@
+* A 555 that waits for its trigger, with its discharge pin on
+V1 vcc 0 12
+V2 trig 0 8
+R1 vcc c 47k
+C1 c 0 1u
+U1 0 trig out vcc ctrl c c vcc timer
+R2 out 0 1k
+R3 ctrl 0 20k
+.model timer TIMER(ROUT=10 TD=100n)
+.end

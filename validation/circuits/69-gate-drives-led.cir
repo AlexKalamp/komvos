@@ -1,0 +1,10 @@
+* The output resistance of a gate takes part in setting the current of an LED
+V1 a 0 0.4
+U1 a y inv
+R1 y k 150
+D1 k 0 led
+U2 k z inv
+R2 z 0 10k
+.model inv NOT(VDD=5 ROUT=50 TD=10n)
+.model led D(IS=1e-18 N=1.8)
+.end

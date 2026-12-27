@@ -1,0 +1,15 @@
+* A latch of two NAND gates, set and reset by two switches with pull-up resistors
+V1 vcc 0 5
+R1 vcc s 10k
+R2 vcc r 10k
+C1 s 0 100p
+C2 r 0 100p
+S1 s 0 CLOSED AT=20u
+S2 r 0 OPEN AT=40u
+U1 s nq q gate
+U2 r q nq gate
+R3 q 0 10k
+R4 nq 0 10k
+.model gate NAND(VDD=5 ROUT=50 TD=20n)
+.tran 500n 60u
+.end

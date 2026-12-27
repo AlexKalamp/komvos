@@ -1,0 +1,15 @@
+* 1 + 1 + 1 = 11 in binary
+V1 a 0 5
+V2 b 0 5
+V3 cin 0 5
+U1 a b x xor
+U2 x cin sum xor
+U3 a b g and
+U4 x cin p and
+U5 g p carry or
+R1 sum 0 1k
+R2 carry 0 1k
+.model xor XOR(VDD=5 ROUT=50 TD=10n)
+.model and AND(VDD=5 ROUT=50 TD=10n)
+.model or OR(VDD=5 ROUT=50 TD=10n)
+.end

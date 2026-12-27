@@ -1,0 +1,12 @@
+* A counter that resets itself at ten
+V1 clk 0 PULSE(0 5 1u 20n 20n 1u 2u)
+U1 clk r q0 q1 q2 q3 count
+U2 q1 q3 r both
+R0 q0 0 10k
+R1 q1 0 10k
+R2 q2 0 10k
+R3 q3 0 10k
+.model count COUNTER(VDD=5 ROUT=50 TD=30n)
+.model both AND(VDD=5 ROUT=50 TD=20n)
+.tran 200n 44u
+.end

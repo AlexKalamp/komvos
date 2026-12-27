@@ -1,0 +1,7 @@
+* The simplest oscillator: one Schmitt inverter, a resistor and a capacitor
+U1 in out trigger
+R1 out in 10k
+C1 in 0 10n
+.model trigger SCHMITT(VDD=5 ROUT=50 TD=100n)
+.tran 5u 1m uic
+.end

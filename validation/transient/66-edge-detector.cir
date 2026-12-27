@@ -1,0 +1,9 @@
+* XOR of a signal and a late copy of it: one pulse for each edge
+V1 a 0 PULSE(0 5 2u 50n 50n 10u 20u)
+R1 a b 1k
+C1 b 0 1n
+U1 a b y gate
+R2 y 0 1k
+.model gate XOR(VDD=5 ROUT=100 TD=30n)
+.tran 100n 40u
+.end

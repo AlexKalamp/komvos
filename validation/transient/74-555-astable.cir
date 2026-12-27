@@ -1,0 +1,10 @@
+* The textbook 555 oscillator, about 6.8 kHz
+V1 vcc 0 9
+R1 vcc dis 1k
+R2 dis c 10k
+C1 c 0 10n
+U1 0 c out vcc ctrl c dis vcc timer
+R3 out 0 1k
+.model timer TIMER(ROUT=10 TD=100n)
+.tran 5u 1m uic
+.end
