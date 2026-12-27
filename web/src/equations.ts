@@ -48,6 +48,12 @@ export function makeTable(e: Equations, mode: Mode): Table {
     if (kind === "D" || kind === "Q" || kind === "M" || (kind === "X" && known))
       return known ? "where its straight line starts" : mode !== "ac" ? "slope of its curve at this voltage"
         : imaginary !== 0 ? "its slope and capacitance at the DC answer" : "its slope at the DC answer";
+    if (kind === "U") {
+      // The output of a gate is a source behind its resistance. A timer has resistors and switches inside.
+      if (known) return "its output is 1, so its source is on";
+      if (voltage(row) && voltage(column)) return row === column ? "1/R inside it" : "-1/R inside it";
+      if (row === column) return "its resistance";
+    }
     if (known) return kind === "V" ? "its voltage" : kind === "I" ? "its current" : "what it remembers from the step before";
     if (voltage(row) && !voltage(column)) return e.entryValues[2 * e.entryParts.findIndex((p, k) =>
       p === part && e.entryRows[k] === row && e.entryColumns[k] === column)]! > 0 ? "its current leaves this node" : "its current enters this node";
@@ -65,7 +71,7 @@ export function makeTable(e: Equations, mode: Mode): Table {
   }
 
   const rowLabel = (name: string, i: number) => voltage(i) ? `Current balance at ${name}`
-    : name[0] === "L" && mode === "dc" ? `No voltage across ${name}` : name[0] === "X" ? `Output of ${name}` : `Voltage across ${name}`;
+    : name[0] === "L" && mode === "dc" ? `No voltage across ${name}` : name[0] === "X" || /^U\w+\.n?q\d?$/.test(name) ? `Output ${name}`.replace(/^Output X/, "Output of X") : `Voltage across ${name}`;
   return {
     unknowns: e.names.map((name, i) => `${voltage(i) ? "V" : "I"}(${name})`),
     rows: e.names.map((name, row) => ({

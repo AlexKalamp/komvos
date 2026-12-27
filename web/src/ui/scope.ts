@@ -5,9 +5,10 @@ import { type Meter, type Oscilloscope, meterRows, readMeter } from "../live/ben
 import { CHANNELS, type ClipName, type Instruments, NO_INSTRUMENTS } from "../live/instruments";
 import { type Measured, type Scale, fitScale, measure, stepBy, triggered } from "../live/measure";
 import type { LiveRun } from "../live/run";
-import { type Numbers, indexAt, thin, valueAt } from "../waves";
+import { type Numbers, indexAt, levelAt, thin, valueAt } from "../waves";
 import { svg } from "./draw";
 import { make } from "./panel";
+import { NAMES, type Row, drawTiming, roomFor } from "./timing";
 
 const SQUARES = { across: 10, up: 8 };
 /** Settings of real oscilloscopes: 1, 2 or 5 times a power of ten. */
@@ -24,6 +25,8 @@ export interface Bench {
   readonly scopes: readonly Oscilloscope[];
   readonly meters: readonly Meter[];
   readonly settings: Instruments;
+  /** The rows of the timing diagram, if that is wanted on the screen. */
+  readonly timing?: readonly Row[];
 }
 
 export interface ScopeEvents {
@@ -148,7 +151,8 @@ export class Scope {
   #point(e: PointerEvent): void {
     if (!this.run.paused) return;
     const box = this.#screen.getBoundingClientRect();
-    this.#cursor = this.#inside(this.#start + ((e.clientX - box.x) / box.width) * this.run.width);
+    const left = this.#bench.timing ? NAMES : 0;
+    this.#cursor = this.#inside(this.#start + ((e.clientX - box.x - left) / (box.width - left)) * this.run.width);
     this.#moved();
   }
 
@@ -242,12 +246,14 @@ export class Scope {
   draw(): void {
     const { run } = this, { width: w, height: h } = this.#screen.getBoundingClientRect(), { settings } = this.#bench, scope = this.#scope;
     if (w < 40 || h < 40 || !scope) return;
-    if (this.#size !== `${w} ${h}`) {
-      this.#size = `${w} ${h}`;
+    const { timing } = this.#bench, left = timing ? NAMES : 0;
+    this.#screen.style.minHeight = timing ? `${roomFor(timing.length) + 12}px` : "";
+    if (this.#size !== `${w} ${h} ${left}`) {
+      this.#size = `${w} ${h} ${left}`;
       this.#screen.setAttribute("viewBox", `0 0 ${w} ${h}`);
       const line = (d: string, middle: boolean) => svg("path", { class: middle ? "rule zero" : "rule", d });
-      this.#grid.replaceChildren(...Array.from({ length: SQUARES.across - 1 }, (_, i) => line(`M${((i + 1) * w) / SQUARES.across} 0V${h}`, i + 1 === SQUARES.across / 2)),
-        ...Array.from({ length: SQUARES.up - 1 }, (_, i) => line(`M0 ${((i + 1) * h) / SQUARES.up}H${w}`, i + 1 === SQUARES.up / 2)));
+      this.#grid.replaceChildren(...Array.from({ length: SQUARES.across - 1 }, (_, i) => line(`M${left + ((i + 1) * (w - left)) / SQUARES.across} 0V${h}`, !timing && i + 1 === SQUARES.across / 2)),
+        ...Array.from({ length: timing ? 0 : SQUARES.up - 1 }, (_, i) => line(`M0 ${((i + 1) * h) / SQUARES.up}H${w}`, i + 1 === SQUARES.up / 2)));
     }
     if (run.width === 0 || run.past.length === 0) return void this.#traces.replaceChildren();
     const { times } = run.past, end = this.#viewEnd, waves = scope.nets.map((net) => (net === undefined ? undefined : run.past.signal(`V(${net})`)));
@@ -258,9 +264,15 @@ export class Scope {
     const from = this.#start, to = Math.min(end, from + run.width);
     this.#measure(waves, from, to, end);
 
-    const nodes: SVGElement[] = [], x = (t: number) => ((t - from) / run.width) * w;
+    const nodes: SVGElement[] = [], x = (t: number) => left + ((t - from) / run.width) * (w - left);
     const moment = this.moment;
-    waves.forEach((values, i) => {
+    if (timing) {
+      const { nodes: rows, y } = drawTiming(timing, run.past.traces, { left, right: w, top: 6, height: h - 12, from, to: from + run.width, until: to });
+      nodes.push(...rows, ...timing.flatMap(({ pin, label }, i) => {
+        const trace = run.past.traces.get(pin), high = trace && levelAt(trace, moment);
+        return high === undefined ? [] : [svg("text", { class: `bit ${high ? "high" : "low"}`, "data-level": label, x: NAMES - 12, y: y(i, false) - 1, "text-anchor": "middle" }, high ? "1" : "0")];
+      }));
+    } else waves.forEach((values, i) => {
       const scale = this.#scales[i];
       if (!values || !scale) return;
       const y = (v: number) => h * (0.5 - (v / scale.per + scale.zero) / SQUARES.up), colour = `var(--trace-${i + 1})`;

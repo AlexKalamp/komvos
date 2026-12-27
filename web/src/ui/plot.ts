@@ -1,8 +1,9 @@
 // Curves against time, frequency or the values of a part, with cursors. Voltages, currents and phases
 // get separate charts one above the other, because they share no scale.
-import { type Chart, type Numbers, type View, range, thin, valueAt } from "../waves";
+import { type Chart, type Numbers, type Trace, type View, levelAt, range, thin, valueAt } from "../waves";
 import { svg } from "./draw";
 import { make } from "./panel";
+import { NAMES, type Row, drawTiming, roomFor } from "./timing";
 
 const COLOURS = 8; // --trace-1 to --trace-8 in style.css
 const MARGIN = { left: 58, right: 14, top: 20, bottom: 24, between: 30 };
@@ -37,6 +38,9 @@ export class Plot {
   /** The axis last shown, even if a failed run has cleared the plot since. */
   #last: { axis: string; start: number; end: number } | undefined;
   #charts: Placed[] = [];
+  /** The timing diagram, if that is wanted in place of the curves. */
+  #timing: { rows: readonly Row[]; traces: ReadonlyMap<string, Trace> } | undefined;
+  #levelY: (row: number, high: boolean) => number = () => 0;
   readonly #lines = svg("g");
   readonly #marks = svg("g");
   readonly #rows = new Map<string, HTMLElement>();
@@ -116,6 +120,15 @@ export class Plot {
     this.#draw();
   }
 
+  /** Shows the timing diagram instead of the curves, or the curves again. */
+  showTiming(timing: { rows: readonly Row[]; traces: ReadonlyMap<string, Trace> } | undefined): void {
+    if (timing?.traces === this.#timing?.traces && JSON.stringify(timing?.rows) === JSON.stringify(this.#timing?.rows)) return;
+    this.#timing = timing;
+    this.legend.hidden = timing !== undefined;
+    this.root.style.minHeight = timing ? `${roomFor(timing.rows.length) + MARGIN.top + MARGIN.bottom}px` : "";
+    this.#draw();
+  }
+
   /** With several runs: the signal on show. */
   get #one(): string {
     const view = this.#view!;
@@ -188,13 +201,14 @@ export class Plot {
   // ---- Drawing
 
   #x(position: number): number {
-    return MARGIN.left + ((position - this.#start) / (this.#end - this.#start)) * (this.#width - MARGIN.left - MARGIN.right);
+    return this.#left + ((position - this.#start) / (this.#end - this.#start)) * (this.#width - this.#left - MARGIN.right);
   }
+  get #left(): number { return this.#timing ? NAMES : MARGIN.left; }
   get #width(): number { return this.root.clientWidth; }
 
   #positionAt(e: PointerEvent): number {
-    const inside = e.clientX - this.root.getBoundingClientRect().x - MARGIN.left;
-    return this.#inside(this.#start + (this.#end - this.#start) * (inside / (this.#width - MARGIN.left - MARGIN.right)));
+    const inside = e.clientX - this.root.getBoundingClientRect().x - this.#left;
+    return this.#inside(this.#start + (this.#end - this.#start) * (inside / (this.#width - this.#left - MARGIN.right)));
   }
 
   /** The curves of one chart that are on show. */
@@ -240,12 +254,14 @@ export class Plot {
     const width = this.#width;
     if (!view || width < 120 || this.root.clientHeight < 80) return void this.#marks.replaceChildren();
     this.root.setAttribute("viewBox", `0 0 ${width} ${this.root.clientHeight}`);
-    this.#layOut(view);
     const right = width - MARGIN.right;
+    if (this.#timing) this.#charts = [];
+    else this.#layOut(view);
     const text = (attributes: Record<string, string | number>, content: string) =>
       this.#lines.append(svg("text", { class: "tick", ...attributes }, content));
 
-    const across = view.ticks((right - MARGIN.left) / 90);
+    const across = view.ticks((right - this.#left) / 90);
+    if (this.#timing) this.#drawRows(across, right);
     this.#charts.forEach((placed) => {
       const { chart, top, height } = placed, bottom = top + height;
       for (const v of chart.ticks(placed.low, placed.high, height / 26)) {
@@ -267,7 +283,7 @@ export class Plot {
           class: run === undefined ? "trace" : run === view.family!.selected ? "trace selected" : view.family!.tolerance ? "trace loose" : "trace" }));
       }
     });
-    if (this.#charts.length === 0) text({ x: MARGIN.left, y: MARGIN.top + 20 }, "Choose a voltage or current above to plot it.");
+    if (this.#timing) { /* drawn above */ } else if (this.#charts.length === 0) text({ x: MARGIN.left, y: MARGIN.top + 20 }, "Choose a voltage or current above to plot it.");
     else {
       const y = this.root.clientHeight - 7;
       for (const { at, label } of across.labelled) text({ x: Math.min(this.#x(at), right - 14), y, "text-anchor": "middle" }, label);
@@ -275,11 +291,35 @@ export class Plot {
     this.#drawMarks();
   }
 
+  #drawRows(across: ReturnType<View["ticks"]>, right: number): void {
+    const { rows, traces } = this.#timing!, bottom = this.root.clientHeight - MARGIN.bottom;
+    for (const { at, label } of across.labelled) this.#lines.append(svg("path", { class: "rule", d: `M${this.#x(at)} ${MARGIN.top}V${bottom}` }),
+      svg("text", { class: "tick", x: Math.min(this.#x(at), right - 14), y: bottom + 17, "text-anchor": "middle" }, label));
+    const { nodes, y } = drawTiming(rows, traces, { left: NAMES, right, top: MARGIN.top, height: bottom - MARGIN.top, from: this.#start, to: this.#end });
+    this.#levelY = y;
+    this.#lines.append(...nodes);
+  }
+
+  /** The cursor over the timing diagram, with 0 or 1 beside the name of each row. */
+  #markRows(position: number, anchor: number | undefined): void {
+    const { rows, traces } = this.#timing!, bottom = this.root.clientHeight - MARGIN.bottom;
+    if (anchor !== undefined) {
+      const [a, b] = [this.#x(anchor), this.#x(position)].sort((p, q) => p - q) as [number, number];
+      this.#marks.append(svg("rect", { class: "interval", x: a, y: MARGIN.top, width: b - a, height: bottom - MARGIN.top }), svg("path", { class: "cursor", d: `M${this.#x(anchor)} ${MARGIN.top}V${bottom}` }));
+    }
+    this.#marks.append(svg("path", { class: "cursor", d: `M${this.#x(position)} ${MARGIN.top}V${bottom}` }));
+    rows.forEach(({ pin, label }, i) => {
+      const trace = traces.get(pin), high = trace && levelAt(trace, position);
+      if (high !== undefined) this.#marks.append(svg("text", { class: `bit ${high ? "high" : "low"}`, "data-level": label, x: NAMES - 12, y: this.#levelY(i, false) - 1, "text-anchor": "middle" }, high ? "1" : "0"));
+    });
+  }
+
   #drawMarks(): void {
     this.#marks.replaceChildren();
     const view = this.#view;
     if (!view) return void (this.readout.textContent = "");
     const position = this.position, anchor = this.#anchor;
+    if (this.#timing) this.#markRows(position, anchor);
     const first = this.#charts[0], last = this.#charts.at(-1);
     if (first && last) {
       const bottom = last.top + last.height;

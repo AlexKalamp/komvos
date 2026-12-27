@@ -1,5 +1,6 @@
 // Reads part values as the solver does (solver/src/value.cpp). A test checks
 // that the two always agree.
+import { isChip } from "./chips";
 import type { Kind } from "./drawing";
 
 /** Powers of ten. */
@@ -22,7 +23,8 @@ export function tidyValue(text: string): string {
 }
 
 export const UNITS: Record<Kind, string> =
-  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", O: "", U: "V", A: "A", G: "" };
+  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", O: "", U: "V", A: "A", G: "",
+    NOT: "V", SCHMITT: "V", AND: "V", OR: "V", NAND: "V", NOR: "V", XOR: "V", DFF: "V", JKFF: "V", COUNTER: "V", TIMER: "Ω" };
 
 /** How a source changes with time, or the position of a switch. */
 export type Shape = "dc" | "sin" | "pulse" | "open" | "closed";
@@ -58,6 +60,7 @@ interface Names { readonly always: readonly string[]; readonly optional?: readon
 const JUNCTION = ["TT", "CJO", "VJ", "M"];
 const BIPOLAR: Names = { always: ["IS", "BF", "BR"], charge: ["TF", "TR", "CJE", "CJC"] };
 const MOSFET: Names = { always: ["VTO", "KP", "LAMBDA"], charge: ["CGS", "CGD"] };
+const CHIP: Names = { always: ["VDD", "ROUT", "TD"] };
 const NAMED: Partial<Record<Kind, Names>> = {
   D: { always: ["IS", "N"], optional: ["RS", "BV"], charge: JUNCTION },
   Z: { always: ["BV", "IBV", "IS", "N"], optional: ["RS"], charge: JUNCTION },
@@ -67,6 +70,8 @@ const NAMED: Partial<Record<Kind, Names>> = {
   X: { always: ["GAIN", "LOW", "HIGH"] },
   K: { always: ["R", "POS"] },
   T: { always: ["RATIO", "L", "K"], optional: ["RS"] },
+  NOT: CHIP, SCHMITT: CHIP, AND: CHIP, OR: CHIP, NAND: CHIP, NOR: CHIP, XOR: CHIP, DFF: CHIP, JKFF: CHIP, COUNTER: CHIP,
+  TIMER: { always: ["ROUT", "TD"] },
 };
 
 /** Whether the numbers belong in a model line of the netlist. */
@@ -125,6 +130,8 @@ const SERIES: Field = { label: "Series resistance", unit: "Ω", above: "or-zero"
 
 export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
   const unit = UNITS[kind];
+  if (isChip(kind)) return [...(kind === "TIMER" ? [] : [{ label: "Supply voltage", unit: "V", above: "zero" } as const]),
+    { label: "Output resistance", unit: "Ω", above: "zero" }, { label: "Delay", unit: "s", above: "zero" }];
   switch (kind) {
     case "G": case "O": case "U": case "A": return [];
     case "R": return [{ label: "Resistance", unit, above: "zero" }];

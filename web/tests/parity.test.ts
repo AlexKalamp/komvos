@@ -26,8 +26,12 @@ interface NativeResult {
   diagnostics: { code: string; line: number; message: string }[];
   voltages: Record<string, number>;
   currents: Record<string, number>;
+  logic: NativeLogic;
   unknowns: number;
 }
+/** 0 or 1 at first, and the times it turns over, for each pin of a chip. */
+type NativeLogic = Record<string, { first: number; changes: number[] }>;
+
 
 /** The solver, with the first run of a sweep unless another is asked for. */
 type Komvos = Pick<MainModule, "parseValue" | "solveDc" | "listRuns"> & {
@@ -81,7 +85,18 @@ function expectSame(netlist: string): string {
       expect(Math.abs(values[i]! - want), name).toBeLessThanOrEqual(TOLERANCE * Math.abs(want));
     });
   }
+  expectSameLogic(actual.logic, expected.logic, 0);
   return actual.status;
+}
+
+/** within: how far apart the times may be, in seconds. */
+function expectSameLogic(actual: ReturnType<MainModule["solveDc"]>["logic"], expected: NativeLogic, within: number): void {
+  expect(actual.map((t) => t.pin).sort()).toEqual(Object.keys(expected).sort());
+  for (const { pin, first, changes } of actual) {
+    const want = expected[pin]!;
+    expect([first, changes.length], pin).toEqual([want.first === 1, want.changes.length]);
+    expect(farthest(changes, want.changes), pin).toBeLessThanOrEqual(within);
+  }
 }
 
 interface NativeTransient {
@@ -89,6 +104,7 @@ interface NativeTransient {
   times: number[];
   voltages: Record<string, number[]>;
   currents: Record<string, number[]>;
+  logic: NativeLogic;
 }
 
 const isSwept = ({ drawing }: (typeof EXAMPLES)[number]): boolean => drawing.analysis.sweep?.on === true;
@@ -125,8 +141,9 @@ const WAVES = 1e-4;
 const RINGING: Record<string, number> = { "54-mains-supply.cir": 5e-4, "64-mains-regulated-supply.cir": 5e-4 };
 /** Needs 665,000 steps. The site stops at 200,000, to spare the visitor's memory. */
 const TOO_LONG = "60-flyback-converter.cir";
-/** Komvos warns that its last digits are sensitive to rounding. */
-const SENSITIVE = "62-led-pulses.cir";
+/** Komvos warns: the last digits of 62 are sensitive to rounding, a switch shorts the capacitors of 73 and live 16, and
+ *  the Schmitt inverter of 79 begins between its two thresholds. */
+const WARNS = ["62-led-pulses", "73-debounced-switch", "79-slow-ramp", "16-switch-counts"];
 
 describe("validation/transient", () => {
   const url = new URL("validation/transient/", root);
@@ -136,8 +153,10 @@ describe("validation/transient", () => {
     if (name === TOO_LONG) return void expect([actual.status, actual.diagnostics[0]!.code]).toEqual(["failed", "too-many-steps"]);
     const expected = runNative(netlist) as unknown as NativeTransient;
     expect(actual.status).toBe(expected.status);
-    expect(actual.status).toBe(name === SENSITIVE ? "warning" : "solved");
+    expect(actual.status).toBe(WARNS.includes(name.slice(0, -4)) ? "warning" : "solved");
     expect([...actual.nodes].sort()).toEqual(Object.keys(expected.voltages).sort());
+    // A thousandth of a gate's shortest delay here, 10 ns.
+    expectSameLogic(actual.logic, expected.logic, 1e-11);
     const n = actual.times.length;
     const signals: [string, Float64Array, number[]][] = [
       ...actual.nodes.map((name, i) => [name, actual.voltages.subarray(i * n, (i + 1) * n), expected.voltages[name]!] as [string, Float64Array, number[]]),
@@ -573,7 +592,7 @@ test.each(EXAMPLES.filter((e) => !isSwept(e)))("the drawing of $source matches t
     expect(parseValue(stop)).toBe(parseValue(tran.split(" ")[2]!));
     // With the same .tran line, the same circuit gives the very same numbers.
     const mine = named(komvos.solveTransient(netlist.replace(".end", tran), 0, false)), theirs = komvos.solveTransient(reference, 0, false);
-    expect(mine.status).toBe("solved");
+    expect([mine.status, theirs.status]).toEqual(Array(2).fill(WARNS.includes(source.split("/")[1]!) ? "warning" : "solved"));
     const wave = (r: typeof mine, name: string) => {
       const i = r.parts.indexOf(name), n = r.times.length;
       return r.currents.subarray(i * n, (i + 1) * n);

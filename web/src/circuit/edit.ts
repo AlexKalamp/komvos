@@ -1,4 +1,5 @@
 // Changes to a drawing. Each function returns a new drawing.
+import { CHIP_KINDS } from "./chips";
 import { type Drawing, type Kind, type Part, type Point, type Wire, ends, key, letterOf, meetings, normalise, onWire, pins, same } from "./drawing";
 import { tidyInstruments } from "../live/instruments";
 import { findNets } from "./netlist";
@@ -27,6 +28,9 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   U: { value: "", rot: 1 }, // red lead at the top
   A: { value: "", rot: 0 },
   G: { value: "", rot: 0 },
+  // About a 74HC chip at 5 V, and a common 555.
+  ...Object.fromEntries(CHIP_KINDS.map((kind) => [kind, { value: "VDD=5 ROUT=50 TD=10n", rot: 0 }])) as Record<(typeof CHIP_KINDS)[number], { value: string; rot: number }>,
+  TIMER: { value: "ROUT=10 TD=100n", rot: 0 },
 };
 
 export function nextName(d: Drawing, kind: Kind): string {

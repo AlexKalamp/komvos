@@ -87,7 +87,7 @@ test("a scale holds all of a wave, and does not jump while it still fits", () =>
 });
 
 const piece = (from: number, count: number): TransientResult => ({
-  status: "solved", diagnostics: [], stop: 1, nodes: ["n1"], parts: ["R1"], voltageError: 1e-9, currentError: 1e-12,
+  status: "solved", diagnostics: [], stop: 1, nodes: ["n1"], parts: ["R1"], logic: [], voltageError: 1e-9, currentError: 1e-12,
   times: Float64Array.from({ length: count }, (_, i) => from + i), voltages: Float64Array.from({ length: count }, (_, i) => 2 * (from + i)),
   currents: Float64Array.from({ length: count }, (_, i) => -(from + i)),
 } as unknown as TransientResult);

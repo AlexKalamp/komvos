@@ -1,4 +1,5 @@
 // The side panel: the selected part's values and readings.
+import { CHIPS, chipRows, isChip } from "../circuit/chips";
 import { type Part, isBipolar, isDiode, isMosfet } from "../circuit/drawing";
 import { NAMED_PARTS, namedPart } from "../circuit/named";
 import {
@@ -23,6 +24,15 @@ function modelNote(part: Part): string {
   if (part.kind === "O") return "An ideal oscilloscope: it takes no current. Each input shows its voltage against ground, in live mode.";
   if (part.kind === "U") return "An ideal voltmeter: it takes no current. It reads the voltage at its + end, less that at the other.";
   if (part.kind === "A") return "An ideal ammeter: it has no resistance. Current into its + end counts as positive.";
+  if (part.kind === "TIMER")
+    return "Drawn with the pins of the real chip. Its output is high after a trigger below a third of the supply, and low once the threshold pin passes two thirds. RST may stay open. A real one also takes current from its supply to run, and its output stops short of it.";
+  if (isChip(part.kind)) {
+    const { pins } = CHIPS[part.kind], edge = "It acts when the clock rises";
+    return [{ DFF: `${edge}: Q takes the value of D.`, JKFF: `${edge}: J sets Q, K clears it, and both together turn it over.`, COUNTER: "It counts each rise of the clock from 0 to 15, and starts again." }[part.kind as string],
+      pins.some((p) => p.name === "r") && "R clears it at once while high, and may stay open. It starts at 0. A real one may start at either.",
+      part.kind === "SCHMITT" ? "Its input counts as 1 above two thirds of the supply, and as 0 again below one third." : "An input counts as 1 above half the supply.",
+      "It needs no supply pins here. A real one has a small gap around that level, and its delay differs from piece to piece."].filter((t) => t).join(" ");
+  }
   const charge = storesCharge(part.kind, part.value);
   const named = namedPart(part.kind, part.value);
   if (named) return (part.kind === "E" ? `Approximate numbers for a typical ${named.name[0]!.toLowerCase()}${named.name.slice(1)}. It glows on the drawing.`
@@ -109,7 +119,11 @@ export class Panel {
       const words = flowWords(part, reading), { phase } = reading;
       const at = (degrees: number | undefined, size: number) => (degrees === undefined || size === 0 ? "" : ` at ${plain(degrees, "°")}`);
       if (when) rows.push(["Readings", when]);
-      if (reading.base) {
+      if (reading.logic && isChip(part.kind)) {
+        rows.push(...chipRows(part.kind, (pin) => reading.logic!.get(pin)));
+        for (const { label, volts, amperes } of reading.outputs!)
+          rows.push([reading.outputs!.length > 1 ? `Voltage at ${label}` : "Output voltage", engineering(volts, "V") + (amperes ? `, ${engineering(Math.abs(amperes), "A")} ${amperes < 0 ? "out of" : "into"} it` : "")]);
+      } else if (reading.base) {
         const { volts, amperes } = reading.base;
         const pnp = part.kind === "B" && !phase; // its currents and voltages are the other way round
         if (!phase) rows.push(["State", transistorState(part.kind, reading, (spec?.texts ?? []).map((text) => parseValue(text) ?? 0))]);
@@ -144,7 +158,7 @@ export class Panel {
         rows.push([words ? `Current, ${words}` : "Current", engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
       }
       // A small signal's power says little about a part, so leave it out.
-      if (!phase && reading.between === undefined && part.kind !== "A") rows.push(["Power", powerWords(part, reading)]);
+      if (!phase && reading.between === undefined && part.kind !== "A" && !reading.logic) rows.push(["Power", powerWords(part, reading)]);
     }
     this.#readings.replaceChildren(...rows.flatMap(([term, value]) =>
       [make("dt", { textContent: term }), make("dd", { textContent: value })]));

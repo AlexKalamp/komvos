@@ -144,6 +144,51 @@
           <svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="22" cy="13" r="9" /><path d="M2 13h11M31 13h11M18 17l4-8 4 8M19.500 14.500h5" /></svg>
           <span>Ammeter <kbd>A</kbd></span>
         </button>
+        <p class="group">Logic</p>
+        <button type="button" data-tool-button="NOT" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13h10M34 13h7M13 4v18l16-9z" /><circle cx="31.500" cy="13" r="2.500" /></svg>
+          <span>Inverter <kbd>1</kbd></span>
+        </button>
+        <button type="button" data-tool-button="SCHMITT" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13h10M34 13h7M13 4v18l16-9zM15 15.500h4v-5h3M17 15.500v-5h2" /><circle cx="31.500" cy="13" r="2.500" /></svg>
+          <span>Schmitt <kbd>7</kbd></span>
+        </button>
+        <button type="button" data-tool-button="AND" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 8h9M3 18h9M31 13h10M12 3h9a10 10 0 0 1 0 20h-9z" /></svg>
+          <span>AND <kbd>2</kbd></span>
+        </button>
+        <button type="button" data-tool-button="NAND" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 8h9M3 18h9M36 13h5M12 3h9a10 10 0 0 1 0 20h-9z" /><circle cx="33.500" cy="13" r="2.500" /></svg>
+          <span>NAND <kbd>4</kbd></span>
+        </button>
+        <button type="button" data-tool-button="OR" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 8h10M3 18h10M32 13h9M11 3h5q10 1 16 10q-6 9-16 10h-5q5-10 0-20z" /></svg>
+          <span>OR <kbd>3</kbd></span>
+        </button>
+        <button type="button" data-tool-button="NOR" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 8h10M3 18h10M37 13h4M11 3h5q10 1 16 10q-6 9-16 10h-5q5-10 0-20z" /><circle cx="34.500" cy="13" r="2.500" /></svg>
+          <span>NOR <kbd>5</kbd></span>
+        </button>
+        <button type="button" data-tool-button="XOR" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 8h7M3 18h7M33 13h8M12 3h5q10 1 16 10q-6 9-16 10h-5q5-10 0-20zM8 3q5 10 0 20" /></svg>
+          <span>XOR <kbd>6</kbd></span>
+        </button>
+        <button type="button" data-tool-button="DFF" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 8h7M3 18h7M34 8h7M34 18h7M10 15l5 3-5 3M17 6h3a3.500 4 0 0 1 0 8h-3z" /><rect x="10" y="2" width="24" height="22" /></svg>
+          <span>D flip-flop <kbd>8</kbd></span>
+        </button>
+        <button type="button" data-tool-button="JKFF" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 7h7M3 13h7M3 19h7M34 8h7M34 18h7M10 10l5 3-5 3M20 7v7a2 2 0 0 1-4 0M24 7v9M29 7l-5 5 5 4" /><rect x="10" y="2" width="24" height="22" /></svg>
+          <span>JK flip-flop <kbd>9</kbd></span>
+        </button>
+        <button type="button" data-tool-button="COUNTER" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 8h7M34 5h7M34 10.500h7M34 16h7M34 21.500h7M10 5l5 3-5 3M20 10l3-2v10M27 8v10" /><rect x="10" y="2" width="24" height="22" /></svg>
+          <span>Counter <kbd>0</kbd></span>
+        </button>
+        <button type="button" data-tool-button="TIMER" aria-pressed="false">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 7h7M3 13h7M3 19h7M34 13h7M17.500 9h-3v3.500h1.500a2 2 0 0 1 0 4.500h-1.500M24 9h-3v3.500h1.500a2 2 0 0 1 0 4.500h-1.500M30.500 9h-3v3.500h1.500a2 2 0 0 1 0 4.500h-1.500" /><rect x="10" y="2" width="24" height="22" /></svg>
+          <span>555 timer <kbd>N</kbd></span>
+        </button>
       </div>
 
       <div id="centre">
@@ -197,6 +242,10 @@
             <button type="button" data-sweep="tolerance" id="reroll" title="Pick other random values within the same tolerances">Pick new parts</button>
             <span id="sweep-note" class="bad"></span>
           </div>
+          <div class="views" role="group" aria-label="How to show the signals" hidden>
+            <button type="button" data-view="curves">Curves</button>
+            <button type="button" data-view="timing" title="One row for each signal that is 0 or 1">Timing diagram</button>
+          </div>
           <button type="button" id="csv">Download CSV</button>
           <span id="stop-note" class="bad"></span>
           <output id="cursor"></output>
@@ -208,6 +257,10 @@
       <section id="live" aria-label="Instruments" hidden>
         <div class="controls">
           <button type="button" id="pause">Pause</button>
+          <div class="views" role="group" aria-label="How to show the signals" hidden>
+            <button type="button" data-view="curves">Waves</button>
+            <button type="button" data-view="timing" title="One row for each signal that is 0 or 1">Timing diagram</button>
+          </div>
           <label class="speed">Speed <input type="range" id="speed" step="1" /> <span id="speed-text"></span></label>
           <label>Time per square <select id="seconds"></select></label>
           <label hidden>Oscilloscope <select id="which-scope"></select></label>

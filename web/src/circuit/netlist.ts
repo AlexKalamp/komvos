@@ -1,4 +1,5 @@
 // Turns a drawing into the netlist the solver reads.
+import { CHIPS, isChip } from "./chips";
 import { type Drawing, type Kind, type Part, type Point, ends, isMosfet, key, pins } from "./drawing";
 import { coils, halves, hasModel } from "./value";
 
@@ -53,29 +54,51 @@ export const onlyWatches = (kind: Kind): boolean => kind === "U" || kind === "O"
 const MODEL_NAMES: Partial<Record<Kind, readonly [name: string, type: string]>> =
   { D: ["DIODE", "D"], Z: ["ZENER", "D"], E: ["LED", "D"], Q: ["NPN", "NPN"], B: ["PNP", "PNP"], M: ["NMOS", "NMOS"], P: ["PMOS", "PMOS"], X: ["AMP", "OPAMP"] };
 
+/** Nets that nothing but a single pin of the circuit is on. */
+function looseNets(d: Drawing, nets: Nets): Set<string> {
+  const count = new Map<string, number>();
+  for (const p of d.parts.filter((p) => !onlyWatches(p.kind)).flatMap(pins)) {
+    const net = nets.at.get(key(p))!;
+    count.set(net, (count.get(net) ?? 0) + 1);
+  }
+  return new Set([...count].filter(([, n]) => n === 1).map(([net]) => net));
+}
+
+/** The nets of a chip's pins. A reset pin that is left open does nothing, as if it were tied to its resting level. */
+export function chipNets(d: Drawing, part: Part, nets: Nets, loose = looseNets(d, nets)): { net: string; loose: boolean }[] {
+  if (!isChip(part.kind)) return [];
+  const chip = CHIPS[part.kind], found = pins(part).map((p) => nets.at.get(key(p))!);
+  return found.map((net, i) => {
+    const { idle } = chip.pins[i]!;
+    return { net: !idle || !loose.has(net) ? net : idle === "ground" ? "0" : found[chip.pins.findIndex((p) => p.name === "vcc")]!, loose: loose.has(net) };
+  });
+}
+
 /** The part on the drawing that a name in the solver's answer belongs to. A potentiometer
  *  and a transformer have several names in the netlist, and a series resistance and an ammeter their own. */
 export const drawnPart = (name: string): string =>
-  name.replace(/\.rs$/, "").replace(/^(RP\w+)_[12]$/, "$1").replace(/^L(T\w+)_[12]$/, "$1").replace(/^K(T\w+)$/, "$1").replace(/^V(AM\w+)$/, "$1");
+  name.replace(/\.rs$/, "").replace(/^(RP\w+)_[12]$/, "$1").replace(/^L(T\w+)_[12]$/, "$1").replace(/^K(T\w+)$/, "$1").replace(/^V(AM\w+)$/, "$1").replace(/^(U\w+)\.\w+$/, "$1");
 
 /** The same inside a message. */
 export const drawnParts = (message: string): string =>
   message.replace(/\bPOT\((RP\w+)_1,\1_2\)/g, "$1").replace(/\bL(T\w+)_([12])\b/g, (_, name: string, coil: string) => `${name} (${coil === "1" ? "first" : "second"} coil)`)
-    .replace(/\b(RP\w+)_[12]\b/g, "$1").replace(/\bK(T\w+)\b/g, "$1").replace(/\bV(AM\w+)\b/g, "$1").replace(/\b([DL]\w+)\.rs\b/g, "$1");
+    .replace(/\b(RP\w+)_[12]\b/g, "$1").replace(/\bK(T\w+)\b/g, "$1").replace(/\bV(AM\w+)\b/g, "$1").replace(/\b([DL]\w+)\.rs\b/g, "$1")
+    .replace(/\b(U\w+)\.(?:top|middle|bottom|up|down|discharge|third)\b/g, "$1");
 
 /** extra: lines to add before ".end". */
 export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string[] = []): string {
-  // Diodes, transistors and op-amps keep their numbers in a model line. Those with the
+  const loose = looseNets(d, nets);
+  // Diodes, transistors, op-amps and chips keep their numbers in a model line. Those with the
   // same numbers share one.
   const models = new Map<string, string>();
   const model = (part: Part): string => {
-    const [name, type] = MODEL_NAMES[part.kind]!;
+    const [name, type] = isChip(part.kind) ? [part.kind, part.kind] : MODEL_NAMES[part.kind]!;
     const text = `${type}(${part.value})`;
     if (!models.has(text)) models.set(text, `${name}${models.size + 1}`);
     return models.get(text)!;
   };
   const lines = d.parts.filter((p) => p.kind !== "G" && !onlyWatches(p.kind)).flatMap((part) => {
-    const nodes = pins(part).map((p) => nets.at.get(key(p)));
+    const nodes = isChip(part.kind) ? chipNets(d, part, nets, loose).map(({ net }) => net) : pins(part).map((p) => nets.at.get(key(p)));
     if (part.kind === "K") {
       const [end, slider, other] = nodes, [first, second] = halves(part.value);
       return [`${part.name}_1 ${end} ${slider} ${first}`, `${part.name}_2 ${slider} ${other} ${second}`];

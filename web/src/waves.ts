@@ -89,6 +89,40 @@ export const angleTicks = ticksFrom([1, 2, 5, 10, 15, 30, 45, 90, 180, 360, 720,
 /** 20 dB is ten times. */
 export const decibelTicks = ticksFrom([0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 40, 60, 100, 200]);
 
+/** A pin that is 0 or 1: what it is at first, and when it turns over. */
+export interface Trace { readonly first: boolean; readonly changes: ArrayLike<number> }
+
+/** How many of these rising times are not after t. */
+export function countUntil(times: ArrayLike<number>, t: number): number {
+  let low = 0, high = times.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (times[middle]! <= t) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+export const levelAt = ({ first, changes }: Trace, t: number): boolean => first !== (countUntil(changes, t) % 2 === 1);
+
+/**
+ * The turns of a pin between two times, for drawing it in a number of pixel columns. A column with
+ * many keeps two or three, so that it shows a full stroke and the level afterwards is right.
+ */
+export function thinTurns({ changes }: Trace, from: number, to: number, columns: number): number[] {
+  const out: number[] = [], end = countUntil(changes, to);
+  const column = (i: number) => Math.floor(((changes[i]! - from) / (to - from)) * columns);
+  for (let i = countUntil(changes, from); i < end; ) {
+    let next = i + 1;
+    while (next < end && column(next) === column(i)) ++next;
+    const count = next - i;
+    if (count <= 3) for (let k = i; k < next; ++k) out.push(changes[k]!);
+    else out.push(changes[i]!, ...(count % 2 ? [changes[i + 1]!] : []), changes[next - 1]!);
+    i = next;
+  }
+  return out;
+}
+
 /** Index of the last time that is not after t. */
 export function indexAt(times: Numbers, t: number): number {
   let low = 0, high = times.length - 1;

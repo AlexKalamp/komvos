@@ -25,7 +25,7 @@ export interface EditorEvents {
   clip(name: ClipName, place: Clip | undefined): void;
 }
 
-const hasCurrent = (kind: Kind): boolean => kind !== "G" && kind !== "O" && kind !== "U";
+const hasCurrent = (kind: Kind): boolean => kind !== "G" && kind !== "O" && kind !== "U" && kind !== "TIMER";
 
 /** Makes one drawing the same as another, and keeps every element that can stay. */
 function follow(old: Element, next: Element): void {
@@ -145,12 +145,17 @@ export class Editor {
       return this.#applyView();
     }
     const xs = points.map((p) => p[0] * STEP), ys = points.map((p) => p[1] * STEP);
-    const [x1, x2] = [Math.min(...xs), Math.max(...xs)];
+    // Room for labels at the sides, and for one that sticks out further.
+    const labels = [...this.#content.querySelectorAll<SVGGElement>(".label")].map((label) => {
+      const { x, width } = label.getBBox(), moved = label.transform.baseVal.consolidate()?.matrix.e ?? 0;
+      return [x + moved, x + moved + width] as const;
+    });
+    const x1 = Math.min(Math.min(...xs) - 100, ...labels.map(([left]) => left - 12)), x2 = Math.max(Math.max(...xs) + 100, ...labels.map(([, right]) => right + 12));
     // Labels stand above the highest part, and a ground sign below the lowest.
     const [y1, y2] = [Math.min(...ys) - 42, Math.max(...ys) + 26];
     const { width, height } = this.root.getBoundingClientRect();
-    // Room for labels at the sides, and for the buttons above and below.
-    const scale = Math.min(1.5, width / (x2 - x1 + 200), Math.max(60, height - 96) / (y2 - y1));
+    // Room for the buttons above and below.
+    const scale = Math.min(1.5, width / (x2 - x1), Math.max(60, height - 96) / (y2 - y1));
     this.#view = { cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, scale: Math.max(0.2, scale) };
     this.#applyView();
   }
@@ -418,7 +423,8 @@ export class Editor {
     if (this.live && selected?.kind === "S" && e.key === " " && !onButton) return this.events.flip(selected.name), true;
     if (!this.canDraw()) return false;
 
-    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", z: "Z", e: "E", b: "B", s: "S", k: "K", t: "T", o: "O", u: "U", a: "A", g: "G" };
+    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", z: "Z", e: "E", b: "B", s: "S", k: "K", t: "T", o: "O", u: "U", a: "A", g: "G",
+      1: "NOT", 2: "AND", 3: "OR", 4: "NAND", 5: "NOR", 6: "XOR", 7: "SCHMITT", 8: "DFF", 9: "JKFF", 0: "COUNTER", n: "TIMER" };
     const tool = tools[e.key.toLowerCase()];
     if (tool) {
       this.setTool(tool);

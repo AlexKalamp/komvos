@@ -1169,6 +1169,127 @@ const checks = {
     await page.locator("#channels").scrollIntoViewIfNeeded();
     if (shots) await page.screenshot({ path: `${shots}/live-phone-lower.png` });
   },
+  async "logic: a gate drawn from nothing, with 0 and 1 at its pins"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Blank circuit");
+    const place = async (key, x, y) => {
+      await page.keyboard.press(key);
+      await click(x, y);
+      await page.keyboard.press("Escape");
+    };
+    await place("v", -10, 1);
+    await place("v", -5, 3);
+    await place("4", 2, 0); // NAND
+    await place("r", 8, 2);
+    await place("g", -5, 7);
+    await page.keyboard.press("w");
+    for (const [x, y] of [[-10, -1], [0, -1], [-5, 1], [0, 1], [4, 0], [6, 2], [-10, 3], [-5, 7], [-5, 5], [-5, 7], [10, 2], [-5, 7]]) await click(x, y);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Run" }).click();
+    await says("Solved.");
+    const bits = () => page.locator('[data-part="U1"] [data-bit]').evaluateAll((all) => all.map((t) => `${t.dataset.bit}${t.textContent}`).sort().join(" "));
+    assert.equal(await bits(), "a1 b1 q0"); // both sources start at 5 V
+    await part("V2").click();
+    await page.locator("#value").fill("1");
+    await page.waitForFunction(() => document.querySelector('[data-part="U1"] [data-bit="q"]')?.textContent === "1");
+    assert.equal(await bits(), "a1 b0 q1");
+    await part("U1").click();
+    assert.equal(await reading("Inputs"), "A = 1, B = 0");
+    assert.equal(await reading("Output voltage"), "4.7619 V, 4.7619 mA out of it");
+    await page.getByRole("button", { name: "Rotate" }).click(); // it keeps its wires and its marks
+    await page.waitForFunction(() => document.querySelectorAll('[data-part="U1"] [data-bit]').length === 3);
+    if (shots) await page.screenshot({ path: `${shots}/logic-drawn.png` });
+    await page.getByLabel("Supply voltage").fill("-3");
+    await page.locator("#panel", { hasText: "Supply voltage must be greater than zero" }).waitFor();
+  },
+
+  async "logic: a counter as a timing diagram, and as curves"() {
+    const { page, says, example, part, reading } = await visit({ width: 1280, height: 820 });
+    await example("Logic: a counter that");
+    await says("Solved from 0 to 44 µs");
+    assert.deepEqual(await page.locator("#waves .name").evaluateAll((all) => all.map((t) => t.firstChild.textContent)), ["V1", "U1 Q0", "U1 Q1", "U1 Q2", "U1 Q3", "U2"]);
+    await part("U1").click();
+    assert.equal(await reading("Count"), "2, or 0010 in binary");
+    // Another moment: the drawing and the panel follow.
+    await page.locator("#waves").focus();
+    await page.keyboard.press("Home");
+    await page.locator("#panel dd", { hasText: "0, or 0000 in binary" }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/logic-timing.png` });
+    const controls = page.locator("#plot");
+    await controls.getByRole("button", { name: "Curves" }).click();
+    await page.locator("#waves", { hasText: "Voltage" }).waitFor();
+    assert.equal(await page.locator("#waves .name").count(), 0);
+    await controls.getByRole("button", { name: "Timing diagram" }).click();
+    await page.locator("#waves .name").first().waitFor();
+    // Circuits without chips have no such choice.
+    await example("Charging a capacitor");
+    await page.waitForFunction(() => !document.querySelector('#plot .views')?.checkVisibility());
+  },
+
+  async "logic: live, a lamp and a counter follow the clicks"() {
+    const { page, says, example, part, reading } = await visit({ width: 1280, height: 820 });
+    await example("Live: two switches");
+    await says("Running.");
+    assert.equal(await page.locator(".glow").count(), 0);
+    await part("S1").click();
+    await page.locator(".glow").waitFor();
+    await part("S2").click();
+    await page.waitForFunction(() => !document.querySelector(".glow"));
+    await example("Live: count");
+    await part("U2").waitFor();
+    await part("U2").click();
+    await page.locator("#panel dd", { hasText: "0, or 0000 in binary" }).waitFor();
+    for (const count of ["1, or 0001", "2, or 0010", "3, or 0011"]) {
+      await part("S1").click();
+      await page.locator('[data-part="S1"][aria-label*="closed"]').waitFor();
+      await page.waitForTimeout(500); // the capacitor has to charge and discharge
+      await part("S1").click();
+      await page.waitForTimeout(500);
+      await part("U2").click();
+      await page.locator("#panel dd", { hasText: `${count} in binary` }).waitFor();
+    }
+    assert.equal(await reading("Inputs"), "CLK = 0, R = 0");
+    if (shots) await page.screenshot({ path: `${shots}/logic-live.png` });
+  },
+
+  async "logic: no steady state in DC, a hint in AC, and the maths"() {
+    const { page, click, says, example } = await visit();
+    await example("Blank circuit");
+    for (const [key, x, y] of [["1", 0, 0], ["r", 0, 4], ["r", 4, 4], ["g", 6, 4]]) {
+      await page.keyboard.press(key);
+      await click(x, y);
+      await page.keyboard.press("Escape");
+    }
+    await page.keyboard.press("w");
+    for (const [x, y] of [[2, 0], [2, 4], [-2, 0], [-2, 4]]) await click(x, y);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Run" }).click();
+    await says("the logic never comes to rest: U1");
+    if (shots) await page.screenshot({ path: `${shots}/logic-loop.png` });
+    await example("Logic: a gate lights");
+    await says("Solved.");
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.getByRole("button", { name: "Step by step" }).click();
+    await page.locator("#maths", { hasText: "Replace each logic output by a source" }).waitFor();
+    if (shots) await page.locator("#maths").screenshot({ path: `${shots}/logic-maths.png` });
+    await page.getByRole("button", { name: "AC", exact: true }).click();
+    await page.locator("#status", { hasText: /logic|signal/ }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/logic-ac.png` });
+  },
+
+  async "logic on a phone, in the dark"() {
+    const { page, says, example, part } = await visit({ width: 360, height: 740, options: { hasTouch: true, colorScheme: "dark" } });
+    await example("Logic: a shift");
+    await says("Solved from 0 to 14 µs");
+    await part("U2").tap();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `page is ${overflow}px too wide`);
+    if (shots) await page.screenshot({ path: `${shots}/logic-phone.png`, fullPage: true });
+    await example("Live: count");
+    await says("Running");
+    await page.waitForTimeout(1200);
+    if (shots) await page.screenshot({ path: `${shots}/logic-phone-live.png`, fullPage: true });
+  },
 };
 
 let failed = 0;

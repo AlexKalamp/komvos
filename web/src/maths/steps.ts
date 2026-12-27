@@ -55,11 +55,12 @@ const replace = (a: Linear, k: number, by: Linear): Linear => {
 
 // ---- Names
 
-/** The resistance of a switch is called R with S1, or it would look like that of R1.
+/** The resistance of a switch is called R with S1, or it would look like that of R1. "U1.q" is the output of a chip, and
+ *  "U1.top" a resistor inside a timer.
  *  "RP1_1" is one half of a potentiometer, "LT1_1" a coil of a transformer, "D1.rs" the resistance inside D1. */
 function letter(part: string): Maths {
   const inside = part.endsWith(".rs");
-  if (part[0] === "S" && !inside) return symbol("R", part);
+  if ((part[0] === "S" || part[0] === "U") && !inside) return symbol("R", part);
   return symbol(inside ? "R" : part[0]!, (inside ? part.slice(0, -3) : part.slice(1)).replace(/_/g, ","));
 }
 const list = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -184,7 +185,7 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
       const [a, b] = between(branch), z = negative(entry(part, branch, branch)), E = known(branch);
       const extra: Term[] = size(E) === 0 ? [] : style === "letters" ? [minus(constant(part))] : [flip(quantity(E, "V"))];
       const top = s > 0 ? [...difference(a, b, style), ...extra] : [...difference(b, a, style), ...extra.map(flip)];
-      if (style === "letters" && mode === "transient" && !part.endsWith(".rs") && part[0] !== "S") {
+      if (style === "letters" && mode === "transient" && !part.endsWith(".rs") && part[0] !== "S" && part[0] !== "U") {
         const own = row(...twice, letter(part));
         return [plus(row(part[0] === "C" ? fraction(own, h) : fraction(h, own), brackets(voltage(top))))];
       }
@@ -195,7 +196,7 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
     const out: Term[] = [];
     if (size(own) > 0) {
       const v = difference(node, other, style);
-      if (kind === "R") out.push(plus(fraction(voltage(v), opposes(part, over(ONE, own), style))));
+      if (kind === "R" || kind === "U") out.push(plus(fraction(voltage(v), opposes(part, over(ONE, own), style))));
       else {
         const slope = style === "numbers" ? quantity(own, "S").value
           : kind === "C" ? (mode === "ac" ? row(J, OMEGA, letter(part)) : fraction(row(...twice, letter(part)), h)) : symbol(mode === "ac" ? "Y" : "g", part);
@@ -264,6 +265,18 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
       : `${list(curved)} ${curved.length === 1 ? "follows a curve" : "follow curves"}. The solver used the straight line that touches the curve, and moved it until the answer stood still. These are the lines of the last round.`,
     lines: curved.flatMap(curveLines),
     ...(mode === "transient" && curved.some((p) => p[0] !== "X") && { note: "A line also holds the current that charges the part, if it stores charge." }),
+  });
+  const outputs = parts.filter((p) => /^U\w+\.n?q\d?$/.test(p)), timers = [...new Set(parts.filter((p) => p[0] === "U" && !outputs.includes(p)).map((p) => p.split(".")[0]!))];
+  if (outputs.length + timers.length > 0) steps.push({
+    title: "Replace each logic output by a source",
+    text: `${outputs.length > 0 ? "A logic output is a source E behind a resistance R. The source gives the supply voltage for a 1, and nothing for a 0. " : ""}${
+      timers.length > 0 ? `Inside ${list(timers)}, three equal resistors divide the supply, and switches join the output to either end of it. An open switch has 1 TΩ. ` : ""}The inputs decide which, and take no current.`,
+    lines: [...outputs, ...parts.filter((p) => p[0] === "U" && !outputs.includes(p))].flatMap((p): Line[] => {
+      const i = rowOf(p), at = nodes.find((k) => size(entry(p, k, k)) > 0);
+      if (i === undefined) return at === undefined ? [] : [{ label: p, sides: [letter(p), sum([quantity(over(ONE, entry(p, at, at)), "Ω")])] }];
+      return [...(outputs.includes(p) ? [{ label: p, sides: [constant(p), sum([quantity(known(i), "V")], amount(0, "V"))] }] : []),
+        { label: p, sides: [letter(p), sum([quantity(negative(entry(p, i, i)), "Ω")])] }];
+    }),
   });
   const remembers = parts.filter((p) => mode === "transient" && (p[0] === "C" || (p[0] === "L" && !p.endsWith(".rs"))));
   if (remembers.length > 0) steps.push({
@@ -484,6 +497,8 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
     if (mode === "transient" || curved.length > 0 || coupled.size > 0 || (mode === "ac" && !(omega > 0))) return undefined;
     const name = (k: number | undefined) => (k === undefined ? "0" : e.names[k]!);
     const branches: Branch[] = [], sources: Source[] = [];
+    // A logic output at 1 is a source of its own, but not one with a letter to divide by.
+    if (straight.some((i) => size(known(i)) > 0)) return undefined;
     for (const part of parts) {
       const branch = rowOf(part), kind = part.endsWith(".rs") ? "R" : part[0]!;
       if (branch !== undefined) {

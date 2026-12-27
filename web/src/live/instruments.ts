@@ -1,5 +1,6 @@
 // The instruments on a drawing: probes that clip on, and settings of the oscilloscope. Wired instruments are parts,
 // and need nothing here but the settings.
+import { CHIPS, isChip } from "../circuit/chips";
 import { type Drawing, type Kind, type Part, type Point, key, pins } from "../circuit/drawing";
 import type { Nets } from "../circuit/netlist";
 import { parseValue } from "../circuit/value";
@@ -83,6 +84,8 @@ export function probesOf(d: Drawing, nets: Nets): readonly (Clip | undefined)[] 
   // A source that changes says more than a supply.
   offer(d.parts.find((p) => p.kind === "V" && /^(SIN|PULSE)/.test(p.value)) ?? d.parts.find((p) => p.kind === "V" || p.kind === "I"), 0, 1);
   offer(last("X"), 2);
+  const chip = d.parts.findLast((p) => isChip(p.kind));
+  if (chip && isChip(chip.kind)) CHIPS[chip.kind].pins.forEach((p, i) => p.logic === "out" && p.name !== "nq" && offer(chip, i));
   if (out.length < 2) offer(last("Q", "B", "M", "P"), 0, 2);
   if (out.length < 2) offer(last("C"), 0, 1);
   if (out.length < 2) offer(last("R", "K", "L", "D", "Z", "E"), 0, 1, 2);

@@ -2,6 +2,7 @@ import "@fontsource/barlow/latin-400.css";
 import "@fontsource/barlow/latin-500.css";
 import "@fontsource/barlow/latin-600.css";
 import "./style.css";
+import { isChip } from "./circuit/chips";
 import { type Analysis, type Drawing, EMPTY, type Part, normalise, pins } from "./circuit/drawing";
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
@@ -23,6 +24,7 @@ import { type Explained, Maths } from "./ui/maths";
 import { Panel, make } from "./ui/panel";
 import { Plot } from "./ui/plot";
 import { Scope } from "./ui/scope";
+import { prefersTiming, timingRows } from "./ui/timing";
 import { Curves, type PartReading, type Played, Readings, Recording, Sweep, dcMoment, playFamily } from "./ui/results";
 
 function element<T extends Element>(id: string): T {
@@ -83,6 +85,8 @@ let slow = false;
 let progress = "";
 /** The run of a sweep that the reader wants on the drawing, and the list it belongs to. */
 let picked: { list: string; run: number } | undefined;
+/** Whether the reader wants the timing diagram. Undefined: as suits the circuit. */
+let timing: boolean | undefined;
 let hint = "";
 
 /** The equations on show, and what they belong to. */
@@ -205,6 +209,7 @@ function open(d: Drawing, run: boolean): void {
   stopLive();
   following = run;
   plot.reset();
+  timing = undefined;
   if (running && run) startLive();
   editor.setTool("select");
   render();
@@ -382,7 +387,8 @@ function renderLive(drawing: Drawing, nets: Nets, part: Part | undefined): void 
   }
   const meters = metersOf(present, nets);
   if (part?.kind === "O") scope.choose(part.name);
-  scope.show({ scopes: scopesOf(present, nets), meters, settings });
+  const rows = timingRows(present, nets), wanted = showViews(present, rows.length);
+  scope.show({ scopes: scopesOf(present, nets), meters, settings, ...(wanted && { timing: rows }) });
 
   const time = scope.moment, solved = live.past.length > 0, values = live.valuesAt(time);
   // Switches stand as they did at this moment. Someone who looks back also sees the values of that time.
@@ -473,6 +479,11 @@ function render(): void {
   const failed = result?.status === "failed" ? result : undefined;
   showAnalysis(drawing.analysis, failed ? undefined : played, solving !== undefined && !slow);
   showSweep(drawing, plan);
+  // Several runs share one plot, which has room for one signal of each.
+  if (played || solving === undefined || slow) {
+    const rows = played instanceof Recording ? timingRows(drawing, nets) : [], wanted = showViews(drawing, rows.length);
+    plot.showTiming(played instanceof Recording && wanted ? { rows, traces: played.traces } : undefined);
+  }
   const moment = !result || failed ? undefined : played ? played.at(plot.position) : dcMoment(result as DcResult);
   const readings = moment && new Readings(moment, nets);
 
@@ -503,8 +514,9 @@ function render(): void {
     mood = "warn";
     lines.push(`Solved, but take care: ${result.diagnostics.map((d) => drawnParts(d.message)).join("; ")}.`);
   } else if (played) lines.push(`${played.summary} Currents balance at every node.` +
-      (drawing.analysis.type === "ac" && drawing.parts.some((p) => hasModel(p.kind))
-        ? " Diodes, transistors and op-amps count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : ""));
+      (drawing.analysis.type === "ac" && drawing.parts.some((p) => hasModel(p.kind) && !isChip(p.kind))
+        ? " Diodes, transistors and op-amps count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : "") +
+      (drawing.analysis.type === "ac" && drawing.parts.some((p) => isChip(p.kind)) ? " Chips do not switch here: each output stays at the level of the DC answer." : ""));
   else if (result) lines.push("Solved. Currents balance at every node.");
   else if (!following) lines.push("Press Run to see voltages and currents.");
   // While a quick solve is under way, leave the last message alone.
@@ -538,6 +550,16 @@ function showStatus(mood: "" | "bad" | "warn", lines: readonly string[]): void {
   status.className = mood;
   if (lines.length > 0 && lines.join("\n") !== [...status.children].map((c) => c.textContent).join("\n"))
     status.replaceChildren(...lines.map((textContent) => make("p", { textContent })));
+}
+
+/** The choice between curves and the timing diagram, if there is one. Returns whether it is the diagram. */
+function showViews(d: Drawing, rows: number): boolean {
+  const wanted = rows > 0 && (timing ?? prefersTiming(d));
+  for (const group of document.querySelectorAll<HTMLElement>(".views")) {
+    group.hidden = rows === 0;
+    for (const button of group.querySelectorAll<HTMLElement>("button")) button.setAttribute("aria-pressed", String((button.dataset.view === "timing") === wanted));
+  }
+  return wanted;
 }
 
 /** The buttons, the title and the scale: the same in every mode. */
@@ -708,6 +730,11 @@ for (const box of instrumentBoxes)
     }
   });
 
+for (const button of document.querySelectorAll<HTMLElement>("[data-view]"))
+  if (button.closest(".views")) button.addEventListener("click", () => {
+    timing = button.dataset.view === "timing";
+    render();
+  });
 const setAnalysis = (change: Partial<Analysis>, group?: string): void =>
   edit({ ...history.present, analysis: { ...history.present.analysis, ...change } }, group);
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysis]"))

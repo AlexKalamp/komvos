@@ -1,11 +1,12 @@
 // The solver's answer at one moment, arranged for the drawing and side panel.
+import { CHIPS, isChip } from "../circuit/chips";
 import { type Kind, type Part, type Point, isBipolar, isMosfet, key, pins } from "../circuit/drawing";
 import { type Nets, drawnParts } from "../circuit/netlist";
 import { type SweepPlan, presentValue, showValue, sweepUnit } from "../circuit/sweep";
 import { isClosed, parseValue } from "../circuit/value";
 import { engineering, plain } from "../format";
 import { type AcResult, type DcResult, type DcSweepResult, type Family, type TransientResult, isAc, isTransient } from "../protocol";
-import { type Chart, type Numbers, type View, type Waves, angleTicks, decibelTicks, indexAt, logTicks, range, ticks, toCsv, valueAt } from "../waves";
+import { type Chart, type Numbers, type Trace, type View, type Waves, angleTicks, decibelTicks, indexAt, logTicks, levelAt, range, ticks, toCsv, valueAt } from "../waves";
 
 export interface PartReading {
   /** Voltage of the first pin minus the second. */
@@ -30,6 +31,10 @@ export interface PartReading {
   readonly second?: { readonly volts: number; readonly amperes: number };
   /** Only for a switch: its position at this moment. */
   readonly closed?: boolean;
+  /** Only for a chip: its pins that are 0 or 1, by name. The numbers above are then those of its first output. */
+  readonly logic?: ReadonlyMap<string, boolean>;
+  /** Only for a chip with several outputs, or one: the voltage and current of each, into the output. The current of a timer is not known. */
+  readonly outputs?: readonly { readonly label: string; readonly volts: number; readonly amperes?: number }[];
   /** Only in an AC sweep, in degrees. The numbers above are then amplitudes. */
   readonly phase?: { readonly volts: number; readonly amperes: number };
 }
@@ -40,6 +45,8 @@ export interface Moment {
   readonly amperes: ReadonlyMap<string, number>;
   readonly low: number;
   readonly high: number;
+  /** Pins of chips by name, such as "U1.q". None in an AC or DC sweep. */
+  readonly logic?: ReadonlyMap<string, boolean>;
   /** Only in a transient, in seconds. */
   readonly time?: number;
   /** Only in an AC sweep, where a difference of voltages depends on their
@@ -80,6 +87,7 @@ export function dcMoment(result: DcResult): Moment {
   return {
     volts: new Map([["0", 0], ...result.nodes.map((n, i) => [n, volts[i]!] as const)]),
     amperes: new Map(result.parts.map((n, i) => [n, amperes[i]!])),
+    logic: new Map(result.logic.map(({ pin, first }) => [pin, first])),
     low: Math.min(0, ...volts),
     high: Math.max(0, ...volts),
   };
@@ -90,9 +98,13 @@ export function dcMoment(result: DcResult): Moment {
  *  plot's list. */
 const worthListing = (id: string, silent: boolean): boolean => !/^I\(M\w*\.s\)$/i.test(id) && !(silent && /^I\(M\w*\.g\)$/i.test(id));
 
-/** The voltages to plot at first: up to four, op-amp outputs before others. */
+/** The voltages to plot at first: up to four, the outputs of op-amps and chips before others. */
 export function firstVoltages(all: readonly string[], netlist: string): string[] {
-  const outputs = [...netlist.matchAll(/^X\S*\s+\S+\s+\S+\s+(\S+)/gim)].map((m) => `v(${m[1]!.toLowerCase()})`);
+  const outputs = netlist.split("\n").flatMap((line) => {
+    const words = line.split(/\s+/), kind = words.at(-1)!;
+    const nodes = /^X/i.test(line) ? [words[3]] : /^U/i.test(line) && isChip(kind) ? CHIPS[kind].pins.flatMap((p, i) => (p.logic === "out" && p.name !== "nq" ? [words[i + 1]] : [])) : [];
+    return nodes.map((node) => `v(${node?.toLowerCase()})`);
+  });
   const ordered = new Set([...all.slice(0, 1), ...all.filter((id) => outputs.includes(id.toLowerCase())), ...all]);
   const first = new Set([...ordered].slice(0, 4));
   return all.filter((id) => first.has(id));
@@ -102,6 +114,7 @@ export function firstVoltages(all: readonly string[], netlist: string): string[]
 export class Recording implements Played {
   readonly waves: Waves;
   readonly view: View;
+  readonly traces: ReadonlyMap<string, Trace>;
   readonly #low: number;
   readonly #high: number;
   readonly #noise: { V: number; A: number };
@@ -123,6 +136,7 @@ export class Recording implements Played {
     const small = 1e-6 * Math.max(-low, high);
     this.#low = low < -small ? low : 0;
     this.#high = high > small ? high : 0;
+    this.traces = new Map(result.logic.map((t) => [t.pin, t]));
     this.#noise = { V: result.voltageError, A: result.currentError }; // as for DC
     this.view = this.#makeView();
   }
@@ -170,7 +184,7 @@ export class Recording implements Played {
       const v = valueAt(this.waves.times, values, time);
       (unit === "V" ? volts : amperes).set(id.slice(2, -1), Math.abs(v) <= this.#noise[unit] ? 0 : v);
     }
-    return { volts, amperes, low: this.#low, high: this.#high, time };
+    return { volts, amperes, low: this.#low, high: this.#high, time, logic: new Map([...this.traces].map(([pin, trace]) => [pin, levelAt(trace, time)])) };
   }
 }
 
@@ -552,6 +566,7 @@ export class Readings {
       if (typeof volts === "object") return { volts: volts.size, amperes: 0, flow: [0, 0], phase: { volts: volts.degrees, amperes: 0 } };
       return volts === undefined ? undefined : { volts, amperes: 0, flow: [0, 0] };
     }
+    if (isChip(part.kind)) return this.#chip(part, CHIPS[part.kind].pins);
     const transistor = isBipolar(part.kind), mosfet = isMosfet(part.kind);
     const main = transistor ? `${part.name}.c` : mosfet ? `${part.name}.d` : part.kind === "A" ? `V${part.name}` : part.name;
     const amperes = this.moment.amperes.get(main);
@@ -587,6 +602,18 @@ export class Readings {
       ...(transistor && { base: { volts: at(all[1]!) - at(b), amperes: this.moment.amperes.get(`${part.name}.b`) ?? 0 } }),
       ...(mosfet && { gate: at(all[1]!) - at(b), gateCurrent: this.moment.amperes.get(`${part.name}.g`) ?? 0 }),
     };
+  }
+
+  #chip(part: Part, all: (typeof CHIPS)["NOT"]["pins"]): PartReading | undefined {
+    const at = pins(part), { moment } = this;
+    const logic = new Map(all.flatMap(({ name }) => { const high = moment.logic?.get(`${part.name}.${name}`); return high === undefined ? [] : [[name, high] as const]; }));
+    if (logic.size === 0) return undefined;
+    const outputs = all.flatMap(({ name, label, logic: way }, i) => {
+      if (way !== "out") return [];
+      const amperes = moment.amperes.get(`${part.name}.${name}`);
+      return [{ label: name === "nq" ? "Not Q" : label, volts: this.netVolts(this.nets.at.get(key(at[i]!))) ?? 0, ...(amperes !== undefined && { amperes }) }];
+    });
+    return { volts: outputs[0]!.volts, amperes: outputs[0]!.amperes ?? 0, flow: [0, 0], logic, outputs };
   }
 
   /** A transformer or potentiometer, which the netlist writes as two parts. */

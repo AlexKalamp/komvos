@@ -6,17 +6,18 @@
 // another wire or a pin touches them, so wires that merely cross stay separate.
 
 import type { Instruments } from "../live/instruments";
+import { CHIPS, CHIP_KINDS, isChip } from "./chips";
 import type { SweepSettings } from "./sweep";
 
 /** D is a diode, Z a Zener diode, E an LED, Q an NPN transistor, B a PNP, M an NMOS,
  *  P a PMOS, X an op-amp, S a switch, K a potentiometer and T a transformer. O is an
- *  oscilloscope, U a voltmeter and A an ammeter. */
-export const KINDS = ["R", "C", "L", "V", "I", "D", "Z", "E", "Q", "B", "M", "P", "X", "S", "K", "T", "O", "U", "A", "G"] as const;
+ *  oscilloscope, U a voltmeter and A an ammeter. The logic chips have longer codes: see chips.ts. */
+export const KINDS = ["R", "C", "L", "V", "I", "D", "Z", "E", "Q", "B", "M", "P", "X", "S", "K", "T", "O", "U", "A", "G", ...CHIP_KINDS] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** How a part's name begins. As in SPICE, D is any diode, Q any transistor and M any
- *  MOSFET. A potentiometer becomes two resistors in the netlist, so it is an RP. */
-export const letterOf = (kind: Kind): string => ({ P: "M", Z: "D", E: "D", B: "Q", K: "RP", O: "SC", U: "VM", A: "AM" } as Partial<Record<Kind, string>>)[kind] ?? kind;
+ *  MOSFET, and U any chip. A potentiometer becomes two resistors in the netlist, so it is an RP. */
+export const letterOf = (kind: Kind): string => isChip(kind) ? "U" : ({ P: "M", Z: "D", E: "D", B: "Q", K: "RP", O: "SC", U: "VM", A: "AM" } as Partial<Record<Kind, string>>)[kind] ?? kind;
 
 export const isMosfet = (kind: Kind): boolean => kind === "M" || kind === "P";
 export const isBipolar = (kind: Kind): boolean => kind === "Q" || kind === "B";
@@ -37,7 +38,7 @@ export interface Part {
   /** As in the netlist: "4.7k", "1u IC=2", "5 AC 1" or "SIN(0 1 1k)", or the
    *  model of a diode, transistor or op-amp: "IS=10f N=1". A switch has "OPEN AT=1m",
    *  a potentiometer "R=10k POS=50" and a transformer "RATIO=10 L=1 K=0.99".
-   *  Empty for ground and instruments. */
+   *  A chip has "VDD=5 ROUT=50 TD=10n". Empty for ground and instruments. */
   readonly value: string;
 }
 
@@ -81,7 +82,7 @@ export const ends = (w: Wire): [Point, Point] => [[w[0], w[1]], [w[2], w[3]]];
  * base and emitter, a MOSFET drain, gate and source. An op-amp has its + input,
  * - input and output. A potentiometer has one end, its slider and the other end. A
  * transformer has two pins for each coil, first the one with the dot. An oscilloscope has
- * four inputs, a voltmeter its red and black lead. Current counts into the first pin of an ammeter.
+ * four inputs, a chip its pins as in chips.ts, a voltmeter its red and black lead. Current counts into the first pin of an ammeter.
  */
 export function pins(part: Part): Point[] {
   if (part.kind === "G") return [[part.x, part.y]];
@@ -92,6 +93,7 @@ export function pins(part: Part): Point[] {
     return [[part.x + side * dy, part.y - side * dx], [part.x - REACH * dx, part.y - REACH * dy], [part.x - side * dy, part.y + side * dx]];
   }
   const turned = (x: number, y: number): Point => [part.x + x * dx - y * dy, part.y + x * dy + y * dx];
+  if (isChip(part.kind)) return CHIPS[part.kind].pins.map(({ at }) => turned(...at));
   // Drawn pointing right, with the - input above the + input.
   if (part.kind === "X") return [turned(-REACH, 1), turned(-REACH, -1), turned(REACH, 0)];
   if (part.kind === "O") return [turned(-REACH, -2), turned(-REACH, -1), turned(-REACH, 1), turned(-REACH, 2)];

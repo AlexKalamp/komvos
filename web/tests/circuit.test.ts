@@ -47,7 +47,7 @@ describe("editing", () => {
     const d = normalise(raw);
     // Far enough out to be clear of everything else.
     for (const part of d.parts)
-      for (const [dx, dy] of [[0, -31], [-37, 0], [41, 33]] as const)
+      for (const [dx, dy] of [[0, -31], [-67, 0], [41, 33]] as const)
         expect(names(replacePart(d, { ...part, x: part.x + dx, y: part.y + dy })), `${source} ${part.name}`).toBe(names(d));
   });
   test.each(EXAMPLES)("every small move or turn in $source keeps its connections", ({ drawing: raw, source }) => {

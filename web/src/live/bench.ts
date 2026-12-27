@@ -1,4 +1,5 @@
 // Which wires the instruments look at, and what the meters say.
+import { CHIPS, isChip } from "../circuit/chips";
 import { type Drawing, key, pins } from "../circuit/drawing";
 import { type Nets, onlyWatches } from "../circuit/netlist";
 import { engineering } from "../format";
@@ -46,7 +47,7 @@ export function metersOf(d: Drawing, nets: Nets): Meter[] {
   const held = d.parts.find((p) => p.name === clamp);
   if (held) {
     // Of a part with several currents, the one that its label shows.
-    const signal = { Q: `${clamp}.c`, B: `${clamp}.c`, M: `${clamp}.d`, P: `${clamp}.d`, K: `${clamp}_1`, T: `L${clamp}_1`, A: `V${clamp}` }[held.kind as string] ?? clamp;
+    const signal = isChip(held.kind) ? `${clamp}.${CHIPS[held.kind].pins.find((p) => p.logic === "out")!.name}` : { Q: `${clamp}.c`, B: `${clamp}.c`, M: `${clamp}.d`, P: `${clamp}.d`, K: `${clamp}_1`, T: `L${clamp}_1`, A: `V${clamp}` }[held.kind as string] ?? clamp;
     out.push({ name: "Ammeter", clip: "clamp", what: `through ${clamp}`, unit: "A", signals: [`I(${signal})`] });
   }
   for (const part of d.parts) {
