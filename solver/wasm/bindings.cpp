@@ -47,6 +47,7 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::Pmos: return "pmos";
         case komvos::PartKind::Pnp: return "pnp";
         case komvos::PartKind::Switch: return "switch";
+        case komvos::PartKind::LogicOutput: return "logic-output";
     }
     return "?";
 }

@@ -56,11 +56,15 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
         return false;
     }
     const Devices devices(circuit_);
-    if (devices.empty()) return true;  // the DC solution would change nothing
+    if (devices.empty() && circuit_.chips.empty()) return true;  // the DC solution would change nothing
     Capture working;  // has the nodes inside parts too
     DcResult dc = solve_dc(circuit_, settings, &working);
     diagnostics = std::move(dc.diagnostics);
     if (dc.status == Status::Failed) return false;
+    if (!circuit_.chips.empty()) {
+        Logic(circuit_).set(working.logic, circuit_);
+        if (devices.empty()) return true;
+    }
     const std::vector<double>& volts = working.solution.volts;
     Terms terms = plain_.dc_terms();
     devices.linearise(devices.voltages(volts), terms);
@@ -105,7 +109,8 @@ std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branch
         const Part& p = circuit_.parts[k];
         switch (p.kind) {
             case PartKind::Resistor: out.emplace_back(1.0 / p.value); break;
-            case PartKind::Switch: out.emplace_back(p.value); break;
+            case PartKind::Switch:
+            case PartKind::LogicOutput: out.emplace_back(p.value); break;
             case PartKind::Capacitor: out.push_back(capacitor_branches ? Complex(0.0, -1.0 / (w * p.value)) : Complex(0.0, w * p.value)); break;
             case PartKind::Inductor: out.emplace_back(0.0, w * p.value); break;
             case PartKind::Diode: out.emplace_back(curve_slopes_[k], w * diode_capacitances_[k]); break;

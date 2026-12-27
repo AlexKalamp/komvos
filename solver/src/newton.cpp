@@ -324,7 +324,7 @@ bool Newton::step_sources(const Terms& base, const std::vector<double>& guess) {
     while (share < 1.0) {
         const double next = std::min(1.0, share + step);
         for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
-            if (is_source(circuit_.parts[k])) helped.offset[k] = next * base.offset[k];
+            if (is_driven(circuit_.parts[k])) helped.offset[k] = next * base.offset[k];
         if (iterate(next == 1.0 ? base : helped, guess, at)) {
             share = next;
             at = devices_.voltages(solution.volts);

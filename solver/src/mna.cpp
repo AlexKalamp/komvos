@@ -48,7 +48,7 @@ Shown::Shown(const Circuit& circuit) {
     const std::vector<CurrentName> all = komvos::current_names(circuit);
     for (const Part& p : circuit.parts)
         for (std::size_t i = 0; i < (is_transistor(p) ? 3u : 1u); ++i, ++current) {
-            if (is_internal(p.name)) continue;
+            if (is_internal(p)) continue;
             current_names.push_back(all[current]);
             currents.push_back(current);
         }
@@ -134,9 +134,9 @@ Terms Mna::dc_terms() const {
     Terms terms;
     terms.mutual.assign(circuit_.couplings.size(), 0.0);
     for (const Part& p : circuit_.parts) {
-        terms.slope.push_back(p.kind == PartKind::Resistor ? 1.0 / p.value : p.kind == PartKind::Switch ? p.value : 0.0);
+        terms.slope.push_back(p.kind == PartKind::Resistor ? 1.0 / p.value : p.kind == PartKind::Switch || p.kind == PartKind::LogicOutput ? p.value : 0.0);
         terms.start.push_back(0.0);
-        terms.offset.push_back(is_source(p) ? value_at(p.waveform, 0.0) : 0.0);
+        terms.offset.push_back(is_driven(p) ? value_at(p.waveform, 0.0) : 0.0);
     }
     return terms;
 }

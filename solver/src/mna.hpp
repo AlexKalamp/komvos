@@ -17,7 +17,7 @@ namespace komvos {
 // What each part does during one solution, as a straight line. Entries are in
 // netlist order. With v = V(a) - V(b) and i flowing from a to b:
 //   resistor, capacitor (*), current source, diode:  i = slope * (v - start) + offset
-//   inductor, switch, voltage source:            v = slope * (i - start) + offset
+//   inductor, switch, voltage source, logic output:  v = slope * (i - start) + offset
 //   op-amp:                                 V(c) = slope * (v - start) + offset
 // (*) or the second form: see Mna.
 // start is where a capacitor or inductor was at the previous time. It is kept
@@ -77,7 +77,7 @@ struct Solution {
 };
 
 // Modified Nodal Analysis: A x = b. The unknowns x are the voltage of every
-// node but ground, then the current of every voltage source, inductor, switch and op-amp output.
+// node but ground, then the current of every voltage source, inductor, switch, logic output and op-amp output.
 //   Node row:    sum of currents leaving the node through its parts = 0, with
 //                the known part of each current moved to b.
 //   Branch row:  V(a) - V(b) - slope * (i - start) = offset, divided by |slope|
@@ -179,7 +179,7 @@ private:
     void stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<T>& mutual, bool scaled, Add&& add) const;
 
     bool has_branch(const Part& p) const {
-        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::Switch || p.kind == PartKind::OpAmp || (capacitor_branches_ && p.kind == PartKind::Capacitor);
+        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::Switch || p.kind == PartKind::LogicOutput || p.kind == PartKind::OpAmp || (capacitor_branches_ && p.kind == PartKind::Capacitor);
     }
 
     const Circuit& circuit_;
@@ -199,6 +199,9 @@ inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || is_tr
 inline bool has_curves(const Circuit& circuit) { return std::any_of(circuit.parts.begin(), circuit.parts.end(), is_curved); }
 
 inline bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }
+
+// Sources, and logic outputs, whose voltage a chip sets.
+inline bool is_driven(const Part& p) { return is_source(p) || p.kind == PartKind::LogicOutput; }
 
 struct CurrentName {
     std::string part;

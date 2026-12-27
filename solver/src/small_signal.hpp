@@ -15,12 +15,13 @@ namespace komvos {
 //   the charge of a junction or gate:  j w C on top, with C the slope of its charge there
 //   capacitor:  i = (j w C) v      inductor:  v = (j w L) i      w = 2 pi f
 //   coupling:   v1 = ... + (j w M) i2, and the same for the other coil
+//   logic output:  its resistance, since a small sine does not make a chip switch
 //   source:     its AC value, which is zero for a plain DC supply
 class SmallSignal {
 public:
-    explicit SmallSignal(const Circuit& circuit) : circuit_(circuit), plain_(circuit), branches_(circuit, true) {}
+    explicit SmallSignal(const Circuit& circuit) : circuit_(circuit), plain_(circuit_), branches_(circuit_, true) {}
 
-    // Checks the circuit and, if it has diodes, transistors or op-amps, finds the DC
+    // Checks the circuit and, if it has diodes, transistors, op-amps or logic chips, finds the DC
     // solution. Returns false if that fails. Either way, adds to diagnostics.
     bool prepare(const DcSettings& settings, std::vector<Diagnostic>& diagnostics);
 
@@ -55,7 +56,7 @@ public:
 private:
     std::optional<Point> solve(double frequency, const DcSettings& settings, bool capacitor_branches);
 
-    const Circuit& circuit_;
+    Circuit circuit_;  // with its logic outputs as they are in the DC solution
     const Mna plain_, branches_;
     // One for each form. They remember a good order from one frequency to the next.
     std::optional<ComplexFactors> plain_lu_, branches_lu_;

@@ -93,15 +93,17 @@ Equations explain_dc(const Circuit& circuit, const DcSettings& settings) {
 Equations explain_dc_sweep(const Circuit& circuit, const DcCommand& sweep, double value, const DcSettings& settings) {
     const std::vector<double> values = sweep_values(sweep, DcSweepSettings{}.max_points);
     std::vector<double> volts;  // of the last answer
+    Logic::State logic;
     double nearest = INFINITY;
     for (double v : values) nearest = std::min(nearest, std::abs(v - value));
     for (double v : values) {
         Circuit now = circuit;
         set_value(now, sweep.target, v);
         Capture capture;
-        DcResult r = solve_dc(now, settings, &capture, volts);
+        DcResult r = solve_dc(now, settings, &capture, volts, volts.empty() ? nullptr : &logic);
         if (std::abs(v - value) == nearest) return from_capture(now, capture, r.status, std::move(r.diagnostics));
         volts = capture.solution.volts;
+        logic = capture.logic;
     }
     return {};
 }

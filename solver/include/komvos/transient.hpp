@@ -13,7 +13,8 @@ enum class Start {
     // Every capacitor starts at its IC voltage and every inductor at its IC
     // current. Those without an IC start at zero.
     InitialConditions,
-    // Start from the DC solution, with sources at their value at time zero.
+    // Start from the DC solution, with sources at their value at time zero. A circuit whose logic never
+    // comes to rest, such as an oscillator, has none and starts as above.
     SteadyState,
 };
 
@@ -35,7 +36,7 @@ struct TransientSettings {
     // instead, and errors under 1 nV or 1 pA are always accepted. Without such
     // a floor, a value growing from zero would need endlessly small steps.
     double step_tolerance = 1e-5;
-    // The same for circuits whose diodes or transistors store charge, and for that charge. Such
+    // The same for circuits with logic chips, or whose diodes or transistors store charge, and for that charge. Such
     // circuits switch fast and often, and every switching time off by a little shifts all the later ones.
     double switching_tolerance = 1e-6;
     // Only for circuits with diodes or transistors: how far a straight line
@@ -61,6 +62,7 @@ struct TransientResult {
     std::vector<std::string> parts;              // one per current, as in PartCurrent
     std::vector<PartKind> kinds;
     std::vector<std::vector<double>> currents;   // [current][time], sign as in DC
+    std::vector<LogicTrace> logic;               // every pin of every chip
     std::size_t rejected_steps = 0;
     double kcl_error = 0.0;        // worst over all steps, as in DcResult
     // Estimated rounding error, worst over all steps. The first two are absolute;

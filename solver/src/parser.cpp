@@ -36,6 +36,23 @@ std::vector<std::string_view> split(std::string_view line) {
     return tokens;
 }
 
+struct ChipType {
+    const char* name;  // in a .model line
+    ChipKind kind;
+    std::vector<const char*> inputs, outputs;  // in the order of the pins; not for a timer
+};
+const std::vector<ChipType>& chip_types() {
+    static const std::vector<ChipType> all{
+        {"NOT", ChipKind::Not, {"a"}, {"q"}},           {"SCHMITT", ChipKind::Schmitt, {"a"}, {"q"}},
+        {"AND", ChipKind::And, {"a", "b"}, {"q"}},      {"OR", ChipKind::Or, {"a", "b"}, {"q"}},
+        {"NAND", ChipKind::Nand, {"a", "b"}, {"q"}},    {"NOR", ChipKind::Nor, {"a", "b"}, {"q"}},
+        {"XOR", ChipKind::Xor, {"a", "b"}, {"q"}},      {"DFF", ChipKind::DFlipFlop, {"d", "clk", "r"}, {"q", "nq"}},
+        {"JKFF", ChipKind::JkFlipFlop, {"j", "k", "clk", "r"}, {"q", "nq"}},
+        {"COUNTER", ChipKind::Counter, {"clk", "r"}, {"q0", "q1", "q2", "q3"}},
+        {"TIMER", ChipKind::Timer, {"gnd", "trig", "out", "reset", "ctrl", "thr", "dis", "vcc"}, {}}};
+    return all;
+}
+
 std::string quoted(std::string_view s) { return "'" + std::string(s) + "'"; }
 
 class Parser {
@@ -60,7 +77,7 @@ public:
             else
                 read_part(tokens, line);
         }
-        if (result_.circuit.parts.empty() && result_.errors.empty()) {
+        if (result_.circuit.parts.empty() && wanted_chips_.empty() && result_.errors.empty()) {
             line_ = 0;
             error(Code::EmptyCircuit, "the circuit has no parts");
         }
@@ -69,6 +86,7 @@ public:
         attach_sweeps();
         attach_changes();
         add_series_resistance();
+        add_chips();
         std::stable_sort(result_.errors.begin(), result_.errors.end(),
                          [](const Diagnostic& p, const Diagnostic& q) { return p.line < q.line; });
         return std::move(result_);
@@ -147,7 +165,7 @@ private:
 
     // .model name type(key=value key=value), where the brackets are optional.
     void read_model(std::string_view line) {
-        const std::string form = "expected '.model name D(IS=value N=value ...)', '.model name NPN(IS=value BF=value BR=value ...)', '.model name NMOS(VTO=value KP=value LAMBDA=value ...)', the same with PNP or PMOS, or '.model name OPAMP(GAIN=value LOW=value HIGH=value)'";
+        const std::string form = "expected '.model name D(IS=value N=value ...)', '.model name NPN(IS=value BF=value BR=value ...)', '.model name NMOS(VTO=value KP=value LAMBDA=value ...)', the same with PNP or PMOS, '.model name OPAMP(GAIN=value LOW=value HIGH=value)', or '.model name NAND(VDD=value ROUT=value TD=value)' and the same for other logic";
         const auto words = split(line);
         if (words.size() < 2 || !is_name(words[1])) return error(Code::Syntax, ".model: " + form);
         const std::string name(words[1]);
@@ -171,9 +189,17 @@ private:
         if (tokens.size() < 3) return error(Code::Syntax, "model " + name + ": " + form);
         const std::string type = lower(tokens[2]);
         const bool diode = type == "d", transistor = type == "npn" || type == "pnp", opamp = type == "opamp", mosfet = type == "nmos" || type == "pmos";
-        if (!diode && !transistor && !opamp && !mosfet)
-            return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D, NPN, PNP, NMOS, PMOS and OPAMP are");
-        model.kind = diode ? PartKind::Diode : type == "npn" ? PartKind::Npn : type == "pnp" ? PartKind::Pnp : opamp ? PartKind::OpAmp : type == "nmos" ? PartKind::Nmos : PartKind::Pmos;
+        const auto chip = std::find_if(chip_types().begin(), chip_types().end(), [&](const ChipType& t) { return lower(t.name) == type; });
+        const bool logic = chip != chip_types().end(), timer = logic && chip->kind == ChipKind::Timer;
+        if (!diode && !transistor && !opamp && !mosfet && !logic) {
+            std::string known;
+            for (const ChipType& t : chip_types()) known += std::string(&t == &chip_types().back() ? " and " : ", ") + t.name;
+            return error(Code::Unsupported, "model " + name + ": " + quoted(tokens[2]) + " is not supported: only D, NPN, PNP, NMOS, PMOS, OPAMP" + known + " are");
+        }
+        if (logic) model.chip = &*chip;
+        if (timer) model.delay = 100e-9, model.resistance = 10.0;
+        else if (logic) model.resistance = 50.0;
+        if (!logic) model.kind = diode ? PartKind::Diode : type == "npn" ? PartKind::Npn : type == "pnp" ? PartKind::Pnp : opamp ? PartKind::OpAmp : type == "nmos" ? PartKind::Nmos : PartKind::Pmos;
         Model& v = model.values;
         if (transistor) {
             v.saturation = 1e-16;
@@ -186,7 +212,9 @@ private:
             Allowed allowed;
         };
         const std::vector<Parameter> parameters =
-            diode ? std::vector<Parameter>{{"IS", &v.saturation, Allowed::Positive}, {"N", &v.emission, Allowed::Positive},
+            timer ? std::vector<Parameter>{{"ROUT", &model.resistance, Allowed::Positive}, {"TD", &model.delay, Allowed::Positive}}
+            : logic ? std::vector<Parameter>{{"VDD", &model.supply, Allowed::Positive}, {"ROUT", &model.resistance, Allowed::Positive}, {"TD", &model.delay, Allowed::Positive}}
+            : diode ? std::vector<Parameter>{{"IS", &v.saturation, Allowed::Positive}, {"N", &v.emission, Allowed::Positive},
                                            {"RS", &model.resistance, Allowed::NotNegative}, {"BV", &v.breakdown, Allowed::Positive},
                                            {"IBV", &v.breakdown_current, Allowed::Positive},
                                            {"TT", &v.transit, Allowed::NotNegative}, {"CJO", &v.junction.capacitance, Allowed::NotNegative},
@@ -236,13 +264,93 @@ private:
             if (is_bipolar(part) && it != models_.end() && it->second.kind == PartKind::Pnp) part.kind = PartKind::Pnp;
             if (it == models_.end())
                 error(Code::UnknownModel, part.name + ": there is no .model line for " + quoted(model), {part.name});
-            else if (it->second.kind && *it->second.kind != part.kind)
+            else if (it->second.chip || (it->second.kind && *it->second.kind != part.kind))
                 error(Code::UnknownModel, part.name + ": " + quoted(model) + " is not " + wanted + " model",
                       {part.name});
             else {
                 part.model = it->second.values;
                 if (it->second.resistance > 0.0) series_.push_back({index, it->second.resistance});
             }
+        }
+    }
+
+    // A timer is three equal resistors that divide its supply, two comparators, and three switches:
+    // from the output to either supply pin, and from the discharge pin to ground.
+    void add_timer(Chip& chip, const std::vector<NodeId>& pin, double ohms) {
+        const NodeId gnd = pin[0], trig = pin[1], out = pin[2], reset = pin[3], ctrl = pin[4], thr = pin[5], dis = pin[6], vcc = pin[7];
+        Circuit& circuit = result_.circuit;
+        const NodeId third = circuit.nodes.size();
+        circuit.nodes.push_back(chip.name + ".third");
+        const auto add = [&](PartKind kind, const char* name, NodeId a, NodeId b, double value) {
+            Part p;
+            p.kind = kind;
+            p.name = chip.name + "." + name;
+            p.a = a;
+            p.b = b;
+            p.value = value;
+            p.line = chip.line;
+            circuit.parts.push_back(std::move(p));
+            return circuit.parts.size() - 1;
+        };
+        constexpr double divider = 5e3, off = 1e12;  // ohms
+        add(PartKind::Resistor, "top", vcc, ctrl, divider);
+        add(PartKind::Resistor, "middle", ctrl, third, divider);
+        add(PartKind::Resistor, "bottom", third, gnd, divider);
+        const std::size_t up = add(PartKind::Switch, "up", vcc, out, off), down = add(PartKind::Switch, "down", out, gnd, ohms);
+        const std::size_t discharge = add(PartKind::Switch, "discharge", dis, gnd, ohms);
+        // The first two compare with the divider. A reset is any voltage below about 0.7 V, as in a real one.
+        chip.inputs = {{"trig", trig, third, 0.0, 0.0}, {"thr", thr, ctrl, 0.0, 0.0}, {"reset", reset, gnd, 0.7, 0.7}};
+        chip.outputs = {{"out", {{up, ohms, off}, {down, off, ohms}, {discharge, off, ohms}}}};
+        chip.supply = 0.0;
+    }
+
+    // Last, because the parts of a chip go after all others.
+    void add_chips() {
+        for (const WantedChip& w : wanted_chips_) {
+            line_ = w.line;
+            const auto it = models_.find(lower(w.model));
+            if (it == models_.end()) {
+                error(Code::UnknownModel, w.name + ": there is no .model line for " + quoted(w.model), {w.name});
+                continue;
+            }
+            const NamedModel& model = it->second;
+            if (!model.chip) {
+                if (model.kind) error(Code::UnknownModel, w.name + ": " + quoted(w.model) + " is not a logic model, such as NAND", {w.name});
+                continue;  // a model with an error of its own has been reported
+            }
+            const ChipType& type = *model.chip;
+            if (w.pins.size() != type.inputs.size() + type.outputs.size()) {
+                std::string form = w.name;
+                for (const auto* pins : {&type.inputs, &type.outputs})
+                    for (const char* pin : *pins) form += std::string(" ") + pin;
+                error(Code::Syntax, w.name + ": expected '" + form + " " + w.model + "', because " + w.model + " is a " + type.name, {w.name});
+                continue;
+            }
+            Chip chip;
+            chip.name = w.name;
+            chip.kind = type.kind;
+            chip.delay = model.delay;
+            chip.pins = w.pins;
+            chip.line = w.line;
+            if (type.kind == ChipKind::Timer) {
+                add_timer(chip, w.pins, model.resistance);
+            } else {
+                chip.supply = model.supply;
+                const bool remembers = type.kind == ChipKind::Schmitt;
+                for (std::size_t i = 0; i < type.inputs.size(); ++i)
+                    chip.inputs.push_back({type.inputs[i], w.pins[i], ground, chip.supply * (remembers ? 2.0 / 3.0 : 0.5), chip.supply * (remembers ? 1.0 / 3.0 : 0.5)});
+                for (std::size_t i = 0; i < type.outputs.size(); ++i) {
+                    Part p;
+                    p.kind = PartKind::LogicOutput;
+                    p.name = w.name + "." + type.outputs[i];
+                    p.a = w.pins[type.inputs.size() + i];
+                    p.value = model.resistance;
+                    p.line = w.line;
+                    chip.outputs.push_back({type.outputs[i], {{result_.circuit.parts.size(), chip.supply, 0.0}}});
+                    result_.circuit.parts.push_back(std::move(p));
+                }
+            }
+            result_.circuit.chips.push_back(std::move(chip));
         }
     }
 
@@ -364,6 +472,11 @@ private:
             const auto& parts = result_.circuit.parts;
             const auto it = std::find_if(parts.begin(), parts.end(), [&](const Part& p) { return lower(p.name) == lower(name); });
             if (it != parts.end()) return static_cast<std::size_t>(it - parts.begin());
+            const auto chip = std::find_if(wanted_chips_.begin(), wanted_chips_.end(), [&](const WantedChip& c) { return lower(c.name) == lower(name); });
+            if (chip != wanted_chips_.end()) {
+                error(Code::Unsupported, command + ": " + chip->name + " is a logic chip, and nothing about it can be changed here", {chip->name});
+                return std::nullopt;
+            }
             // Unless the part was there, but wrong: that has been reported.
             if (part_lines_.count(lower(name)) == 0) error(Code::UnknownPart, command + ": there is no part " + quoted(name));
             return std::nullopt;
@@ -516,6 +629,16 @@ private:
         return true;
     }
 
+    void read_chip(const std::string& name, const std::vector<std::string_view>& tokens) {
+        if (tokens.size() < 4) return error(Code::Syntax, name + ": expected '" + name + " pins model', as in " + name + " a b q MYNAND", {name});
+        WantedChip chip{name, {}, std::string(tokens.back()), line_};
+        for (std::size_t i = 1; i + 1 < tokens.size(); ++i) {
+            if (!is_name(tokens[i])) return error(Code::Syntax, name + ": " + quoted(tokens[i]) + " is not a valid node name: use letters, digits or '_'", {name});
+            chip.pins.push_back(node(tokens[i]));
+        }
+        wanted_chips_.push_back(std::move(chip));
+    }
+
     void read_part(const std::vector<std::string_view>& tokens, std::string_view line) {
         const std::string name(tokens[0]);
         Part part;
@@ -531,8 +654,9 @@ private:
             case 'x': part.kind = PartKind::OpAmp; break;
             case 's': part.kind = PartKind::Switch; break;
             case 'k': break;  // a coupling: see below
+            case 'u': break;  // a logic chip, likewise
             default:
-                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M, X, S or K");
+                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M, X, S, U or K");
         }
         if (name.size() < 2 || !is_name(name))
             return error(Code::Syntax, quoted(name) + " is not a valid part name: use a letter for the type, then "
@@ -540,6 +664,7 @@ private:
         if (const auto [it, added] = part_lines_.emplace(lower(name), line_); !added)
             return error(Code::DuplicateName, name + " is already used on line " + std::to_string(it->second), {name});
         if (lower(name).front() == 'k') return read_coupling(name, tokens);
+        if (lower(name).front() == 'u') return read_chip(name, tokens);
 
         const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
         const bool stores = part.kind == PartKind::Capacitor || part.kind == PartKind::Inductor;
@@ -714,9 +839,12 @@ private:
     std::map<std::string, NodeId> node_ids_{{"0", ground}, {"gnd", ground}};
     std::map<std::string, int> part_lines_;
     struct NamedModel {
-        std::optional<PartKind> kind;  // empty if its line has an error of its own
+        std::optional<PartKind> kind;  // empty if its line has an error of its own, or if it is a chip
+        const ChipType* chip = nullptr;
         Model values;
-        double resistance = 0.0;  // RS of a diode, in ohms
+        double resistance = 0.0;  // RS of a diode or ROUT of a chip, in ohms
+        double supply = 5.0;      // VDD of a chip, in volts
+        double delay = 10e-9;     // TD of a chip, in seconds
         int line = 0;
     };
     std::map<std::string, NamedModel> models_;
@@ -725,6 +853,13 @@ private:
         std::string model;
     };
     std::vector<WantedModel> wanted_models_;
+    struct WantedChip {
+        std::string name;
+        std::vector<NodeId> pins;
+        std::string model;
+        int line;
+    };
+    std::vector<WantedChip> wanted_chips_;
     struct WantedCoupling {
         std::string name, first, second;
         double strength;

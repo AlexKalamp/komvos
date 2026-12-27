@@ -69,12 +69,21 @@ struct PartCurrent {
     double amperes = 0.0;  // positive from first node to second; see Part
 };
 
+// A pin of a logic chip, as 0 or 1: an input as the chip reads it, an output as the chip drives it.
+struct LogicTrace {
+    std::string part;  // "U1"
+    std::string pin;   // "a", "q", "clk", as in the netlist format; the analogue pins of a timer are left out
+    bool first = false;           // at the start
+    std::vector<double> changes;  // in a transient: the times, in seconds, at which it turned over
+};
+
 struct DcResult {
     Status status = Status::Failed;
     std::vector<Diagnostic> diagnostics;
     // Without what the parser added inside a part: see is_internal.
     std::vector<NodeVoltage> voltages;  // every node except ground
     std::vector<PartCurrent> currents;  // every part, in netlist order
+    std::vector<LogicTrace> logic;      // every pin of every chip. Flip-flops and counters start at 0
     std::size_t unknowns = 0;
     // Largest relative mismatch in any matrix equation.
     double equation_error = 0.0;

@@ -140,7 +140,7 @@ DcSweepResult solve_dc_sweep(const Circuit& original, const DcCommand& sweep, co
         Circuit circuit = original;  // afresh, because a slider's end changes the total a little
         set_value(circuit, sweep.target, result.values[i]);
         Capture now;
-        const DcResult dc = solve_dc(circuit, settings.checks, &now, last.solution.volts);
+        const DcResult dc = solve_dc(circuit, settings.checks, &now, last.solution.volts, last.solution.volts.empty() ? nullptr : &last.logic);
         for (const Diagnostic& d : dc.diagnostics) {
             // The same problem at a hundred points is one problem.
             if (std::any_of(found.begin(), found.end(), [&](const Diagnostic& f) { return f.code == d.code && f.severity == d.severity; })) continue;

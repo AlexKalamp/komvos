@@ -62,6 +62,7 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
         bool has_capacitor = false;
         bool has_opamp = false;
         bool has_winding = false;  // of a transformer
+        bool has_logic = false;  // the input of a chip
         bool has_gate = false;  // of a MOSFET that is not itself part of the island
     };
     std::map<std::size_t, Island> islands;  // by group
@@ -86,6 +87,14 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
         touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
         for (std::size_t group : touched) add(group);
     }
+    // The inputs of a logic chip connect to nothing either.
+    for (const Chip& chip : circuit.chips)
+        for (NodeId n : chip.pins) {
+            const auto it = islands.find(groups.find(n));
+            if (it == islands.end()) continue;
+            it->second.has_logic = true;
+            if (std::find(it->second.parts.begin(), it->second.parts.end(), chip.name) == it->second.parts.end()) it->second.parts.push_back(chip.name);
+        }
     for (auto& [group, island] : islands) {
         std::string message = (island.nodes.size() == 1 ? "node " : "nodes ") + list(island.nodes) +
                               (island.nodes.size() == 1 ? " has" : " have") + " no path to ground";
@@ -93,6 +102,8 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
                        ? " except through a current source, which does not set a voltage; add a resistor to ground"
                    : island.has_gate
                        ? ", because the gate of a MOSFET carries no current; connect it to something that sets its voltage"
+                   : island.has_logic
+                       ? ", because the inputs of a logic chip carry no current; connect them to something that sets their voltage, such as ground for 0"
                    : island.has_capacitor
                        ? " for steady current, which capacitors block; add a resistor to ground"
                    : island.has_winding

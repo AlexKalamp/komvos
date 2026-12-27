@@ -56,6 +56,7 @@ const char* to_string(Code code) {
         case Code::TooManySteps: return "too-many-steps";
         case Code::Unrealistic: return "unrealistic";
         case Code::SeveralStates: return "several-states";
+        case Code::NoSteadyState: return "no-steady-state";
     }
     return "?";
 }
@@ -76,11 +77,51 @@ std::string number(double value) {
     return text;
 }
 
+DcResult solve_still(const Circuit& circuit, const DcSettings& settings, Capture* capture, const std::vector<double>& from);
+
 }  // namespace
 
 DcResult solve_dc(const Circuit& circuit, const DcSettings& settings) { return solve_dc(circuit, settings, nullptr); }
 
-DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* capture, const std::vector<double>& from) {
+DcResult solve_dc(const Circuit& given, const DcSettings& settings, Capture* capture, const std::vector<double>& from, const Logic::State* logic) {
+    if (given.chips.empty()) return solve_still(given, settings, capture, from);
+    // The outputs decide the voltages, and the voltages the outputs. Try until they agree.
+    Circuit circuit = given;
+    Logic chips(circuit);
+    if (logic) chips.set(*logic, circuit);
+    DcResult result;
+    Capture working;
+    const Logic::Rest rest = chips.settle(circuit, [&]() -> std::optional<std::vector<double>> {
+        working = {};
+        result = solve_still(circuit, settings, &working, from);
+        if (result.status == Status::Failed) return std::nullopt;
+        return working.solution.volts;
+    });
+    if (rest == Logic::Rest::Failed) return result;
+    working = {};
+    result = solve_still(circuit, settings, &working, from);
+    working.logic = chips.state();
+    if (capture) *capture = std::move(working);
+    if (result.status == Status::Failed) return result;
+    if (rest == Logic::Rest::None) {
+        DcResult failed;
+        failed.unknowns = result.unknowns;
+        failed.diagnostics.push_back(no_steady_state(chips.restless()));
+        return failed;
+    }
+    chips.restart_traces();
+    result.logic = chips.traces();
+    if (rest == Logic::Rest::Several && std::none_of(result.diagnostics.begin(), result.diagnostics.end(), [](const Diagnostic& d) { return d.code == Code::SeveralStates; })) {
+        result.status = Status::Warning;
+        result.diagnostics.push_back(several_states());
+    }
+    return result;
+}
+
+namespace {
+
+// With every logic output held as it is in the circuit.
+DcResult solve_still(const Circuit& circuit, const DcSettings& settings, Capture* capture, const std::vector<double>& from) {
     DcResult result;
     result.diagnostics = check_topology(circuit, Analysis::Dc);
     if (!result.diagnostics.empty()) return result;
@@ -187,6 +228,8 @@ DcResult solve_dc(const Circuit& circuit, const DcSettings& settings, Capture* c
     }
     return result;
 }
+
+}  // namespace
 
 DcResult solve_dc(std::string_view netlist, const DcSettings& settings) {
     ParseResult parsed = parse_netlist(netlist);

@@ -78,12 +78,18 @@ std::string json_status(const Result& r) {
     return out + "]";
 }
 
+std::string json(const std::vector<komvos::LogicTrace>& logic) {
+    std::string out = "{";
+    for (const auto& t : logic) out += (out.size() > 1 ? ", " : "") + json(t.part + "." + t.pin) + ": {\"first\": " + (t.first ? "1" : "0") + ", \"changes\": " + json(t.changes) + "}";
+    return out + "}";
+}
+
 std::string to_json(const komvos::TransientResult& r) {
     std::string out = "{" + json_status(r) + ", \"times\": " + json(r.times) + ", \"voltages\": {";
     for (std::size_t n = 0; n < r.voltages.size(); ++n) out += (n ? ", " : "") + json(r.nodes[n]) + ": " + json(r.voltages[n]);
     out += "}, \"currents\": {";
     for (std::size_t k = 0; k < r.currents.size(); ++k) out += (k ? ", " : "") + json(r.parts[k]) + ": " + json(r.currents[k]);
-    out += "}, \"rejected_steps\": " + std::to_string(r.rejected_steps) + ", \"jumps\": " + std::to_string(r.jumps) +
+    out += "}, \"logic\": " + json(r.logic) + ", \"rejected_steps\": " + std::to_string(r.rejected_steps) + ", \"jumps\": " + std::to_string(r.jumps) +
            ", \"iterations\": " + std::to_string(r.iterations) + ", \"kcl_error\": " + json(r.kcl_error) +
            ", \"estimated_error\": " + json(r.estimated_error) + "}";
     return out;
@@ -178,7 +184,7 @@ std::string to_json(const komvos::DcResult& r) {
         out += separator + json(c.part) + ": " + json(c.amperes);
         separator = ", ";
     }
-    out += "}, \"unknowns\": " + std::to_string(r.unknowns) + ", \"iterations\": " + std::to_string(r.iterations) +
+    out += "}, \"logic\": " + json(r.logic) + ", \"unknowns\": " + std::to_string(r.unknowns) + ", \"iterations\": " + std::to_string(r.iterations) +
            ", \"help\": " + json(std::string(to_string(r.help))) + ", \"equation_error\": " + json(r.equation_error) +
            ", \"kcl_error\": " + json(r.kcl_error) + ", \"estimated_error\": " + json(r.estimated_error) + "}";
     return out;

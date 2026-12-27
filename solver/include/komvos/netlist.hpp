@@ -11,7 +11,7 @@
 
 namespace komvos {
 
-enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch };
+enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch, LogicOutput };
 
 // Index into Circuit::nodes. Ground is always node 0.
 using NodeId = std::size_t;
@@ -71,18 +71,20 @@ struct Model {
 // An op-amp has a = non-inverting input (+), b = inverting input (-), c = output.
 // The inputs carry no current. Its one current is positive INTO the output, and
 // returns through ground: no supply pins are drawn.
+// The output of a logic chip has a = the output, b = ground: a voltage, high or low, behind a small
+// resistance. Its current is positive INTO the output too. The parser adds it: see Chip.
 struct Part {
     PartKind kind = PartKind::Resistor;
     std::string name;
     NodeId a = ground;   // first node in the netlist ("+" for a voltage source)
     NodeId b = ground;   // second node ("-" for a voltage source)
     NodeId c = ground;   // transistors and op-amps only
-    double value = 0.0;  // ohm, farad or henry; resistors, capacitors, inductors and switches only
+    double value = 0.0;  // ohm, farad or henry; resistors, capacitors, inductors, switches and logic outputs only
     // Switches only: a switch is a resistor of "value" ohms that may change to another once, at this time in
     // a transient analysis. DC and AC take the starting position.
     std::optional<double> flips_at;  // seconds
     double flipped_value = 0.0;      // ohms
-    Waveform waveform;   // sources only
+    Waveform waveform;   // sources, and the present voltage of a logic output
     // Sources only: size and phase of the sine used in AC analysis, which has
     // nothing to do with the waveform. The phase is in degrees.
     double ac_amplitude = 0.0;
@@ -124,15 +126,56 @@ struct Coupling {
     int line = 0;
 };
 
+// Two-input gates, an inverter, one whose input remembers (a Schmitt trigger), flip-flops and a 4-bit counter that
+// act on the rising edge of their clock, and the 555 timer.
+enum class ChipKind { Not, Schmitt, And, Or, Nand, Nor, Xor, DFlipFlop, JkFlipFlop, Counter, Timer };
+
+// A logic chip. It has no equations of its own. It reads voltages as 0 or 1, and one delay after its answer
+// changes it switches some parts, which the parser added to the circuit under names such as "U1.q". So
+// between two moments of switching the circuit is an ordinary one. See logic.hpp.
+struct Chip {
+    // Reads 1 from the moment that V(plus) - V(minus) rises through "up", until it falls through "down".
+    // Draws no current.
+    struct Input {
+        std::string pin;
+        NodeId plus = ground, minus = ground;
+        double up = 0.0, down = 0.0;  // volts
+        bool operator==(const Input&) const = default;
+    };
+    // What an output is made of: a logic output of so many volts, or a switch of so many ohms.
+    struct Drive {
+        std::size_t part;  // index in Circuit::parts
+        double when_high, when_low;
+        bool operator==(const Drive&) const = default;
+    };
+    struct Output {
+        std::string pin;
+        std::vector<Drive> drives;
+        bool operator==(const Output&) const = default;
+    };
+    std::string name;
+    ChipKind kind = ChipKind::Not;
+    double delay = 10e-9;   // seconds, from an input that crosses to the output that jumps
+    double supply = 5.0;    // volts; for a timer 0, since that has supply pins
+    std::vector<Input> inputs;
+    std::vector<Output> outputs;
+    std::vector<NodeId> pins;  // all of them
+    int line = 0;
+    bool operator==(const Chip&) const = default;
+};
+
 struct Circuit {
     std::vector<std::string> nodes{"0"};
     std::vector<Part> parts;
     std::vector<Coupling> couplings;
+    std::vector<Chip> chips;
 };
 
 // The series resistance of a diode or coil D1 is a resistor "D1.rs" behind a node of the same name. Names
-// in a netlist cannot have a dot, so this tells what the user did not draw. It is left out of results.
+// in a netlist cannot have a dot, so this tells what the user did not draw. It is left out of results. The parts
+// inside a 555 timer are called "U1.top" and so on. A logic output "U1.q" is a pin that the user did draw.
 inline bool is_internal(const std::string& name) { return name.find('.') != name.npos; }
+inline bool is_internal(const Part& p) { return is_internal(p.name) && p.kind != PartKind::LogicOutput; }
 
 // .tran step stop [uic]
 struct TranCommand {
@@ -220,6 +263,7 @@ struct ParseResult {
 //   Qname collector base emitter model
 //   Mname drain gate source [body] model     (body must be the source's node)
 //   Xname in+ in- out model
+//   Uname pins model                         (a logic chip; its pins depend on the model: see below)
 // where source is one of
 //   [DC] value
 //   SIN(offset amplitude frequency)
@@ -231,6 +275,15 @@ struct ParseResult {
 //                   CJE=farads VJE=volts MJE=number CJC=farads VJC=volts MJC=number), or PNP
 //   .model name NMOS(VTO=volts KP=amperes/volt^2 LAMBDA=1/volts CGS=farads CGD=farads), or PMOS
 //   .model name OPAMP(GAIN=number LOW=volts HIGH=volts)
+//   .model name NOT(VDD=volts ROUT=ohms TD=seconds)  Uname a q
+//   and likewise SCHMITT                             Uname a q
+//                AND, OR, NAND, NOR, XOR             Uname a b q
+//                DFF                                 Uname d clk r q nq
+//                JKFF                                Uname j k clk r q nq
+//                COUNTER                             Uname clk r q0 q1 q2 q3
+//   .model name TIMER(ROUT=ohms TD=seconds)          Uname gnd trig out reset ctrl thr dis vcc
+// where r is a reset that acts at once when high. Inputs switch at half of VDD, and those of SCHMITT at two thirds
+// going up and one third going down.
 // Other model parameters are refused rather than ignored.
 // "*" starts a comment line and ";" a comment at the end of a line. Ground is
 // "0" or "gnd". ".tran step stop [uic]" asks for a transient analysis,

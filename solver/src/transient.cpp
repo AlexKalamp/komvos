@@ -13,6 +13,7 @@
 #include "komvos/lu.hpp"
 #include "komvos/sweep.hpp"
 #include "komvos/topology.hpp"
+#include "logic.hpp"
 #include "mna.hpp"
 #include "newton.hpp"
 
@@ -70,7 +71,7 @@ class Simulation {
 public:
     // live: without an end. See live.hpp.
     Simulation(const Circuit& circuit, const TransientSettings& settings, Capture* capture, bool live = false)
-        : capture_(capture), live_(live), circuit_(circuit), given_(circuit), settings_(settings), mna_(circuit_, has_curves(circuit)), terms_(mna_.dc_terms()), guess_(mna_.size(), 0.0),
+        : capture_(capture), live_(live), circuit_(circuit), given_(circuit), settings_(settings), mna_(circuit_, has_curves(circuit)), terms_(mna_.dc_terms()), logic_(circuit), guess_(mna_.size(), 0.0),
           newton_(circuit_, mna_, settings_.checks), shown_(circuit), cores_(coupled_coils(circuit)), nonlinear_(!newton_.devices().empty()), lu_(settings.checks.linear) {
         for (std::size_t k = 0; k < circuit.parts.size(); ++k) {
             const Part& p = circuit.parts[k];
@@ -105,6 +106,7 @@ public:
         if (auto failure = prepare()) return fail(*failure);
         if (auto failure = settings_.fixed ? run_fixed() : run_adaptive()) return fail(*failure);
         if (auto failure = judge_rounding()) return fail(*failure);
+        result_.logic = logic_.traces();
         add_warnings(result_);
         return std::move(result_);
     }
@@ -126,10 +128,12 @@ public:
             return *stopped_;
         }
         TransientResult piece = result_;
+        piece.logic = logic_.traces();
         add_warnings(piece);
         result_.times.clear();
         for (auto& signal : result_.voltages) signal.clear();
         for (auto& signal : result_.currents) signal.clear();
+        logic_.restart_traces();
         return piece;
     }
 
@@ -180,13 +184,16 @@ private:
             result_.diagnostics = std::move(problems);
             return Failure{Code::Inaccurate, ""};
         }
+        if (settings_.fixed && !logic_.empty()) return Failure{Code::Unsupported, "fixed time steps cannot follow a logic chip"};
         if (settings_.start == Start::InitialConditions) return start_from_initial_conditions();
         Capture working;  // has the nodes inside parts too
         DcResult dc = solve_dc(circuit_, settings_.checks, &working);
+        if (dc.status == Status::Failed && dc.diagnostics[0].code == Code::NoSteadyState) return start_from_initial_conditions();
         if (dc.status == Status::Failed) {
             result_.diagnostics = std::move(dc.diagnostics);
             return Failure{Code::Inaccurate, ""};
         }
+        logic_.set(std::move(working.logic), circuit_);
         start_from(dc, working.solution);
         for (Diagnostic& d : dc.diagnostics)
             if (d.code == Code::SeveralStates) result_.diagnostics.push_back(std::move(d));
@@ -219,6 +226,7 @@ private:
                 double& expected = p.kind == PartKind::VoltageSource ? expected_voltage_ : expected_current_;
                 expected = std::max(expected, largest_value(p.waveform));
             }
+            if (p.kind == PartKind::LogicOutput) expected_voltage_ = std::max(expected_voltage_, logic_.supply(p));
             if (p.kind == PartKind::OpAmp) expected_voltage_ = std::max({expected_voltage_, std::abs(p.model.low), std::abs(p.model.high)});
         }
     }
@@ -233,7 +241,7 @@ private:
         const auto same_coupling = [](const Coupling& p, const Coupling& q) {
             return p.name == q.name && p.first == q.first && p.second == q.second && p.mutual == q.mutual;
         };
-        return from.nodes == to.nodes && std::equal(from.parts.begin(), from.parts.end(), to.parts.begin(), to.parts.end(), same_part) &&
+        return from.nodes == to.nodes && from.chips == to.chips && std::equal(from.parts.begin(), from.parts.end(), to.parts.begin(), to.parts.end(), same_part) &&
                std::equal(from.couplings.begin(), from.couplings.end(), to.couplings.begin(), to.couplings.end(), same_coupling);
     }
 
@@ -301,7 +309,7 @@ private:
         bool flipped = false;
         for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
             const Part& p = circuit_.parts[k];
-            if (is_source(p)) terms_.offset[k] = value_at(p.waveform, time);
+            if (is_driven(p)) terms_.offset[k] = value_at(p.waveform, time);
             if (p.kind != PartKind::Switch) continue;
             const double ohms = p.flips_at && time > *p.flips_at ? p.flipped_value : p.value;
             flipped |= ohms != terms_.slope[k];
@@ -447,12 +455,13 @@ private:
     void save(double time) {
         if (!capture_ || captured_ || time < capture_->time) return;
         captured_ = true;
-        *capture_ = {nonlinear_ ? newton_.terms : terms_, solution_, capture_->iterations, time, solved_step_, solved_method_, has_curves(circuit_)};
+        *capture_ = {nonlinear_ ? newton_.terms : terms_, solution_, capture_->iterations, time, solved_step_, solved_method_, has_curves(circuit_), {}};
     }
 
     // Makes the last solution the new starting point.
     MaybeFailure accept(double time) {
         save(time);
+        logic_.observe(time, solution_.volts);
         guess_ = mna_.next_guess(solution_);
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             memories_[i].state = next_.states[i];
@@ -493,6 +502,7 @@ private:
         note_signals();
         note_states();
         next_.rates.assign(memories_.size(), 0.0);
+        logic_.begin(0.0, solution_.volts);
         accept(0.0);
     }
 
@@ -515,6 +525,15 @@ private:
             largest_current_ = 0.0;  // the first step's currents may be a huge spike
             return solve_step(h, h, Method::BackwardEuler, trial);
         };
+        if (!logic_.empty()) {
+            // The logic belongs to these voltages. If it finds no rest it starts as it is, and goes on from there.
+            std::optional<Failure> failed;
+            logic_.settle(circuit_, [&]() -> std::optional<std::vector<double>> {
+                failed = start(instant(0.0), true);
+                return failed ? std::nullopt : std::optional(solution_.volts);
+            });
+            if (failed) return failed;
+        }
         double h = instant(0.0);
         // A junction may need so little charge that it fills even in this time. Then shorten it
         // until the voltages no longer depend on it, or rounding begins to show.
@@ -531,6 +550,7 @@ private:
         }
         if (auto failure = start(h, false)) return failure;
         next_.states = states;  // those at zero, not an instant later
+        logic_.begin(0.0, solution_.volts);
         return accept(0.0);
     }
 
@@ -551,6 +571,7 @@ private:
         }
         for (std::size_t i = changes_made_; i < changes().size(); ++i)
             if (changes()[i].time > time + near) next = std::min(next, changes()[i].time);
+        next = std::min(next, logic_.next_change());
         // Avoid a sliver of a step just before the end.
         return next > end - near ? end : next;
     }
@@ -611,16 +632,17 @@ private:
         return std::nullopt;
     }
 
-    // A switch that flips, or a part that is changed, starts the circuit anew: only capacitor voltages and the flux in the
+    // A switch that flips, a logic output that jumps, or a part that is changed, starts the circuit anew: only capacitor voltages and the flux in the
     // coils go on as they were. As at time zero, take backward Euler steps that are too short to
     // change anything else. The first absorbs what jumps, such as the current of a coil that is cut off. More
     // follow until the voltages stay as they are, since a coil in series with an open switch turns
     // even a nanoampere that is left into a thousand volts. The last gives clean currents. Does
-    // nothing if no switch flips now and nothing changes.
+    // nothing if nothing flips, jumps or changes now.
     //   changed: something was changed by hand just before.
     MaybeFailure settle_changes(double& time, bool changed) {
         changed |= make_changes(time);
-        if (!changed && std::none_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& p) { return p.flips_at && std::abs(*p.flips_at - time) <= gap(time); }))
+        const bool switched = logic_.make_changes(time + gap(time), circuit_);
+        if (!changed && !switched && std::none_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& p) { return p.flips_at && std::abs(*p.flips_at - time) <= gap(time); }))
             return std::nullopt;
         if (changed) {
             for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
@@ -677,7 +699,7 @@ private:
     // The derivatives are estimated from recent points since the last corner.
     double step_error(double h, Method method) const {
         double worst = 0.0;
-        const double tolerance = terms_.charging.empty() ? settings_.step_tolerance : settings_.switching_tolerance;
+        const double tolerance = terms_.charging.empty() && logic_.empty() ? settings_.step_tolerance : settings_.switching_tolerance;
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Point& last = history_.back();
             double error = 0.0;
@@ -929,7 +951,10 @@ private:
         const double shortest = std::max(1e-14 * settings_.stop, 4.0 * resolution(time_));
         // Below this, a bend is a jump as far as any plot can show.
         const double shortest_for_curves = 1e-5 * max_step_;
+        // A crossing seen in the last step may have led to a change before the corner.
+        target_ = std::min(target_, logic_.next_change());
         const double left = target_ - time_;
+        if (logic_.next_change() <= time_ + gap(time_)) return start_anew(false);
         h_ = std::min(h_, max_step_);
         // Land exactly on the corner, without leaving a sliver before it.
         const bool lands = h_ >= left * (1.0 - 1e-9);
@@ -979,6 +1004,16 @@ private:
                                                        "; the circuit changes too fast to follow"};
             return std::nullopt;
         }
+        // What a chip does follows from when its inputs cross, so end the step where the first one does. A straight line
+        // to the end of a long step is only a guess at that moment, but each try makes the step shorter and the line better.
+        if (const auto crossing = logic_.crossing(next_time, solution_.volts)) {
+            const double near = std::max(0.01 * crossing->delay, 2.0 * gap(next_time));
+            if (next_time - crossing->time > near) {
+                ++result_.rejected_steps;
+                h_ = std::max(crossing->time - time_, 0.0) + 0.5 * near;
+                return std::nullopt;
+            }
+        }
         time_ = next_time;
         jumps_in_a_row_ = 0;
         if (auto failure = accept(time_)) return failure;
@@ -1003,6 +1038,7 @@ private:
     std::size_t changes_made_ = 0;  // of the planned ones
     Mna mna_;
     Terms terms_;
+    Logic logic_;
     std::vector<double> guess_;  // starting point for the next solution
     std::vector<Memory> memories_;
     std::vector<double> peaks_, signal_peaks_;  // largest magnitudes so far

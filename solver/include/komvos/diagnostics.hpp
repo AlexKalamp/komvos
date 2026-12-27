@@ -34,6 +34,7 @@ enum class Code {
     TooManySteps,
     Unrealistic,
     SeveralStates,
+    NoSteadyState,
 };
 
 const char* to_string(Code code);
