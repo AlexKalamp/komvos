@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 # At a change, voltages and currents may jump, and ngspice needs some time for it. So that close to one, a value
 # also counts as right if our waveform has it within this share of the run. In a Schmitt trigger the output
 # jumps at moments of its own, so there it holds everywhere. Set before any result was seen.
-JUMPING = {"13-schmitt-by-hand", "15-schmitt-with-a-clear-start"}
+JUMPING = {"13-schmitt-by-hand", "15-schmitt-with-a-clear-start", "16-switch-counts"}
 
 # Never hidden: the table says MISS. The worst error may not grow.
 KNOWN_MISSES = {

@@ -3,7 +3,7 @@ V1 in 0 PULSE(0 5 20u 100n 100n 200u 500u)
 V2 vdd 0 12
 U1 in n inv
 U2 n g inv
-M1 d g 0 fet
+M1 d g 0 0 fet
 L1 vdd d 10m RS=60
 D1 d vdd flyback
 .model inv NOT(VDD=5 ROUT=50 TD=20n)

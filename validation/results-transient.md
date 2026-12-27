@@ -6,7 +6,7 @@ Every circuit in `validation/transient` is listed, whether it passes or not.
 Errors are a share of the waveform's range, highest minus lowest. Differences under
 1e-06 V or 1e-09 A always pass.
 
-In 24-schmitt-trigger, 25-relaxation-oscillator, 49-switch-charges-capacitor, 50-switch-opens-coil, 51-switch-flyback-diode the output jumps in no time, so for those a value
+In 24-schmitt-trigger, 25-relaxation-oscillator, 49-switch-charges-capacitor, 50-switch-opens-coil, 51-switch-flyback-diode, 65-nand-gate, 66-edge-detector, 67-gated-ring-oscillator, 68-schmitt-oscillator, 69-divide-by-four, 70-shift-register, 71-jk-flip-flop, 72-decade-counter, 73-debounced-switch, 74-555-astable, 75-555-one-shot, 76-555-pwm, 77-gate-drives-relay, 78-counter-staircase, 79-slow-ramp the output jumps in no time, so for those a value
 also counts as right if our waveform has it within 0.01% of the run of that instant.
 
 ## Against exact formulas
@@ -79,6 +79,21 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 62-led-pulses | warning | 2790 | | | | no formula |
 | 63-flyback-with-snubbers | solved | 8344 | | | | no formula |
 | 64-mains-regulated-supply | solved | 60398 | | | | no formula |
+| 65-nand-gate | solved | 1748 | | | | no formula |
+| 66-edge-detector | solved | 872 | | | | no formula |
+| 67-gated-ring-oscillator | solved | 4024 | | | | no formula |
+| 68-schmitt-oscillator | solved | 555 | 2775 | 3e-06% | V(in) at 0 s | pass |
+| 69-divide-by-four | solved | 434 | | | | no formula |
+| 70-shift-register | solved | 275 | | | | no formula |
+| 71-jk-flip-flop | solved | 513 | | | | no formula |
+| 72-decade-counter | solved | 728 | | | | no formula |
+| 73-debounced-switch | warning | 407 | | | | no formula |
+| 74-555-astable | solved | 535 | 5350 | 2.7e-06% | V(c) at 0 s | pass |
+| 75-555-one-shot | solved | 615 | | | | no formula |
+| 76-555-pwm | solved | 2235 | | | | no formula |
+| 77-gate-drives-relay | solved | 193 | | | | no formula |
+| 78-counter-staircase | solved | 2270 | | | | no formula |
+| 79-slow-ramp | warning | 378 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -151,5 +166,24 @@ own points, as on the plot.
 | 62-led-pulses | warning | 2790 | 3577 | 0.85% | V(c) at 1.01e-06 s | pass |
 | 63-flyback-with-snubbers | solved | 8344 | 6780 | 0.015% | I(v2) at 5.75e-08 s | pass |
 | 64-mains-regulated-supply | solved | 60398 | 4500 | 0.0081% | V(out) at 0.00175 s | pass |
+| 65-nand-gate | solved | 1748 | 3480 | 3.3e-05% | V(out) at 1.52e-05 s | pass |
+| 66-edge-detector | solved | 872 | 2012 | 4.2e-06% | V(b) at 2.19e-05 s | pass |
+| 67-gated-ring-oscillator | solved | 4024 | 3570 | 1e+02% | V(c) at 1.55e-05 s | **MISS** (known) |
+| 68-schmitt-oscillator | solved | 555 | 966 | 1e+02% | V(out) at 1e-09 s | **MISS** (known) |
+| 69-divide-by-four | solved | 434 | 3636 | 6.2e-12% | V(clk) at 1.9e-05 s | pass |
+| 70-shift-register | solved | 275 | 5740 | 4.1e-12% | V(clk) at 1.3e-05 s | pass |
+| 71-jk-flip-flop | solved | 513 | 6580 | 1.2e-11% | V(k) at 1.75e-05 s | pass |
+| 72-decade-counter | solved | 728 | 5572 | 1.2e-11% | V(clk) at 3.7e-05 s | pass |
+| 73-debounced-switch | warning | 407 | 2946 | 0.00012% | V(s) at 2.88e-05 s | pass |
+| 74-555-astable | solved | 535 | 2916 | 1e+02% | V(out) at 1e-09 s | **MISS** (known) |
+| 75-555-one-shot | solved | 615 | 3591 | 3.6e-07% | V(c) at 0.000162 s | pass |
+| 76-555-pwm | solved | 2235 | 7596 | 0.42% | V(k) at 1.08e-07 s | pass |
+| 77-gate-drives-relay | solved | 193 | 3984 | 6.3e-09% | V(d) at 2e-09 s | pass |
+| 78-counter-staircase | solved | 2270 | 7750 | 2.4e-05% | V(out) at 0.000162 s | pass |
+| 79-slow-ramp | warning | 378 | 1932 | 1e+02% | V(plain) at 3e-10 s | **MISS** (known) |
 
 Known miss, 60-flyback-converter: after every switching two coils ring at 15 MHz with next to nothing to damp them, and a tiny error in the frequency adds up over thousands of periods until the phase is lost. ngspice loses it too: with 4 and with 12 times as many steps, its own answers for V(s) differ by up to 24%. What the converter is for is not in doubt: V(out) agrees to 0.07%. 63-flyback-with-snubbers is the same converter with the damping that a real one has.
+Known miss, 67-gated-ring-oscillator: ngspice notices a crossing at the end of a time step, a little late, and the ring adds that up. Its half period is 251.415 ns with 2 million steps, ours 251.379 ns, and the exact one 251.380 ns (a native test checks that). After 60 of them ngspice is 2.4 ns behind, where 2 ns are allowed.
+Known miss, 68-schmitt-oscillator: ngspice starts the output of every gate at 0 and finds the right one a delay later, while ours starts settled. After that first delay the two agree.
+Known miss, 74-555-astable: ngspice starts the output of every gate at 0 and finds the right one a delay later, while ours starts settled. After that first delay the two agree.
+Known miss, 79-slow-ramp: the sine starts at 2.5 V, exactly where the plain gate switches, so nothing says whether that is a 0 or a 1. ngspice takes it for a 1 and ours for a 0. One delay after the start the sine has decided.

@@ -217,6 +217,39 @@ def transformer_step(t):
     return {"in": v, "p": v - r1 * i1, "s": -r2 * i2}, {"V1": -i1, "R1": i1, "L1": i1, "L2": i2, "R2": -i2}
 
 
+def swings(t, first, delay, upper, lower, rising, falling):
+    """A capacitor voltage that a chip sends up until it passes "upper" and then down until it passes "lower",
+    each time for one delay more. rising, falling: (the voltage it heads for, time constant).
+    Returns the voltage and whether it is on its way up."""
+    start, v, up = 0.0, first, True
+    while True:
+        goal, tau = rising if up else falling
+        turn = tau * log((goal - v) / (goal - (upper if up else lower))) + delay
+        if t < start + turn:
+            return goal + (v - goal) * exp(-(t - start) / tau), up
+        start, v, up = start + turn, goal + (v - goal) * exp(-turn / tau), not up
+
+
+def schmitt_oscillator(t):
+    tau = 10050 * 10e-9
+    v, up = swings(t, 0.0, 100e-9, 10 / 3, 5 / 3, (5.0, tau), (0.0, tau))
+    i = ((5.0 if up else 0.0) - v) / 10050
+    return {"in": v, "out": v + 1e4 * i}, {"R1": i, "C1": i, "U1.q": -i}
+
+
+def timer_astable(t):
+    # While the output is low, the discharge pin is 10 ohm to ground. With R1 that is a voltage divider.
+    vcc, r1, r2, on, c = 9.0, 1e3, 1e4, 10.0, 10e-9
+    low, inside = vcc * on / (r1 + on), r1 * on / (r1 + on)
+    v, up = swings(t, 0.0, 100e-9, 6.0, 3.0, (vcc, (r1 + r2) * c), (low, (r2 + inside) * c))
+    i = (vcc - v) / (r1 + r2) if up else (low - v) / (r2 + inside)
+    dis = v + r2 * i
+    out = vcc * 1e3 / 1010 if up else 0.0
+    i1 = (vcc - dis) / r1
+    return ({"vcc": vcc, "dis": dis, "c": v, "out": out, "ctrl": 6.0},
+            {"V1": -(i1 + vcc / 15e3 + out / 1e3), "R1": i1, "R2": i, "C1": i, "R3": out / 1e3})
+
+
 EXACT = {
     "01-rc-charging": rc_charging,
     "02-rl-rise": rl_rise,
@@ -239,5 +272,7 @@ EXACT = {
     "49-switch-charges-capacitor": switch_charges_capacitor,
     "50-switch-opens-coil": switch_opens_coil,
     "52-transformer-step": transformer_step,
+    "68-schmitt-oscillator": schmitt_oscillator,
+    "74-555-astable": timer_astable,
     # 09, 10 and the other diodes and transistors have no formula here: compared with ngspice only.
 }

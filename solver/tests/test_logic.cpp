@@ -139,6 +139,21 @@ TEST_CASE("three inverters in a ring swing with a period of six delays", "[logic
     for (std::size_t i = 2; i < changes.size(); ++i) CHECK_THAT(changes[i] - changes[i - 2], WithinRel(60e-9, 1e-6));
 }
 
+TEST_CASE("a ring slowed by resistors and capacitors keeps its exact period", "[logic]") {
+    const auto r = run("U1 a2 b G\nR1 b b2 1k\nC1 b2 0 200p\nU2 b2 c G\nR2 c c2 1k\nC2 c2 0 300p\nU3 c2 a2 G\n.model G NOT(VDD=5 ROUT=50 TD=20n)\n.tran 50n 20u\n");
+    // In the long run each capacitor swings evenly around half the supply. It gets to 5 / (1 + exp(-T / tau)) in a half
+    // period T, and is back at half the supply after tau ln(2 / (1 + exp(-T / tau))).
+    double half = 0.25e-6;
+    for (int i = 0; i < 200; ++i) {
+        const double before = half;
+        half = 3 * 20e-9;
+        for (double tau : {1050 * 200e-12, 1050 * 300e-12}) half += tau * std::log(2.0 / (1.0 + std::exp(-before / tau)));
+    }
+    const auto& changes = trace(r.logic, "U1", "q").changes;
+    REQUIRE(changes.size() > 60);
+    CHECK_THAT((changes.back() - changes[changes.size() - 21]) / 20.0, WithinRel(half, 2e-5));
+}
+
 TEST_CASE("a Schmitt inverter with a resistor and capacitor oscillates", "[logic]") {
     const auto r = run("U1 a y G\nR1 y a 10k\nC1 a 0 10n\n.model G SCHMITT(VDD=5 ROUT=50 TD=100n)\n.tran 10u 2m\n");
     // It switches at 1/3 and 2/3 of the supply, and goes on for one delay after each.
@@ -385,4 +400,9 @@ TEST_CASE("mistakes with chips are explained", "[logic]") {
     CHECK(floating.code == Code::FloatingNode);
     CHECK(floating.parts == std::vector<std::string>{"U1"});
     CHECK(floating.message.find("logic") != std::string::npos);
+}
+
+TEST_CASE("an input that rests on its threshold is no second state", "[logic]") {
+    CHECK(solve_dc("V1 a 0 2.5\nU1 a y G\n.model G NOT(VDD=5)\n").status == Status::Solved);
+    CHECK(solve_dc("V1 a 0 2.5\nU1 a y G\n.model G SCHMITT(VDD=5)\n").status == Status::Warning);  // both are possible
 }

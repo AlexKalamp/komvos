@@ -31,8 +31,15 @@ FLOOR = {"V": 1e-6, "A": 1e-9}
 # well: a value counts as right if our waveform has it within this share of the run.
 # Also set before any result was seen.
 JUMPING, JUMP_WINDOW = {"24-schmitt-trigger", "25-relaxation-oscillator", "49-switch-charges-capacitor",
-                        "50-switch-opens-coil", "51-switch-flyback-diode"}, 1e-4
+                        "50-switch-opens-coil", "51-switch-flyback-diode",
+                        # Logic chips, all of them.
+                        "65-nand-gate", "66-edge-detector", "67-gated-ring-oscillator", "68-schmitt-oscillator", "69-divide-by-four",
+                        "70-shift-register", "71-jk-flip-flop", "72-decade-counter", "73-debounced-switch", "74-555-astable",
+                        "75-555-one-shot", "76-555-pwm", "77-gate-drives-relay", "78-counter-staircase", "79-slow-ramp"}, 1e-4
 
+
+STARTING = ("ngspice starts the output of every gate at 0 and finds the right one a delay later, while ours starts settled. "
+            "After that first delay the two agree.")
 
 # Never hidden: the table says MISS. The worst error may not grow.
 KNOWN_MISSES = {
@@ -43,6 +50,16 @@ KNOWN_MISSES = {
                   "12 times as many steps, its own answers for V(s) differ by up to 24%. What the converter is for is not in doubt: V(out) agrees to "
                   "0.07%. 63-flyback-with-snubbers is the same converter with the damping that a real one has.",
     },
+    # points: the most values that may miss.
+    "67-gated-ring-oscillator": {"points": 5, "reason": "ngspice notices a crossing at the end of a time step, a little late, and the ring adds that up. Its half "
+                                 "period is 251.415 ns with 2 million steps, ours 251.379 ns, and the exact one 251.380 ns (a native test "
+                                 "checks that). After 60 of them ngspice is 2.4 ns behind, where 2 ns are allowed."},
+    # Only against ngspice: the first two have an exact formula too, and pass there from the start.
+    # before: the seconds within which the miss has to stay.
+    "68-schmitt-oscillator": {"before": 101e-9, "reason": STARTING},
+    "74-555-astable": {"before": 101e-9, "reason": STARTING},
+    "79-slow-ramp": {"before": 51e-9, "reason": "the sine starts at 2.5 V, exactly where the plain gate switches, so nothing says whether that is a 0 "
+                     "or a 1. ngspice takes it for a 1 and ours for a 0. One delay after the start the sine has decided."},
 }
 
 
@@ -65,6 +82,7 @@ class Worst:
     def __init__(self, limit):
         self.limit, self.passed, self.share = limit, True, 0.0
         self.where, self.count = "", 0
+        self.misses, self.last_miss = 0, 0.0  # the second in seconds
 
     def add(self, name, unit, spread, pairs):
         """pairs: (time, ours, reference)"""
@@ -73,12 +91,17 @@ class Worst:
             self.count += 1
             if not error <= max(self.limit * spread, FLOOR[unit]):
                 self.passed = False
+                self.misses += 1
+                self.last_miss = max(self.last_miss, t)
             if spread > FLOOR[unit] and error / spread > self.share:
                 self.share, self.where = error / spread, f"{name} at {t:.3g} s"
 
     def acceptable(self, known):
         """Passes, or is a known miss that still misses and is no worse."""
-        return self.passed if known is None else not self.passed and self.share <= known["worst"]
+        if known is None:
+            return self.passed
+        return not self.passed and (self.last_miss <= known["before"] if "before" in known else
+                                    self.misses <= known["points"] if "points" in known else self.share <= known["worst"])
 
     def cells(self, known=None):
         verdict = "pass" if self.passed else "**MISS** (known)" if self.acceptable(known) else "**FAIL**"

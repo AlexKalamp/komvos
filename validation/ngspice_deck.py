@@ -17,7 +17,15 @@ steps within a millionth of a microsecond.
 
 A .change line does not exist in ngspice either. Each changed part gets a source that steps at those times: it
 is the source itself or turns the switch. A resistor becomes several switches, one for each value. A sine that changes becomes a
-formula. The nodes and sources that this adds are left out of the
+formula.
+
+ngspice has gates and flip-flops too, which work on 0 and 1 and not on volts. So each logic chip gets a converter for
+every input, that switches at the same voltage as ours, and one for every output, with a resistor behind it. A
+Schmitt input is ngspice's switch with hysteresis. A counter is four of its JK flip-flops. ngspice has no 555, so that
+is put together from three resistors, comparators, a latch and three switches, as the real one is. Its converters want
+some time for each change: a thousandth of the chip's delay, half before and half after the moment when ours jumps.
+
+The nodes and sources that this adds are left out of the
 saved answers, as are ngspice's own nodes inside parts: see is_added.
 """
 
@@ -108,10 +116,108 @@ def sine(wave):
     return repr(value(wave))
 
 
+PINS = {"NOT": "a q", "SCHMITT": "a q", "DFF": "d clk r q nq", "JKFF": "j k clk r q nq", "COUNTER": "clk r q0 q1 q2 q3",
+        "TIMER": "gnd trig out reset ctrl thr dis vcc"} | {kind: "a b q" for kind in ("AND", "OR", "NAND", "NOR", "XOR")}
+# ngspice's own delays that ours has no counterpart for. It refuses zero.
+NOW = "1e-12"
+
+
+def with_chips(text):
+    """Rewrites every logic chip, and drops the .model lines of ours."""
+    models = {}
+    def take(match):
+        name, kind, options = match.groups()
+        numbers = {"vdd": 5.0, "rout": 10.0 if kind.upper() == "TIMER" else 50.0, "td": 100e-9 if kind.upper() == "TIMER" else 10e-9}
+        models[name.upper()] = kind.upper(), numbers | {key.lower(): value(v) for key, v in re.findall(r"(\w+)\s*=\s*([^\s,)]+)", options)}
+        return ""
+    text = re.sub(rf"(?im)^\.model\s+(\w+)\s+({'|'.join(PINS)})\s*\(([^)]*)\)\s*$", take, text)
+    return re.sub(r"(?im)^(U\w+)\s+(.*?)\s+(\w+)\s*$", lambda m: chip(m[1], m[2].split(), *models[m[3].upper()]), text)
+
+
+def chip(name, nodes, kind, numbers):
+    """Our chip as lines for ngspice. Its 0s and 1s live on nodes named name_added_pin."""
+    pin, delay, vdd, ohms = dict(zip(PINS[kind].split(), nodes)), numbers["td"], numbers["vdd"], numbers["rout"]
+    own = f"{name}_added"
+    ramp = delay / 1000
+    delay -= ramp / 2
+    lines = []
+
+    def part(letter, connections, model, options):
+        k = len(lines)
+        lines.append(f"{letter}{own}{k} {connections} {own}{k}_m\n.model {own}{k}_m {model}({options})")
+
+    def read(volts, bit, level):
+        part("A", f"[{volts}] [{bit}]", "adc_bridge", f"in_low={level!r} in_high={level!r} rise_delay={NOW} fall_delay={NOW}")
+
+    def bit(p):
+        return f"{own}_{p}"
+
+    if kind == "TIMER":
+        third = f"{own}_third"
+        lines += [f"R{own}t {pin['vcc']} {pin['ctrl']} 5k", f"R{own}m {pin['ctrl']} {third} 5k", f"R{own}b {third} {pin['gnd']} 5k",
+                  f"B{own}t {own}_vt 0 V = V({pin['trig']}) - V({third})", f"B{own}h {own}_vh 0 V = V({pin['thr']}) - V({pin['ctrl']})",
+                  f"B{own}r {own}_vr 0 V = V({pin['reset']}) - V({pin['gnd']})"]
+        read(f"{own}_vt", bit("idle"), 0.0)
+        read(f"{own}_vh", bit("over"), 0.0)
+        read(f"{own}_vr", bit("run"), 0.7)
+        quick = f"rise_delay={NOW} fall_delay={NOW}"
+        part("A", f"{bit('idle')} {bit('low')}", "d_inverter", quick)
+        part("A", f"[{bit('low')} {bit('run')}] {bit('set')}", "d_and", quick)
+        part("A", f"[{bit('over')} {bit('idle')}] {bit('done')}", "d_and", quick)
+        part("A", f"{bit('run')} {bit('hold')}", "d_inverter", quick)
+        part("A", f"[{bit('done')} {bit('hold')}] {bit('clear')}", "d_or", quick)
+        part("A", bit("one"), "d_pullup", "load=1e-15")
+        part("A", bit("zero"), "d_pulldown", "load=1e-15")
+        part("A", f"{bit('set')} {bit('clear')} {bit('one')} {bit('zero')} {bit('zero')} {bit('q')} {bit('nq')}", "d_srlatch",
+             f"sr_delay={delay - 2e-12!r} enable_delay={NOW} set_delay={NOW} reset_delay={NOW} ic=0 {quick}")
+        part("A", f"[{bit('q')}] [{own}_on]", "dac_bridge", f"out_low=0 out_high=1 t_rise={ramp!r} t_fall={ramp!r}")
+        for a, b, turn in ((pin["vcc"], pin["out"], f"{own}_on 0"), (pin["out"], pin["gnd"], f"0 {own}_on"), (pin["dis"], pin["gnd"], f"0 {own}_on")):
+            part("S", f"{a} {b} {turn}", "SW", f"VT={0.5 if turn[0] != '0' else -0.5} VH=0 RON={ohms!r} ROFF=1e12")
+        return "\n".join(lines)
+
+    outputs = [p for p in PINS[kind].split() if p[0] == "q" or p == "nq"]
+    for p in pin:
+        if p in outputs:
+            continue
+        if kind == "SCHMITT":
+            # Closed, and so low, while the input counts as high.
+            lines += [f"V{own}_one {own}_one 0 1", f"R{own}_up {own}_one {own}_not 1k"]
+            part("S", f"{own}_not 0 {pin[p]} 0", "SW", f"VT={vdd / 2!r} VH={vdd / 6!r} RON=1m ROFF=1e12")
+            read(f"{own}_not", bit(p), 0.5)
+        else:
+            read(pin[p], bit(p), vdd / 2)
+    late, quick = f"rise_delay={delay - 1e-12!r} fall_delay={delay - 1e-12!r}", f"rise_delay={NOW} fall_delay={NOW}"
+    flip = f"clk_delay={delay - 2e-12!r} set_delay={delay - 2e-12!r} reset_delay={delay - 2e-12!r} ic=0 {quick}"
+    if kind == "SCHMITT":
+        part("A", f"{bit('a')} {bit('q')}", "d_buffer", late)
+    elif kind == "NOT":
+        part("A", f"{bit('a')} {bit('q')}", "d_inverter", late)
+    elif len(pin) == 3:
+        part("A", f"[{bit('a')} {bit('b')}] {bit('q')}", f"d_{kind.lower()}", late)
+    else:
+        part("A", bit("zero"), "d_pulldown", "load=1e-15")
+        if kind == "DFF":
+            part("A", " ".join(map(bit, ("d", "clk", "zero", "r", "q", "nq"))), "d_dff", flip)
+        elif kind == "JKFF":
+            part("A", " ".join(map(bit, ("j", "k", "clk", "zero", "r", "q", "nq"))), "d_jkff", flip)
+        else:
+            part("A", bit("t0"), "d_pullup", "load=1e-15")
+            for k in range(4):
+                if k:
+                    part("A", f"[{bit(f't{k - 1}')} {bit(f'q{k - 1}')}] {bit(f't{k}')}", "d_and", quick)
+                part("A", " ".join(map(bit, (f"t{k}", f"t{k}", "clk", "zero", "r", f"q{k}", f"n{k}"))), "d_jkff", flip)
+    for p in outputs:
+        part("A", f"[{bit(p)}] [{own}_v{p}]", "dac_bridge", f"out_low=0 out_high={vdd!r} t_rise={ramp!r} t_fall={ramp!r}")
+        lines.append(f"R{own}{p} {own}_v{p} {pin[p]} {ohms!r}")
+    return "\n".join(lines)
+
+
 def for_ngspice(text, edge=1e-9):
     """edge: how long a .change line takes, in seconds."""
     if re.search(r"(?im)^\.change\b", text):
         text = with_changes(text, edge)
+    if re.search(r"(?im)^U\w", text):
+        text = with_chips(text)
 
     def subcircuit(match):
         numbers = {"gain": 1e6, "low": -15.0, "high": 15.0}

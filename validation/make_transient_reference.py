@@ -31,6 +31,9 @@ OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18
 STEPS = 200000
 # A picoampere instead of a hundredth: with 10 uF beside milliamperes, ngspice cannot get closer and never ends.
 LESS_TIGHT = {"12-volume-control"}
+# ngspice notices that a gate's input crosses at the end of a step, half a step late on average. A ring adds that up, over
+# 150 crossings here, until a tenth of a nanosecond has become seven.
+SMALL_STEPS = {"67-gated-ring-oscillator": 2000000}
 # Large circuits get fewer, or the files ngspice writes would reach a gigabyte.
 # Both have a single, slow enough time scale: these steps are 1/40 of it or less.
 LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000}
@@ -70,7 +73,7 @@ def run(circuit, version):
     # With changes within 1 ps, ngspice gave up on 12-volume-control.
     body = for_ngspice(re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text), edge=2e-6 * stop)
     options = OPTIONS.replace("abstol=1e-14", "abstol=1e-12") if circuit.stem in LESS_TIGHT else OPTIONS
-    commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / LARGE_STEPS.get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
+    commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / (SMALL_STEPS | LARGE_STEPS).get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{options}\n.control\n{commands}\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=60)

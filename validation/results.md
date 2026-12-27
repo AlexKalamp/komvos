@@ -76,6 +76,9 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 65-switches | solved | 5 | 7.7e-16 V | 4.3e-20 A | 1.0e-16 | pass |
 | 66-switch-values | solved | 4 | 8.5e-17 V | 1.1e-18 A | 1.1e-16 | pass |
 | 67-transformer-dc | solved | 6 | 1.4e-18 V | 6.3e-18 A | 1.3e-16 | pass |
+| 68-full-adder | solved | | | | | no formula |
+| 69-gate-drives-led | solved | | | | | no formula |
+| 70-555-at-rest | solved | | | | | no formula |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -152,6 +155,9 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 65-switches | solved | 5 | 0.0e+00 V | 7.5e-14 A | 3.0e-11 | pass |
 | 66-switch-values | solved | 4 | 0.0e+00 V | 1.9e-17 A | 2.0e-15 | pass |
 | 67-transformer-dc | solved | 6 | 6.9e-17 V | 1.4e-17 A | 7.1e-16 | pass |
+| 68-full-adder | solved | 11 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
+| 69-gate-drives-led | solved | 5 | 5.8e-07 V | 0.0e+00 A | 3.3e-07 | pass |
+| 70-555-at-rest | solved | 7 | 8.9e-16 V | 4.3e-19 A | 5.1e-16 | pass |
 
 Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current given here, IBV = 5 uA at 1000 V. It judges it too small for a diode with IS = 1 nA, and lets breakdown start from IS instead, which moves the voltage by 0.4 V in 1000. Komvos uses the numbers as given and agrees with the exact formula above.
 

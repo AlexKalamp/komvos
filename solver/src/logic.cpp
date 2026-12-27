@@ -119,7 +119,11 @@ Logic::Rest Logic::settle_from(bool high, Circuit& circuit, const std::function<
         if (!volts) return Rest::Failed;
         std::vector<std::size_t> unhappy;
         for (std::size_t c = 0; c < count; ++c) {
-            for (std::size_t i = 0; i < chips_[c].inputs.size(); ++i) state_.inputs[c][i] = read(c, i, state_.inputs[c][i], *volts);
+            for (std::size_t i = 0; i < chips_[c].inputs.size(); ++i) {
+                // An input with a single threshold has nothing to remember, so nothing here depends on where we began.
+                const Chip::Input& input = chips_[c].inputs[i];
+                state_.inputs[c][i] = input.up == input.down ? difference(input, *volts) > input.up : read(c, i, state_.inputs[c][i], *volts);
+            }
             state_.stored[c] = start.stored[c];  // what a voltage did on the way here does not count
             update_store(c);
             if (wanted(c) != state_.outputs[c]) unhappy.push_back(c);
