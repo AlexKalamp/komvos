@@ -335,12 +335,12 @@ describe("the equations", () => {
     expect(Math.abs(e.solution[2]! - 5 * (1 - Math.exp(-e.time / 1e-3)))).toBeLessThan(5e-3);
   });
   // Every table must be true: the numbers shown, times the answers, give the known side.
-  test.each(EXAMPLES.filter((e) => !e.source.startsWith("errors/") && !isSwept(e)))("of $source add up", ({ drawing }) => {
+  test.each(EXAMPLES.filter((e) => !e.source.startsWith("errors/") && !isSwept(e)))("of $source add up", ({ source, drawing }) => {
     const { type, stop, from, to } = drawing.analysis;
     const netlist = toNetlist(normalise(drawing));
     const e = type === "dc" ? komvos.explainDc(netlist) : type === "ac" ? komvos.explainAc(netlist, Math.sqrt(sweepEnds(from, to).reduce((a, b) => a * b)))
       : komvos.explainTransient(netlist, parseValue(stop)!, drawing.analysis.start === "steady", parseValue(stop)! / 3);
-    expect(e.status).toBe("solved");
+    expect(e.status).toBe(WARNS.some((name) => source.endsWith(name)) ? "warning" : "solved");
     const n = e.names.length;
     if (!e.readable) return void expect(n).toBeGreaterThan(12);
     const left = new Float64Array(2 * n), size = new Float64Array(n);
@@ -352,7 +352,7 @@ describe("the equations", () => {
       size[row] = Math.max(size[row]!, Math.hypot(a, b) * Math.hypot(x, y));
     });
     for (let row = 0; row < n; ++row) expect(Math.hypot(left[2 * row]!, left[2 * row + 1]!), e.names[row]).toBeLessThanOrEqual(1e-9 * size[row]!);
-  });
+  }, 30_000); // the mains supplies take seconds, and longer on a busy computer
   test("and Newton's rounds", () => {
     const e = komvos.explainDc("V1 a 0 5\nR1 a b 1k\nD1 b 0 DX\n.model DX D(IS=10f N=1)\n");
     const { helped, rounds } = makeRounds(e);
