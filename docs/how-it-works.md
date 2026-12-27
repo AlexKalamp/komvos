@@ -1005,3 +1005,53 @@ you can flip switches, turn potentiometers, change resistors and sources, and mo
 | Only resistors, sources and switches change live | What happens to stored energy is always clear | Another capacitor means a restart |
 | Accuracy before speed | A live run is as right as a transient | Heavy circuits run slower than asked |
 | Ideal instruments | What you read is what the circuit does without them | A real probe loads the circuit a little |
+
+## After version 1: equations step by step, with Copy LaTeX
+
+**Show the maths** already listed the solver's equations as a table. That is how a computer sees them. **Step by step** works the same
+equations out the way you would on paper, and lets you copy the result into a report.
+
+### The steps
+
+1. **Name the unknowns:** the voltage of each node, and the current through each voltage source.
+2. **Curves become lines** (only with diodes, transistors and op-amps). The formula of the curve, and the straight line that the last round of Newton's method used.
+3. **Time becomes steps** (only in a transient). What each capacitor and coil remembers from the start of the time step.
+4. **One equation for each node:** the currents that leave it add up to zero. First in letters, then in numbers.
+5. **Eliminate one unknown after the other,** then work back.
+6. **Check:** put the answers into Kirchhoff's law again.
+7. **The general formula** for small circuits, such as R2 / (R1 + R2), or 1 / (1 + jωRC) for a filter.
+
+### How it works (`web/src/maths`)
+
+- **It starts from the solver's own list** of what each part added to each equation, the same list as the table. So it shows the circuit that was solved, not
+  a second opinion.
+- **It shortens the work as a person would.** A voltage that a source fixes is filled in at once. When a source lies between two nodes, their two equations are
+  added, because its unknown current then cancels. Textbooks call this a supernode.
+- **The general formula** uses Cramer's rule, but with letters: every number is a sum of products such as R1 C1. The result often has a common factor above
+  and below the line, for instance when two circuits share a source. Finding such factors is hard in general. Here no resistor, capacitor or coil is ever squared, so two factors can never
+  share a letter. It is enough to find which letters belong together, and then divide.
+- **One source for two notations.** A formula is stored as data. The page draws it with MathML, which browsers know themselves, so no library is
+  needed. The LaTeX is written from the same data.
+
+### Can it be trusted?
+
+- The steps are worked out separately from the solver's answer and then compared with it. If they differ, they are not shown.
+- The general formula is shown only if it gives the solver's answer with the numbers put in.
+- **A test reads the formulas back.** It takes the LaTeX and the MathML apart, checks that both say the same, puts in the solver's numbers, and checks that every
+  line is true. It does this for the examples of up to 12 unknowns without a sweep, and for 1,713 analyses of random circuits in DC, AC and over time.
+
+### What it does not do
+
+- Every step is shown for up to 4 equations, after known voltages are filled in. Up to 12 unknowns you get the equations, the matrix and the answers, and beyond that a summary.
+- No general formula with diodes, transistors or op-amps, over time, or with a transformer. Formulas with more than 12 terms are left out, because nobody can read them.
+- Numbers are shown with five digits. If you continue by hand from those, the last digits may differ.
+- It does not explain why a method was chosen, or offer others, such as mesh currents.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Start from the solver's equations | The steps cannot disagree with the answer | Always node voltages, even where another method is shorter |
+| MathML, drawn by the browser | No library, works offline, readable by screen readers | Looks slightly different in each browser |
+| Only formulas that were checked with numbers | No wrong formula is shown | The check covers the current values, not every possible one |
+| Our own algebra with letters | Small, and made for circuits | Cannot simplify any formula you like, as a full algebra program can |

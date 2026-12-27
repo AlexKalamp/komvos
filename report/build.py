@@ -273,6 +273,7 @@ def main():
         "picture_screen": f'<img alt="The Komvos screen" src="{embedded(HERE / "pictures" / "screen.png", "image/png")}">',
         "picture_sweep": f'<img alt="Five curves of a transistor" src="{embedded(HERE / "pictures" / "sweep.png", "image/png")}">',
         "picture_live": f'<img alt="An amplifier while its volume is turned up" src="{embedded(HERE / "pictures" / "live.png", "image/png")}">',
+        "picture_steps": f'<img alt="Answers, a check and two transfer functions" src="{embedded(HERE / "pictures" / "steps.png", "image/png")}">',
         "picture_maths": f'<img alt="A table of equations" src="{embedded(HERE / "pictures" / "maths.png", "image/png")}">',
     }
     fonts = ROOT / "web" / "node_modules" / "@fontsource" / "barlow" / "files"

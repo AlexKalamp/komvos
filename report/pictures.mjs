@@ -91,6 +91,19 @@ try {
   await sharp.waitForTimeout(300);
   await sharp.screenshot({ path: path("report/pictures/sweep.png") });
 
+  // The end of the steps of a resonant circuit, without the rest of the page.
+  await example(sharp, "Resonance");
+  await sharp.getByRole("button", { name: "Show the maths" }).click();
+  await sharp.getByRole("button", { name: "Step by step" }).click();
+  await sharp.locator("#steps li", { hasText: "The general formula" }).waitFor();
+  const style = await sharp.addStyleTag({ content: "#maths { position: fixed; inset: 0; z-index: 9; background: var(--bar); } #maths-view, #maths > p, #steps li:nth-child(-n+6) { display: none; } #steps { counter-reset: step 6; }" });
+  await sharp.setViewportSize({ width: 760, height: 665 });
+  await sharp.waitForTimeout(300);
+  await sharp.screenshot({ path: path("report/pictures/steps.png") });
+  await style.evaluate((s) => s.remove());
+  await sharp.setViewportSize({ width: 1100, height: 760 });
+  await sharp.getByRole("button", { name: "Show the maths" }).click();
+
   await example(sharp, "Live: turn up the volume", "Running");
   await sharp.locator("#clock", { hasText: /^\d\d(\.\d+)? ms/ }).waitFor({ timeout: 20000 });
   // Turned up from 10 to 60 per cent while it runs, and paused when the change is in the middle.

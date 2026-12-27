@@ -21,7 +21,7 @@ After the first visit it also works without a connection, and can be installed a
 
 **Current state: version 1 is complete. Since then: an ideal op-amp, N and P MOSFETs,
 charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers,
-the numbers of 17 common parts, sweeps, and live mode with instruments.**
+the numbers of 17 common parts, sweeps, live mode with instruments, and step-by-step equations.**
 
 ## How accurate is it?
 
@@ -80,6 +80,8 @@ table explains. Every result is listed for [DC](validation/results.md),
   of the 100, not the worst that is possible.
 - **Live mode** runs over time only, not for AC or sweeps. It keeps the recent past, not all of it. The instruments are ideal: they do
   not disturb the circuit. The oscilloscope shows voltages, and the multimeter has no ohmmeter.
+- **Step by step** solves by hand up to 4 equations, after known voltages are filled in. Up to 12 it shows the equations, the matrix and the answers.
+  General formulas are for DC and AC, and not for transformers. Those with more than 12 terms are left out.
 - There are no digital parts yet.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
@@ -148,6 +150,10 @@ first; with 1, every result is a gain. The drawing shows sizes at the cursor's f
 **Show the maths** lists the equations behind the answer on show. Click a number to see
 which parts it comes from, or a part to see where it appears. With diodes, transistors
 and op-amps it also lists every round of Newton's method.
+
+**Step by step**, beside the table, works the same equations out as on paper: name the unknowns, write Kirchhoff's law at each node, put in the
+numbers, eliminate one unknown after the other, and check. Small circuits without diodes, transistors or op-amps also get a general
+formula, such as R2 / (R1 + R2). **Copy LaTeX** copies one step or all of them, for a document that uses the package `amsmath`.
 
 **Offline:** open the site once and it is saved on your device. To install it, use **Share, Install as an app** in
 Chrome or Edge, or Share, Add to Home Screen on an iPhone. When a new version is ready the

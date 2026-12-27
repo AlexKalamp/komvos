@@ -115,6 +115,8 @@
 <p>An automatic test runs the validation circuits through both builds. Linear circuits must agree to 1 part in 10<sup>12</sup>. For transients with curved parts the waves are compared at the same moments instead, because the two builds use different exponential functions, whose last digits may differ and shift the time steps slightly.</p>
 <p>The code that fills the matrix can also list what each part added. <i>Show the maths</i> uses that list, so the table on the screen cannot drift away from what was solved (Figure {{fig_maths}}).</p>
 <figure>{{picture_maths}}<figcaption><b>Figure {{fig_maths}}.</b> The equations of the divider in Table {{tab_equations}}, as shown on the site, which names the nodes itself.</figcaption></figure>
+<p>A second view works the same equations out as on paper: Kirchhoff's law at each node in letters, then in numbers, one unknown eliminated after the other, and a check. For small linear circuits it ends with a general formula, such as the transfer function of a filter (Figure {{fig_steps_view}}). The formula comes from Cramer's rule with polynomials in the letters of the parts. Factors that numerator and denominator share are cancelled, and the formula is shown only if it gives the solver's answer when the numbers are put in. The screen and the copied LaTeX are written from the same data. A test reads both back, checks that they agree, and evaluates every line with the solver's numbers. It does so for the examples of up to 12 unknowns without a sweep, and for 1,713 analyses of random circuits.</p>
+<figure>{{picture_steps}}<figcaption><b>Figure {{fig_steps_view}}.</b> The last steps for a resonant circuit at 10 kHz.</figcaption></figure>
 </section>
 
 <section>
