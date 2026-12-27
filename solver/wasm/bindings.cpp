@@ -88,6 +88,19 @@ val to_js(const std::vector<std::vector<komvos::Complex>>& signals) {
     return to_js(all);
 }
 
+// Every pin of every chip, with the times at which it turned over.
+val to_js(const std::vector<komvos::LogicTrace>& traces) {
+    val out = val::array();
+    for (const auto& t : traces) {
+        val item = val::object();
+        item.set("pin", t.part + "." + t.pin);
+        item.set("first", t.first);
+        item.set("changes", to_js(t.changes));
+        out.call<void>("push", item);
+    }
+    return out;
+}
+
 // Reads a netlist and gives it the part values of one of its runs. See komvos/sweep.hpp.
 komvos::ParseResult parse_run(const std::string& netlist, double run) {
     komvos::ParseResult parsed = komvos::parse_netlist(netlist);
@@ -220,6 +233,7 @@ JsTransientResult to_js(const komvos::TransientResult& r, double stop) {
     out.set("voltages", to_js(r.voltages));
     out.set("parts", to_js(r.parts));
     out.set("currents", to_js(r.currents));
+    out.set("logic", to_js(r.logic));
     out.set("kclError", r.kcl_error);
     out.set("voltageError", r.voltage_error);
     out.set("currentError", r.current_error);
@@ -302,6 +316,7 @@ JsDcResult solve_dc(const std::string& netlist) {
     out.set("parts", to_js(parts));
     out.set("kinds", to_js(kinds));
     out.set("currents", to_js(currents));
+    out.set("logic", to_js(r.logic));
     out.set("unknowns", static_cast<double>(r.unknowns));
     out.set("equationError", r.equation_error);
     out.set("kclError", r.kcl_error);
@@ -357,14 +372,16 @@ EMSCRIPTEN_BINDINGS(komvos) {
     // Volts are relative to ground. Amperes are positive from a part's first
     // node to its second. A transistor has three entries, "Q1.c", "Q1.b" and
     // "Q1.e", each positive into its terminal. nodes[i] goes with voltages[i], parts[i] with currents[i].
+    // logic has every pin of every chip, such as "U1.q": 0 or 1 at the start, and when it changed, in seconds.
     emscripten::register_type<JsDcResult>("DcResult", R"({
   status: "solved" | "warning" | "failed";
   diagnostics: { severity: "error" | "warning"; code: string; message: string; line: number; parts: string[]; nodes: string[] }[];
   nodes: string[];
   voltages: Float64Array<ArrayBuffer>;
   parts: string[];
-  kinds: ("resistor" | "capacitor" | "inductor" | "voltage-source" | "current-source" | "diode" | "npn" | "pnp" | "nmos" | "pmos" | "opamp" | "switch")[];
+  kinds: ("resistor" | "capacitor" | "inductor" | "voltage-source" | "current-source" | "diode" | "npn" | "pnp" | "nmos" | "pmos" | "opamp" | "switch" | "logic-output")[];
   currents: Float64Array<ArrayBuffer>;
+  logic: { pin: string; first: boolean; changes: Float64Array<ArrayBuffer> }[];
   unknowns: number;
   equationError: number;
   kclError: number;
@@ -385,6 +402,7 @@ EMSCRIPTEN_BINDINGS(komvos) {
   voltages: Float64Array<ArrayBuffer>;
   parts: string[];
   currents: Float64Array<ArrayBuffer>;
+  logic: { pin: string; first: boolean; changes: Float64Array<ArrayBuffer> }[];
   kclError: number;
   voltageError: number;
   currentError: number;
