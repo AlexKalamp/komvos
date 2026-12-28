@@ -1,0 +1,8 @@
+* A tuned circuit at 3 kHz lets the third harmonic of a square wave through
+V1 in 0 PULSE(-1 1 0 1u 1u 499u 1m)
+R1 in out 1k
+L1 out 0 2.814m
+C1 out 0 1u
+.tran 5u 40m
+.four 1k
+.end

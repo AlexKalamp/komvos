@@ -1,0 +1,9 @@
+* Two diodes cut a sine off on both sides
+V1 in 0 SIN(0 5 1k)
+R1 in out 1k
+D1 out 0 DX
+D2 0 out DX
+.model DX D(IS=10f)
+.tran 5u 5m
+.four 1k
+.end

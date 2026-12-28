@@ -1,0 +1,8 @@
+* Driven far beyond its limits, and back again
+V1 in 0 SIN(0 3 2k)
+R1 in n 1k
+R2 n out 10k
+X1 0 n out amp
+.model amp OPAMP(GAIN=100k LOW=-12 HIGH=12 GBW=1meg SR=500k)
+.tran 2u 1m
+.end

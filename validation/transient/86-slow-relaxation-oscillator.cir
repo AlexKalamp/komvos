@@ -1,0 +1,9 @@
+* A relaxation oscillator whose op-amp takes its time to swing
+R1 p 0 10k
+R2 p out 10k
+R3 n out 10k
+C1 n 0 1n IC=1
+X1 p n out amp
+.model amp OPAMP(GAIN=100k LOW=-12 HIGH=12 GBW=3meg SR=5meg)
+.tran 0.2u 200u uic
+.end

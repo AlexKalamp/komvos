@@ -1,0 +1,7 @@
+* A capacitor at the output makes a follower peak
+V1 in 0 AC 1
+X1 in out out amp
+C1 out 0 10n
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=3meg ROUT=125 IMAX=40m)
+.ac dec 10 1k 100meg
+.end

@@ -1,0 +1,8 @@
+* A 2 mV offset is amplified along with the 10 mV input
+V1 in 0 10m
+X1 in n out amp
+R1 n 0 1k
+R2 n out 100k
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 VOS=2m)
+.op
+.end

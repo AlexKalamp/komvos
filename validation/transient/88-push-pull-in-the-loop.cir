@@ -1,0 +1,13 @@
+* The op-amp corrects the crossover of a push-pull stage, as fast as it can
+V1 vcc 0 15
+V2 vee 0 -15
+V3 in 0 SIN(0 5 5k)
+X1 in out b amp
+Q1 vcc b out QN
+Q2 vee b out QP
+RL out 0 100
+.model QN NPN(IS=10f BF=100 BR=1)
+.model QP PNP(IS=10f BF=100 BR=1)
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=3meg SR=13meg ROUT=125 IMAX=30m)
+.tran 1u 600u
+.end

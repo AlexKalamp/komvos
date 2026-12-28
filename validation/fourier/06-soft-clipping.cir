@@ -1,0 +1,8 @@
+* An open-loop amplifier with a gain of 2 follows a tanh
+V1 in 0 SIN(0 1 1k)
+X1 in 0 out soft
+R1 out 0 1k
+.model soft OPAMP(GAIN=2 LOW=-2 HIGH=2)
+.tran 10u 5m
+.four 1k
+.end

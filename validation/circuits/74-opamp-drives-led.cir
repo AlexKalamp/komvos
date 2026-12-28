@@ -1,0 +1,9 @@
+* No resistor: only the op-amp's own limit protects the LED
+V1 in 0 3
+V2 ref 0 2
+X1 in ref out amp
+D1 out 0 red
+.model red D(IS=1e-18 N=1.9)
+.model amp OPAMP(GAIN=100k LOW=0 HIGH=10 ROUT=100 IMAX=25m)
+.op
+.end

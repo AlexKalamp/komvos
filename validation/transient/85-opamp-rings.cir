@@ -1,0 +1,7 @@
+* A follower rings when its load is a capacitor
+V1 in 0 PULSE(0 100m 1u 10n 10n 20u 40u)
+X1 in out out amp
+C1 out 0 10n
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=3meg ROUT=125)
+.tran 50n 40u
+.end

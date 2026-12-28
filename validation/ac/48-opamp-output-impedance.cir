@@ -1,0 +1,8 @@
+* Feedback makes the output resistance tiny, until the gain runs out
+I1 0 out AC 1
+X1 0 n out amp
+R1 n out 10k
+R2 n 0 10k
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg ROUT=75)
+.ac dec 10 1 100meg
+.end

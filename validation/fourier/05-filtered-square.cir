@@ -1,0 +1,7 @@
+* A low-pass filter removes most of the harmonics
+V1 in 0 PULSE(-1 1 0 1u 1u 499u 1m)
+R1 in out 1k
+C1 out 0 159n
+.tran 10u 10m
+.four 1k
+.end

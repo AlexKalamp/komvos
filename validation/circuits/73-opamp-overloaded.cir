@@ -1,0 +1,9 @@
+* Asked for -10 V into 100 ohm, but this op-amp gives 20 mA at most
+V1 in 0 1
+R1 in n 1k
+R2 n out 10k
+X1 0 n out amp
+RL out 0 100
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 ROUT=75 IMAX=20m)
+.op
+.end

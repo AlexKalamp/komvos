@@ -1,0 +1,8 @@
+* The even harmonics of a rectified sine
+V1 in 0 SIN(0 10 50)
+D1 in out DX
+RL out 0 1k
+.model DX D(IS=10f)
+.tran 0.1m 0.1
+.four 50
+.end

@@ -1,0 +1,6 @@
+* Odd harmonics, each as large as the first divided by its number
+V1 in 0 PULSE(-1 1 0 1u 1u 499u 1m)
+R1 in 0 1k
+.tran 10u 5m
+.four 1k
+.end

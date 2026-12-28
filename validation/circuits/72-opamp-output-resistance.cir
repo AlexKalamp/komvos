@@ -1,0 +1,7 @@
+* A comparator with an output resistance loses voltage in its load
+V1 in 0 1
+X1 in 0 out amp
+RL out 0 300
+.model amp OPAMP(GAIN=100k LOW=-12 HIGH=12 ROUT=100)
+.op
+.end

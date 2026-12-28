@@ -1,0 +1,11 @@
+* A heavy load is switched on: the output dips and recovers
+V1 in 0 3
+X1 in n out amp
+R1 n 0 10k
+R2 n out 10k
+RL out 0 10k
+S1 out l OPEN AT=20u
+R3 l 0 500
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k ROUT=75 IMAX=25m)
+.tran 0.1u 50u
+.end

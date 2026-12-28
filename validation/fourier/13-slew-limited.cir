@@ -1,0 +1,8 @@
+* Too fast for its slew rate, a sine leaves as a triangle
+V1 in 0 SIN(0 10 20k)
+X1 in out out amp
+RL out 0 10k
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k)
+.tran 0.25u 250u
+.four 20k
+.end

@@ -1,0 +1,14 @@
+* The same stage inside the feedback loop of a real op-amp
+V1 vcc 0 12
+V2 vee 0 -12
+V3 in 0 SIN(0 3 1k)
+X1 in out b amp
+Q1 vcc b out QN
+Q2 vee b out QP
+R2 out 0 100
+.model QN NPN(IS=10f BF=100 BR=1)
+.model QP PNP(IS=10f BF=100 BR=1)
+.model amp OPAMP(GAIN=200k LOW=-11 HIGH=11 GBW=3meg SR=13meg ROUT=125 IMAX=30m)
+.tran 5u 5m
+.four 1k
+.end

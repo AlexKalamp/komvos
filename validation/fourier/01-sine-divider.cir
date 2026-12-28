@@ -1,0 +1,7 @@
+* Resistors add no distortion
+V1 in 0 SIN(1 5 1k)
+R1 in out 1k
+R2 out 0 3k
+.tran 10u 5m
+.four 1k
+.end

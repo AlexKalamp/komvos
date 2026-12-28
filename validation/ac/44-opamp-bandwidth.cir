@@ -1,0 +1,8 @@
+* A gain of 100 with a gain-bandwidth of 1 MHz ends at 10 kHz
+V1 in 0 AC 1
+X1 in n out amp
+R1 n 0 1k
+R2 n out 99k
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg)
+.ac dec 10 1 10meg
+.end

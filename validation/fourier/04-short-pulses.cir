@@ -1,0 +1,6 @@
+* A quarter of the time at 5 V: every fourth harmonic is missing
+V1 in 0 PULSE(0 5 0.1m 1u 1u 249u 1m)
+R1 in 0 1k
+.tran 10u 5m
+.four 1k
+.end

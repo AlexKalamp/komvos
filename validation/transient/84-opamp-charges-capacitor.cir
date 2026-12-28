@@ -1,0 +1,7 @@
+* The current limit, not the slew rate, decides how fast 1 uF charges
+V1 in 0 PULSE(-5 5 20u 1u 1u 1m 2m)
+X1 in out out amp
+C1 out 0 1u
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k ROUT=75 IMAX=25m)
+.tran 5u 2m
+.end

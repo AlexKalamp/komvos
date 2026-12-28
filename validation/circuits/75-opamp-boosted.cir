@@ -1,0 +1,10 @@
+* A transistor inside the feedback loop carries the load
+V1 vcc 0 15
+V2 in 0 5
+X1 in out b amp
+Q1 vcc b out power
+RL out 0 25
+.model power NPN(IS=1e-14 BF=80)
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k ROUT=75 IMAX=25m VOS=1m)
+.op
+.end

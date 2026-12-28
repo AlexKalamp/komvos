@@ -1,0 +1,13 @@
+* The gap around zero of a push-pull stage without bias
+V1 vcc 0 12
+V2 vee 0 -12
+V3 in 0 SIN(0 3 1k)
+R1 in b 100
+Q1 vcc b out QN
+Q2 vee b out QP
+R2 out 0 100
+.model QN NPN(IS=10f BF=100 BR=1)
+.model QP PNP(IS=10f BF=100 BR=1)
+.tran 5u 5m
+.four 1k
+.end

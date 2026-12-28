@@ -1,0 +1,7 @@
+* A small step is limited by the bandwidth alone
+V1 in 0 PULSE(0 10m 1u 1n 1n 8u 20u)
+X1 in out out amp
+RL out 0 10k
+.model amp OPAMP(GAIN=1meg LOW=-15 HIGH=15 GBW=1meg)
+.tran 20n 10u
+.end

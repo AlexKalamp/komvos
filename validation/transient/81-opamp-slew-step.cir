@@ -1,0 +1,7 @@
+* A 10 V step climbs at 0.5 V per microsecond, then settles
+V1 in 0 PULSE(0 10 1u 1n 1n 100u 200u)
+X1 in out out amp
+RL out 0 10k
+.model amp OPAMP(GAIN=1meg LOW=-15 HIGH=15 GBW=1meg SR=500k)
+.tran 0.1u 40u
+.end

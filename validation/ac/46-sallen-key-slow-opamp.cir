@@ -1,0 +1,10 @@
+* A 50 kHz low-pass filter that leaks again far above, through C1
+V1 in 0 AC 1
+R1 in a 10k
+R2 a p 10k
+C1 a out 450p
+C2 p 0 225p
+X1 p out out amp
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg ROUT=75)
+.ac dec 10 100 100meg
+.end

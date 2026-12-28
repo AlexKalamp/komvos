@@ -1,0 +1,9 @@
+* Without emitter feedback, the exponential curve of a transistor shows
+V1 vcc 0 12
+V2 in 0 SIN(0.65 5m 1k)
+R1 vcc c 4.7k
+Q1 c in 0 QX
+.model QX NPN(IS=10f BF=200)
+.tran 5u 5m
+.four 1k
+.end

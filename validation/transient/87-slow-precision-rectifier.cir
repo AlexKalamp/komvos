@@ -1,0 +1,9 @@
+* At 10 kHz the op-amp needs time to cross the diode's gap
+V1 in 0 SIN(0 2 10k)
+X1 in out d amp
+D1 d out DX
+RL out 0 2k
+.model DX D(IS=10f)
+.model amp OPAMP(GAIN=100k LOW=-14 HIGH=14 GBW=1meg SR=500k ROUT=75 IMAX=25m)
+.tran 0.5u 300u
+.end

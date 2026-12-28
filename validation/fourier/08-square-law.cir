@@ -1,0 +1,8 @@
+* A MOSFET that stays saturated makes a second harmonic and nothing else
+V1 g 0 SIN(3 0.5 1k)
+V2 d 0 12
+M1 d g 0 NM
+.model NM NMOS(VTO=1 KP=2m)
+.tran 10u 5m
+.four 1k
+.end

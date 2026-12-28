@@ -1,0 +1,7 @@
+* 10 V at 20 kHz needs 1.26 V per microsecond: the sine becomes a triangle
+V1 in 0 SIN(0 10 20k)
+X1 in out out amp
+RL out 0 10k
+.model amp OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k)
+.tran 0.25u 150u
+.end

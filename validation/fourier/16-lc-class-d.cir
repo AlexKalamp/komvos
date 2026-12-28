@@ -1,0 +1,8 @@
+* A coil and a capacitor turn pulses into a nearly pure sine
+V1 in 0 PULSE(0 12 0 10n 10n 4.99u 10u)
+L1 in out 22u
+C1 out 0 1u
+RL out 0 8
+.tran 0.1u 500u
+.four 100k
+.end

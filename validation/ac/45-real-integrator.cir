@@ -1,0 +1,8 @@
+* An integrator is only as good as its op-amp: flat below, too fast above
+V1 in 0 AC 1
+R1 in n 10k
+C1 n out 1n
+X1 0 n out amp
+.model amp OPAMP(GAIN=100k LOW=-14 HIGH=14 GBW=1meg)
+.ac dec 10 0.01 10meg
+.end
