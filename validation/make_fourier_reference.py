@@ -25,16 +25,17 @@ HERE = Path(__file__).resolve().parent
 COUNT, GRID, STEPS_PER_PERIOD = 20, 10000, 10000
 
 
-def run(circuit, version):
+def run(circuit, version, finer=1):
+    """finer: how many times more steps and reading times than usual."""
     text = circuit.read_text()
     frequency = value(re.search(r"(?im)^\.four\s+(\S+)", text).group(1))
     stop = value(re.search(r"(?im)^\.tran\s+\S+\s+(\S+)", text).group(1))
     body = for_ngspice(re.sub(r"(?im)^\.(end|tran.*|four.*)\s*$", "", text))
-    step = 1 / frequency / STEPS_PER_PERIOD
+    step = 1 / frequency / STEPS_PER_PERIOD / finer
     # The first number is the print step, which also sets ngspice's first step. With a longer one it gave up on
     # 14-third-harmonic-picked-out right after the start.
-    commands = (f"set nfreqs={COUNT + 1}\nset polydegree=1\nset fourgridsize={GRID}\n"
-                f"tran {step:g} {stop:g} 0 {step:g}\nfourier {frequency:g} all\nquit")
+    commands = (f"set nfreqs={COUNT + 1}\nset polydegree=1\nset fourgridsize={GRID * finer}\n"
+                f"tran {step:.17g} {stop:.17g} 0 {step:.17g}\nfourier {frequency:.17g} all\nquit")
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\n{commands}\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=200)
@@ -55,7 +56,7 @@ def run(circuit, version):
     if not voltages:
         raise RuntimeError(f"ngspice failed on {circuit.name}:\n{done.stdout}{done.stderr}")
     return {"ngspice_version": version, "options": OPTIONS, "circuit_sha256": hashlib.sha256(text.encode()).hexdigest(),
-            "grid": GRID, "voltages": voltages, "currents": currents}
+            "grid": GRID * finer, "voltages": voltages, "currents": currents}
 
 
 def complex_harmonics(entry):
