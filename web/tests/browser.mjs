@@ -1290,6 +1290,170 @@ const checks = {
     await page.waitForTimeout(1200);
     if (shots) await page.screenshot({ path: `${shots}/logic-phone-live.png`, fullPage: true });
   },
+
+  async "editing: a box selects several, which move, turn and go as one"() {
+    const { page, drag, example, says, part } = await visit();
+    const title = () => page.locator("#panel h2").textContent(), key = (k) => page.keyboard.press(`ControlOrMeta+${k}`);
+    await example("Logic: a shift");
+    await says("Solved from 0 to 14 µs");
+    const rows = () => page.locator("#waves path[data-row]").evaluateAll((all) => all.map((path) => path.getAttribute("d")).join());
+    const before = await rows(), places = () => page.evaluate(() => JSON.parse(localStorage.getItem("komvos.circuit") ?? "{}").parts?.map(([, name, x, y, rot]) => `${name} ${x} ${y} ${rot}`));
+    await drag([12, 3], [17, 11]);
+    assert.equal(await title(), "2 parts, 1 wire"); // R1, its ground, and the wire above
+    if (shots) await page.screenshot({ path: `${shots}/edit-box.png` });
+    await part("U1").click({ modifiers: ["Shift"] });
+    assert.equal(await title(), "3 parts, 2 wires"); // and what lies between them
+    await drag([8, 5], [8, 2]);
+    assert.equal(await title(), "3 parts, 2 wires");
+    assert.ok((await places()).includes("U1 8 2 0") && (await places()).includes("R1 14 4 1"), String(await places()));
+    await page.waitForFunction((old) => [...document.querySelectorAll("#waves path[data-row]")].map((path) => path.getAttribute("d")).join() === old, before);
+    // Arrow keys and four turns bring it back to where it is.
+    const there = await places();
+    for (const k of ["ArrowUp", "ArrowDown", " ", " ", " ", " "]) await page.keyboard.press(k);
+    assert.deepEqual(await places(), there);
+    await part("U1").click(); // one out of the group
+    assert.equal(await title(), "U1");
+    await key("a");
+    assert.match(await title(), /^13 parts, \d+ wires$/);
+    await page.keyboard.press("Delete");
+    assert.equal(await page.locator("[data-part]").count(), 0);
+    await key("z");
+    assert.equal(await page.locator("[data-part]").count(), 13);
+    await page.mouse.move(500, 200); // empty grid
+    const view = () => page.locator("#canvas").getAttribute("viewBox"), old = await view();
+    await page.mouse.wheel(0, 100);
+    await page.waitForFunction((was) => document.getElementById("canvas").getAttribute("viewBox") !== was, old);
+  },
+
+  async "editing: copy and paste, here and in another tab"() {
+    const { context, page, example, says, part } = await visit();
+    const key = (k) => page.keyboard.press(`ControlOrMeta+${k}`), names = (p) => p.locator("[data-part]").evaluateAll((all) => all.map((e) => e.dataset.part).sort().join(" "));
+    await example("Voltage divider");
+    await part("R1").click();
+    await key("d");
+    await says("Added a copy");
+    assert.equal(await names(page), "G1 R1 R2 R3 V1");
+    await key("z");
+    await key("a");
+    await key("c");
+    await says("Copied 4 parts");
+    await key("v");
+    await says("Added a copy");
+    assert.equal(await names(page), "G1 G2 R1 R2 R3 R4 V1 V2");
+    const other = await context.newPage();
+    await other.goto(url);
+    await other.locator("#examples-button").click();
+    await other.locator("#blank").click();
+    await other.keyboard.press("ControlOrMeta+v");
+    await other.locator('[data-part="R2"]').waitFor();
+    assert.equal(await names(other), "G1 R1 R2 V1");
+    await other.getByRole("button", { name: "Run" }).click();
+    await other.locator("#status", { hasText: "Solved." }).waitFor();
+    // Cutting takes it away, and text from elsewhere does no harm.
+    await page.bringToFront();
+    await key("x");
+    await says("Cut 4 parts");
+    assert.equal(await names(page), "G1 R1 R2 V1");
+    await page.evaluate(() => navigator.clipboard.writeText("shopping list"));
+    await key("v");
+    await says("That is not a part of a Komvos circuit");
+    // In a text box these keys belong to the text.
+    await page.locator("#title").fill("My circuit");
+    await page.locator("#title").selectText();
+    await key("c");
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "My circuit");
+  },
+
+  async "editing: labels join without a wire, and give their name to the results"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Blank circuit");
+    for (const [k, x, y] of [["v", 0, 0], ["g", 0, 4], ["r", 12, 0], ["g", 14, 2]]) {
+      await page.keyboard.press(k);
+      await click(x, y);
+    }
+    await page.keyboard.press("w");
+    for (const [x, y] of [[0, 2], [0, 4], [14, 0], [14, 2]]) await click(x, y);
+    const label = async (x, y, name) => {
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("f");
+      await click(x, y);
+      await page.keyboard.type(name); // its box is ready for typing
+      await page.keyboard.press("Enter");
+    };
+    await label(0, -2, "IN");
+    await page.getByRole("button", { name: "Run" }).click();
+    await part("R1").click();
+    assert.equal(await reading("Voltage across"), "0 V");
+    await label(10, 0, "in");
+    await page.locator("#panel", { hasText: "Joined to the other label with this name." }).waitFor();
+    await part("R1").click();
+    await page.locator("#panel dd", { hasText: /^5 V$/ }).waitFor();
+    await part("NL1").click();
+    assert.equal(await reading("Voltage"), "5 V");
+    assert.equal(await page.locator(".area.lit").count(), 1); // the other one is pointed out
+    if (shots) await page.screenshot({ path: `${shots}/edit-labels.png` });
+    await page.locator("#value").fill("A B;");
+    await page.locator("#panel", { hasText: "Use up to 12 letters" }).waitFor();
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.locator("#maths", { hasText: "IN" }).waitFor();
+    // Curves and the timing diagram.
+    await example("Named nets");
+    await says("Solved from 0 to 14 µs");
+    assert.deepEqual(await page.locator("#waves .name").evaluateAll((all) => all.map((t) => t.firstChild.textContent)), ["DATA", "CLK", "Q1", "Q2", "Q3"]);
+    if (shots) await page.screenshot({ path: `${shots}/edit-named.png` });
+    await page.locator("#plot").getByRole("button", { name: "Curves" }).click();
+    await page.locator('#legend [data-signal="V(CLK)"]').waitFor();
+  },
+
+  async "editing: a finger still moves the view"() {
+    const { context, page, example } = await visit({ options: { hasTouch: true } });
+    await example("Voltage divider");
+    const view = () => page.locator("#canvas").getAttribute("viewBox"), before = await view(), client = await context.newCDPSession(page);
+    const touch = (type, x, y) => client.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await touch("touchStart", 300, 300);
+    for (const x of [320, 350, 400]) await touch("touchMove", x, 330);
+    await touch("touchEnd");
+    assert.notEqual(await view(), before);
+    assert.equal(await page.locator("#panel h2").textContent(), "Circuit");
+  },
+
+  async "pictures: PNG, SVG and paper, light on a dark page"() {
+    const { page, example, says } = await visit({ options: { colorScheme: "dark" } });
+    const save = async (id) => {
+      await page.getByRole("button", { name: "Share" }).click();
+      const [file] = await Promise.all([page.waitForEvent("download"), page.locator(id).click()]);
+      return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+    };
+    await example("RC filter with a sine");
+    await says("Solved from 0");
+    await page.locator('#legend [aria-pressed="true"]').first().waitFor();
+    const drawn = await save("#picture-svg"), text = drawn.bytes.toString();
+    assert.equal(drawn.name, "rc-filter-with-a-sine.svg");
+    // It leans on nothing outside itself, and other programs understand its colours.
+    for (const word of ["var(", "color-mix", "oklab", "light-dark", "class=", "data-part", "http://localhost"]) assert.ok(!text.includes(word), `the SVG has ${word}`);
+    const facts = await page.evaluate((source) => {
+      const all = new DOMParser().parseFromString(source, "image/svg+xml"), said = [...all.querySelectorAll("text")].map((t) => t.textContent);
+      return { bad: all.querySelector("parsererror")?.textContent, first: all.querySelector("rect").getAttribute("fill"), said, colours: [...all.querySelectorAll("[stroke]")].map((e) => e.getAttribute("stroke")) };
+    }, text);
+    assert.equal(facts.bad, undefined);
+    assert.equal(facts.first, "#ffffff");
+    assert.ok(facts.said.some((t) => t.startsWith("R1")) && facts.said.some((t) => /^V\(n\d\)$/.test(t)) && facts.said.some((t) => t.startsWith("Values at")), facts.said.join(" | "));
+    assert.ok(facts.colours.includes("#17303a") && !facts.colours.includes("#e3eeea"), "it is dark");
+    const png = await save("#picture-png");
+    assert.equal(png.bytes.subarray(1, 4).toString(), "PNG");
+    const size = [png.bytes.readUInt32BE(16), png.bytes.readUInt32BE(20)];
+    assert.ok(size[0] > 1500 && size[0] * size[1] <= 16e6, String(size));
+    // Without the curves it is less high.
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.getByLabel("Drawing", { exact: true }).check();
+    await page.keyboard.press("Escape");
+    assert.ok((await save("#picture-png")).bytes.readUInt32BE(20) < size[1] - 300);
+    // On paper there is only the circuit, and the page comes back after it.
+    const pdf = await page.pdf({ format: "A4" });
+    assert.equal(pdf.toString("latin1").match(/\/Type \/Page\b/g).length, 1);
+    assert.equal(await page.locator("#paper *").count(), 0);
+    assert.ok(await page.locator("#canvas").isVisible());
+  },
 };
 
 let failed = 0;

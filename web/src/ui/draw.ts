@@ -27,6 +27,10 @@ export interface Scene {
   readonly readings: Readings | undefined;
   readonly selectedPart: string | undefined;
   readonly selectedWires: ReadonlySet<number>;
+  /** Parts that are chosen together. */
+  readonly group?: ReadonlySet<string>;
+  /** A net to point out, because one of its labels is selected. */
+  readonly lit?: string | undefined;
   readonly badParts: ReadonlySet<string>;
   readonly badNets: ReadonlySet<string>;
   readonly clips?: readonly ClipMark[];
@@ -42,7 +46,7 @@ export interface ClipMark {
   readonly beside?: boolean;
 }
 
-const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", O: "Oscilloscope", U: "Voltmeter", A: "Ammeter", G: "Ground",
+const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", O: "Oscilloscope", U: "Voltmeter", A: "Ammeter", G: "Ground", N: "Net label",
   ...Object.fromEntries(Object.entries(CHIPS).map(([kind, { title }]) => [kind, title])) as Record<ChipKind, string> } as const;
 
 /** ac: the drawing is set up for an AC sweep, where only the size of the signal matters. */
@@ -158,12 +162,26 @@ function marks(part: Part, reading: PartReading | undefined): { at: Point; high:
  *  brightness by ratios, so a tenth of the current still looks fairly bright. */
 export const brightness = (amperes: number): number => Math.min(1, Math.max(0, amperes) / 20e-3) ** 0.4;
 
+/** The box around a label's name: above its pin, unless it is turned. */
+function tagBox(part: Part): Box {
+  const x = part.x * STEP, y = part.y * STEP, w = Math.max(26, 8.4 * part.value.length + 14), h = 20, away = 10;
+  return [{ x: x + away, y: y - h / 2, w, h }, { x: x - w / 2, y: y + away, w, h }, { x: x - away - w, y: y - h / 2, w, h }, { x: x - w / 2, y: y - away - h, w, h }][part.rot % 4]!;
+}
+
 /** The symbol alone. One colour per pin, in the order of pins(). */
 export function symbol(part: Part, colours: readonly string[], body: string, id: string, reading?: PartReading): SVGElement {
   const [first, second, third] = [colours[0]!, colours[1] ?? body, colours[2] ?? body];
   const group = svg("g", { transform: `translate(${part.x * STEP} ${part.y * STEP})` });
   if (part.kind === "G") {
     group.append(svg("path", { class: "w", d: "M0 0V10M-14 10H14M-9 16H9M-4 22H4", style: `stroke:${body}` }));
+    return group;
+  }
+  if (part.kind === "N") {
+    const box = tagBox(part), [l, t] = [box.x - part.x * STEP, box.y - part.y * STEP], [r, b] = [l + box.w, t + box.h];
+    // The side that faces the pin has a point that reaches it.
+    const outline = [`L${l} -7V${t}H${r}V${b}H${l}V7z`, `L7 ${t}H${r}V${b}H${l}V${t}H-7z`, `L${r} 7V${b}H${l}V${t}H${r}V-7z`, `L-7 ${b}H${l}V${t}H${r}V${b}H7z`][part.rot % 4]!;
+    group.append(svg("path", { class: "w thin", d: `M0 0${outline}`, style: `stroke:${body};fill:var(--bar)` }),
+      svg("text", { class: "tag", x: (l + r) / 2, y: (t + b) / 2 + 5, "text-anchor": "middle" }, part.value));
     return group;
   }
   if (isChip(part.kind)) {
@@ -292,6 +310,7 @@ const overlap = (a: Box, b: Box) =>
 function bodyBox(part: Part): Box {
   const x = part.x * STEP, y = part.y * STEP;
   if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
+  if (part.kind === "N") return tagBox(part);
   if (isChip(part.kind)) {
     const [, h] = CHIPS[part.kind].body, w = part.kind === "TIMER" ? 80 : CHIPS[part.kind].box ? 60 : 40;
     return part.rot % 2 ? { x: x - h, y: y - w, w: 2 * h, h: 2 * w } : { x: x - w, y: y - h, w: 2 * w, h: 2 * h };
@@ -328,6 +347,13 @@ function flowArrow([dx, dy]: readonly [number, number]): SVGElement {
 }
 
 function partLabels(part: Part, scene: Scene): Label[] {
+  if (part.kind === "N") {
+    // Its name stands in the tag. The voltage goes beside it.
+    const volts = scene.readings?.netVolts(scene.nets.at.get(key([part.x, part.y])));
+    if (volts === undefined) return [];
+    const text = engineering(volts, "V", 3), width = textWidth(text), { x, y, w, h } = tagBox(part), middle = x + w / 2 - width / 2, level = y + h / 2 - LINE / 2;
+    return [{ lines: [svg("text", { class: "volts", style: `fill:${scene.readings!.colour(volts)}` }, text)], width, spots: [[middle, y - LINE - 2], [x + w + 5, level], [x - width - 5, level], [middle, y + h + 2]] }];
+  }
   const value = shownValue(part, scene.drawing.analysis.type === "ac");
   const lines = [svg("text", {}, svg("tspan", { class: "name" }, part.name), ...(value ? [svg("tspan", { dx: 7 }, value)] : []))];
   const widths = [textWidth(part.name + value) + 7];
@@ -367,7 +393,8 @@ function partLabels(part: Part, scene: Scene): Label[] {
 
 function netLabel(name: string, points: readonly Point[], scene: Scene): Label | undefined {
   const volts = scene.readings?.netVolts(name);
-  if (volts === undefined || name === "0") return undefined;
+  // A label shows the voltage of its net itself.
+  if (volts === undefined || name === "0" || scene.nets.named.has(name)) return undefined;
   const text = engineering(volts, "V", 3);
   const line = svg("text", { class: "volts", style: `fill:${scene.readings!.colour(volts)}` },
     svg("tspan", { class: "name" }, name), svg("tspan", { dx: 7 }, text));
@@ -448,28 +475,30 @@ export function drawScene(scene: Scene): SVGElement {
   drawing.wires.forEach((w, i) => {
     const [a] = ends(w);
     const d = `M${w[0] * STEP} ${w[1] * STEP}L${w[2] * STEP} ${w[3] * STEP}`;
-    if (scene.selectedWires.has(i)) root.append(svg("path", { class: "halo", d }));
+    if (scene.selectedWires.has(i) || (scene.lit !== undefined && nets.at.get(key(a)) === scene.lit)) root.append(svg("path", { class: "halo", d }));
     root.append(svg("path", { class: "w", d, style: `stroke:${colourAt(a)}` }), svg("path", { class: "hit", d, "data-wire": i }));
   });
 
   drawing.parts.forEach((part, i) => {
     const at = pins(part);
-    const bad = scene.badParts.has(part.name);
+    const bad = scene.badParts.has(part.name), selected = scene.selectedPart === part.name || scene.group?.has(part.name) === true;
+    const lit = part.kind === "N" && scene.lit !== undefined && nets.at.get(key(at[0]!)) === scene.lit;
     const box = bodyBox(part);
     const reading = readings?.part(part);
     const value = shownValue(part, drawing.analysis.type === "ac");
-    const label = `${NAMES[part.kind]} ${part.name}` + (value && `, ${value}`) +
-      (scene.meters?.has(part.name) ? `, ${scene.meters.get(part.name)}` : reading ? `, ${reading.logic ? [...reading.logic].map(([pin, high]) => `${pin} ${high ? 1 : 0}`).join(", ") : part.kind === "U" ? engineering(reading.volts, "V", 4) : engineering(Math.abs(reading.amperes), "A", 3)}` : "");
+    const label = `${NAMES[part.kind]} ${part.kind === "N" ? part.value : part.name}` + (part.kind === "N" ? "" : value && `, ${value}`) +
+      (scene.meters?.has(part.name) ? `, ${scene.meters.get(part.name)}` : reading ? `, ${reading.logic ? [...reading.logic].map(([pin, high]) => `${pin} ${high ? 1 : 0}`).join(", ") : part.kind === "U" || part.kind === "N" ? engineering(reading.volts, "V", 4) : engineering(Math.abs(reading.amperes), "A", 3)}` : "");
     const group = svg("g", {
       class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,
-      "aria-pressed": String(scene.selectedPart === part.name),
+      "aria-pressed": String(selected),
     });
-    const area = part.kind === "G" || part.kind === "T" || part.kind === "O" || isChip(part.kind) || isBipolar(part.kind) || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
+    const area = part.kind === "G" || part.kind === "N" || part.kind === "T" || part.kind === "O" || isChip(part.kind) || isBipolar(part.kind) || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
       w: box.w + (part.rot % 2 ? 10 : -10), h: box.h + (part.rot % 2 ? -10 : 10) };
+    if (part.kind === "N") Object.assign(area, { x: area.x - 5, y: area.y - 5, w: area.w + 10, h: area.h + 10 });
     group.append(
-      svg("rect", { class: scene.selectedPart === part.name ? "area selected" : "area", x: area.x, y: area.y, width: area.w, height: area.h, rx: 5 }),
+      svg("rect", { class: `area${selected ? " selected" : lit ? " lit" : ""}`, x: area.x, y: area.y, width: area.w, height: area.h, rx: 5 }),
       symbol(part, at.map((p) => (bad ? "var(--bad)" : colourAt(p))),
-        bad ? "var(--bad)" : part.kind === "G" ? colourAt(at[0]!) : "var(--ink)", `fade-${i}`, reading),
+        bad ? "var(--bad)" : part.kind === "G" || part.kind === "N" ? colourAt(at[0]!) : "var(--ink)", `fade-${i}`, reading),
       ...marks(part, reading).map(({ at: [x, y], high, pin }) => svg("text", { class: `bit ${high ? "high" : "low"}`, "data-bit": pin, x, y, "text-anchor": "middle" }, high ? "1" : "0")));
     root.append(group);
   });

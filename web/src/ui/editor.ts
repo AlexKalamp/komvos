@@ -1,21 +1,22 @@
 // The drawing area: turns pointer and keyboard actions into edits.
 import { type Drawing, type Kind, type Part, type Point, type Wire, connects, key, onWire, pins, same } from "../circuit/drawing";
-import { DEFAULTS, addPart, addWires, isFree, nextName, removePart, removeWires, replacePart, wireRun } from "../circuit/edit";
+import { DEFAULTS, addPart, addWires, isFree, nextName, nextNet, removePart, removeWires, replacePart, wireRun } from "../circuit/edit";
+import { type Group, groupOf, groupWithin, moveGroup, removeGroup, spanOf, toggled, turnGroup, wiresOf } from "../circuit/group";
 import { route } from "../circuit/route";
 import { type Clip, type ClipName, instrumentsOf, isClip, isInstrument, nearestPin, probesOf } from "../live/instruments";
 import { numberOf } from "../circuit/value";
 import { type Scene, STEP, clipMark, drawScene, svg, symbol } from "./draw";
 
 export type Tool = "select" | "wire" | Kind;
-export type Selection = { part: string } | { wires: readonly number[] } | undefined;
+export type Selection = { part: string } | { wires: readonly number[] } | { group: Group } | undefined;
 
 export interface EditorEvents {
   edit(next: Drawing): void;
   select(selection: Selection): void;
   toolChanged(tool: Tool): void;
   hint(text: string): void;
-  /** The drawing as it would be if the current drag ended now. */
-  preview(next: Drawing | undefined): void;
+  /** The drawing as it would be if the current drag ended now, and where the dragged group is in it. */
+  preview(next: Drawing | undefined, group?: Group): void;
   editValue(): void;
   /** A click on a switch, while the circuit runs. */
   flip(part: string): void;
@@ -25,7 +26,7 @@ export interface EditorEvents {
   clip(name: ClipName, place: Clip | undefined): void;
 }
 
-const hasCurrent = (kind: Kind): boolean => kind !== "G" && kind !== "O" && kind !== "U" && kind !== "TIMER";
+const hasCurrent = (kind: Kind): boolean => kind !== "G" && kind !== "N" && kind !== "O" && kind !== "U" && kind !== "TIMER";
 
 /** Makes one drawing the same as another, and keeps every element that can stay. */
 function follow(old: Element, next: Element): void {
@@ -53,6 +54,11 @@ export class Editor {
     | { kind: "part"; part: Part; grab: Point; next?: Drawing }
     | { kind: "slide"; part: Part; x: number; y: number; from: number }
     | { kind: "clip"; name: ClipName; moved: boolean }
+    | { kind: "group"; group: Group; grab: Point; on: Selection; next?: { drawing: Drawing; group: Group } }
+    /** A box that selects what is in it. from: a corner, in units of the drawing. */
+    | { kind: "box"; from: Point; x: number; y: number; before: Group | undefined; moved: boolean }
+    /** A click that is dealt with already. */
+    | { kind: "done" }
     | undefined;
   /** The circuit is running, so its switches and sliders can be worked. */
   live = false;
@@ -62,6 +68,12 @@ export class Editor {
   #clipNext: ClipName = "probe-0";
   #view = { cx: 0, cy: 0, scale: 1 };
   #scene: Scene | undefined;
+  /** Several parts and wires that are chosen together, set by the page on every change. */
+  #group: Group | undefined;
+  /** Where the pointer last was over the drawing: a copy is pasted there. */
+  #pointer: Point | undefined;
+  /** While focus returns to an element that was redrawn. Nobody chose it anew. */
+  #refocusing = false;
   readonly #content = svg("g");
   readonly #overlay = svg("g", { "pointer-events": "none" });
   readonly #dots = svg("rect", { fill: "url(#grid)" });
@@ -72,14 +84,19 @@ export class Editor {
         svg("circle", { cx: STEP / 2, cy: STEP / 2, r: 1, class: "grid" }))),
       this.#dots, this.#content, this.#overlay);
     root.addEventListener("pointerdown", (e) => this.#down(e));
+    // The middle button would start scrolling the page.
+    root.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
     root.addEventListener("pointermove", (e) => this.#move(e));
     root.addEventListener("pointerup", (e) => this.#up(e));
     root.addEventListener("pointercancel", () => this.#cancelDrag());
-    root.addEventListener("pointerleave", () => this.#drag || this.#setCursor(undefined));
+    root.addEventListener("pointerleave", () => {
+      this.#pointer = undefined;
+      if (!this.#drag) this.#setCursor(undefined);
+    });
     root.addEventListener("dblclick", (e) => this.#tool === "select" && this.#partAt(e) && !(this.live && this.#partAt(e)!.kind === "S") && this.events.editValue());
     root.addEventListener("focusin", (e) => {
       const name = (e.target as Element).closest<SVGElement>("[data-part]")?.dataset.part;
-      if (name && this.#tool === "select" && !this.#drag && name !== this.#scene?.selectedPart) this.events.select({ part: name });
+      if (name && this.#tool === "select" && !this.#drag && !this.#refocusing && name !== this.#scene?.selectedPart) this.events.select({ part: name });
     });
     root.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -130,12 +147,32 @@ export class Editor {
     // clicks and focus, so change the ones that are there.
     if (this.live && before) follow(before, drawn);
     else this.#content.replaceChildren(drawn);
+    this.#refocusing = true;
     if (focused !== undefined && (document.activeElement as SVGElement).dataset.part !== focused)
       (this.#content.querySelector<SVGElement>(`[data-part="${focused}"]`) ?? this.root).focus({ preventScroll: true });
+    this.#refocusing = false;
     this.#drawOverlay();
   }
 
   // ---- View
+
+  /** The circuit without what only helps to edit it, such as the selection. */
+  picture(): SVGElement {
+    const scene = this.#scene!;
+    return drawScene({ ...scene, selectedPart: undefined, selectedWires: new Set(), group: new Set(), lit: undefined });
+  }
+
+  /** Brings a group into view, if part of it is outside. */
+  reveal(group: Group): void {
+    const d = this.#scene?.drawing;
+    if (!d) return;
+    const { from, to } = spanOf(d.parts.filter((p) => group.parts.includes(p.name)), group.wires), { width, height } = this.root.getBoundingClientRect(), { cx, cy, scale } = this.#view;
+    const inside = (low: number, high: number, middle: number, size: number) => low * STEP > middle - size / 2 / scale && high * STEP < middle + size / 2 / scale;
+    if (inside(from[0], to[0], cx, width) && inside(from[1], to[1], cy, height)) return;
+    if ((to[0] - from[0] + 4) * STEP * scale > width || (to[1] - from[1] + 4) * STEP * scale > height) this.fit();
+    else this.#lookAt((from[0] + to[0]) * STEP / 2, (from[1] + to[1]) * STEP / 2);
+  }
+
 
   fit(): void {
     const d = this.#scene?.drawing;
@@ -188,13 +225,17 @@ export class Editor {
     for (const [name, value] of Object.entries({ x, y, width: w, height: h })) this.#dots.setAttribute(name, String(value));
   }
 
-  #gridPoint(e: { clientX: number; clientY: number }): Point {
+  /** In units of the drawing. */
+  #placeOf(e: { clientX: number; clientY: number }): Point {
     const box = this.root.getBoundingClientRect();
-    return [
-      Math.round(((e.clientX - box.x - box.width / 2) / this.#view.scale + this.#view.cx) / STEP),
-      Math.round(((e.clientY - box.y - box.height / 2) / this.#view.scale + this.#view.cy) / STEP),
-    ];
+    return [(e.clientX - box.x - box.width / 2) / this.#view.scale + this.#view.cx, (e.clientY - box.y - box.height / 2) / this.#view.scale + this.#view.cy];
   }
+  #gridPoint(e: { clientX: number; clientY: number }): Point {
+    const [x, y] = this.#placeOf(e);
+    return [Math.round(x / STEP), Math.round(y / STEP)];
+  }
+  /** The grid point under the pointer, if it is over the drawing. */
+  get pointer(): Point | undefined { return this.#pointer; }
 
   // ---- Pointer
 
@@ -218,6 +259,16 @@ export class Editor {
     if (clip !== undefined && isClip(clip) && e.button === 0) return void (this.#drag = { kind: "clip", name: clip, moved: false });
     const part = this.#partAt(e);
     const wire = (e.target as Element).closest<SVGElement>("[data-wire]")?.dataset.wire;
+    const on: Selection = part ? { part: part.name } : wire !== undefined ? { wires: wireRun(scene.drawing, Number(wire)) } : undefined;
+    if (e.button === 0 && this.canDraw() && on) {
+      if (e.shiftKey) {
+        this.#drag = { kind: "done" };
+        return this.#choose(toggled(scene.drawing, this.#chosenNow() ?? { parts: [], wires: [] }, on));
+      }
+      const group = this.#group;
+      const member = group && ("part" in on ? group.parts.includes(on.part) : on.wires.some((i) => scene.selectedWires.has(i)));
+      if (member && !(this.live && part?.kind === "K")) return void (this.#drag = { kind: "group", group, grab: point, on });
+    }
     if (part && this.live && part.kind === "K" && e.button === 0) {
       this.#drag = { kind: "slide", part, x: e.clientX, y: e.clientY, from: numberOf("K", part.value, "POS") ?? 50 };
       this.events.select({ part: part.name });
@@ -227,12 +278,56 @@ export class Editor {
     } else if (wire !== undefined && e.button === 0) {
       this.events.select({ wires: wireRun(scene.drawing, Number(wire)) });
     } else {
+      // A finger moves the drawing. A mouse has a wheel for that.
+      if (e.button === 0 && e.pointerType !== "touch" && this.canDraw())
+        return void (this.#drag = { kind: "box", from: this.#placeOf(e), x: e.clientX, y: e.clientY, before: e.shiftKey ? this.#chosenNow() : undefined, moved: false });
       this.#drag = { kind: "pan", x: e.clientX, y: e.clientY, cx: this.#view.cx, cy: this.#view.cy, moved: false };
     }
   }
 
+  /** What is selected, as a group. */
+  #chosenNow(): Group | undefined {
+    const scene = this.#scene;
+    if (!scene) return undefined;
+    if (this.#group) return this.#group;
+    if (scene.selectedPart !== undefined) return groupOf(scene.drawing, [scene.selectedPart]);
+    return scene.selectedWires.size > 0 && scene.lit === undefined ? groupOf(scene.drawing, [], [...scene.selectedWires]) : undefined;
+  }
+
+  /** Selects a group. One part alone is a part. */
+  #choose(group: Group): void {
+    const { parts, wires } = group;
+    this.events.select(parts.length + wires.length === 0 ? undefined : parts.length === 1 && wires.length === 0 ? { part: parts[0]! } : { group });
+  }
+
+  selectAll(): void {
+    const d = this.#scene?.drawing;
+    if (!d || !this.canDraw()) return;
+    if (this.#tool !== "select") this.setTool("select");
+    this.#choose(groupOf(d, d.parts.map((p) => p.name), d.wires.map((_, i) => i)));
+  }
+
+  /** What Copy would take. */
+  get chosen(): Group | undefined { return this.#tool === "select" && this.canDraw() ? this.#chosenNow() : undefined; }
+
+  #boxTo(drag: { from: Point; before: Group | undefined }, e: PointerEvent): void {
+    const d = this.#scene!.drawing, [x1, y1] = drag.from, [x2, y2] = this.#placeOf(e);
+    this.#overlay.replaceChildren(svg("rect", { class: "box", x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }));
+    const found = groupWithin(d, [x1 / STEP, y1 / STEP], [x2 / STEP, y2 / STEP]), { before } = drag;
+    const next = before ? groupOf(d, [...before.parts, ...found.parts], [...new Set([...wiresOf(d, before), ...wiresOf(d, found)])]) : found;
+    const now = this.#chosenNow() ?? { parts: [], wires: [] };
+    if (JSON.stringify([next.parts, next.wires]) !== JSON.stringify([now.parts, now.wires])) this.#choose(next);
+  }
+
   #move(e: PointerEvent): void {
     const drag = this.#drag;
+    this.#pointer = this.#gridPoint(e);
+    if (drag?.kind === "done") return;
+    if (drag?.kind === "box") {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moved = true;
+      if (drag.moved) this.#boxTo(drag, e);
+      return;
+    }
     if (drag?.kind === "pan") {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (Math.hypot(dx, dy) > 3) drag.moved = true;
@@ -254,6 +349,16 @@ export class Editor {
       if (this.canDraw()) this.#dragTo(drag, point);
       return;
     }
+    if (drag?.kind === "group") {
+      const base = this.#dragBase;
+      if (!base || (this.#cursor && same(this.#cursor, point))) return;
+      this.#cursor = point;
+      const by: Point = [point[0] - drag.grab[0], point[1] - drag.grab[1]], next = by[0] === 0 && by[1] === 0 ? undefined : moveGroup(base, drag.group, by);
+      if (next) drag.next = next;
+      else if (by[0] === 0 && by[1] === 0) delete drag.next;
+      else return; // no room here, so it waits where it last fitted
+      return this.events.preview(next?.drawing, next?.group);
+    }
     if (this.#tool !== "select") this.#setCursor(point);
   }
 
@@ -271,7 +376,10 @@ export class Editor {
 
   /** The drawing without any preview, set by the page on every change. */
   #dragBase: Drawing | undefined;
-  setBase(d: Drawing): void { this.#dragBase = d; }
+  setBase(d: Drawing, group: Group | undefined): void {
+    this.#dragBase = d;
+    this.#group = group;
+  }
 
   #up(e: PointerEvent): void {
     const drag = this.#drag;
@@ -282,6 +390,17 @@ export class Editor {
     this.#cursor = this.#tool === "select" ? undefined : this.#gridPoint(e);
     if (drag?.kind === "clip") this.#drawOverlay();
     if (drag?.kind === "pan" && !drag.moved) this.events.select(undefined);
+    if (drag?.kind === "box") {
+      if (!drag.moved && !drag.before) this.events.select(undefined);
+      this.#drawOverlay();
+    }
+    if (drag?.kind === "group") {
+      const { next } = drag;
+      this.events.preview(undefined);
+      if (next) this.#changeGroup(next);
+      else this.events.select(drag.on); // a click inside a group picks one out of it
+      if (this.live && drag.on && "part" in drag.on && !next && this.#scene?.drawing.parts.find((p) => p.name === (drag.on as { part: string }).part)?.kind === "S") this.events.flip(drag.on.part);
+    }
     if (drag?.kind === "part" && drag.next) {
       this.events.preview(undefined);
       this.events.edit(drag.next);
@@ -318,9 +437,10 @@ export class Editor {
   }
 
   #cancelDrag(): void {
-    if (this.#drag?.kind === "part") this.events.preview(undefined);
+    if (this.#drag?.kind === "part" || this.#drag?.kind === "group") this.events.preview(undefined);
     this.#drag = undefined;
     this.#cursor = undefined;
+    this.#drawOverlay();
   }
 
   #setCursor(point: Point | undefined): void {
@@ -335,7 +455,7 @@ export class Editor {
     const d = this.#scene?.drawing;
     if (!d || this.#tool === "select" || this.#tool === "wire" || this.clipping) return undefined;
     const kind = this.#tool;
-    return { kind, name: nextName(d, kind), x: at[0], y: at[1], rot: this.#rotation[kind], value: DEFAULTS[kind].value };
+    return { kind, name: nextName(d, kind), x: at[0], y: at[1], rot: this.#rotation[kind], value: kind === "N" ? nextNet(d) : DEFAULTS[kind].value };
   }
 
   #act(at: Point, on?: Part): void {
@@ -345,7 +465,12 @@ export class Editor {
     const part = this.#ghost(at);
     if (part) {
       if (!isFree(d, part)) return this.events.hint("There is already a part here.");
-      return this.events.edit(addPart(d, part));
+      this.events.edit(addPart(d, part));
+      if (part.kind !== "N") return;
+      // A label says nothing before it has its name, so that comes next.
+      this.setTool("select");
+      this.events.select({ part: part.name });
+      return this.events.editValue();
     }
     if (this.#tool !== "wire") return;
     if (!this.#wire) {
@@ -374,6 +499,7 @@ export class Editor {
   }
 
   #drawOverlay(): void {
+    if (this.#drag?.kind === "box") return; // the box itself is there
     const at = this.#cursor;
     this.#overlay.replaceChildren();
     const scene = this.#scene;
@@ -423,7 +549,7 @@ export class Editor {
     if (this.live && selected?.kind === "S" && e.key === " " && !onButton) return this.events.flip(selected.name), true;
     if (!this.canDraw()) return false;
 
-    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", z: "Z", e: "E", b: "B", s: "S", k: "K", t: "T", o: "O", u: "U", a: "A", g: "G",
+    const tools: Record<string, Tool> = { w: "wire", r: "R", c: "C", l: "L", v: "V", i: "I", d: "D", q: "Q", m: "M", p: "P", x: "X", z: "Z", e: "E", b: "B", s: "S", k: "K", t: "T", o: "O", u: "U", a: "A", g: "G", f: "N",
       1: "NOT", 2: "AND", 3: "OR", 4: "NAND", 5: "NOR", 6: "XOR", 7: "SCHMITT", 8: "DFF", 9: "JKFF", 0: "COUNTER", n: "TIMER" };
     const tool = tools[e.key.toLowerCase()];
     if (tool) {
@@ -436,7 +562,7 @@ export class Editor {
         this.#drawOverlay();
         return true;
       }
-      if (selected) return this.rotate(), true;
+      if (selected || this.#group) return this.rotate(), true;
     }
     if (e.key === "Delete" || e.key === "Backspace") return this.remove(), true;
 
@@ -452,6 +578,11 @@ export class Editor {
       if (isFree(scene.drawing, moved)) this.events.edit(replacePart(scene.drawing, moved));
       return true;
     }
+    if (arrow && this.#group && inside) {
+      const next = moveGroup(scene.drawing, this.#group, arrow);
+      if (next) this.#changeGroup(next);
+      return true;
+    }
     if (e.key === "Enter" && !onButton) {
       if (this.#tool !== "select" && this.#cursor) return this.#act(this.#cursor), true;
       if (selected && inside) return this.events.editValue(), true;
@@ -459,8 +590,18 @@ export class Editor {
     return false;
   }
 
+  /** Edits renumber wires and end a selection, so the group is selected again. */
+  #changeGroup({ drawing, group }: { drawing: Drawing; group: Group }): void {
+    this.events.edit(drawing);
+    this.events.select({ group });
+  }
+
   rotate(): void {
     const d = this.#scene?.drawing;
+    if (d && this.#group) {
+      const next = turnGroup(d, this.#group);
+      return next ? this.#changeGroup(next) : this.events.hint("There is no room to turn this here. Move it first.");
+    }
     const part = d?.parts.find((p) => p.name === this.#scene?.selectedPart);
     if (d && part && part.kind !== "G") this.events.edit(replacePart(d, { ...part, rot: (part.rot + 1) % 4 }));
   }
@@ -468,7 +609,11 @@ export class Editor {
   remove(): void {
     const scene = this.#scene;
     if (!scene) return;
-    if (scene.selectedPart !== undefined) this.events.edit(removePart(scene.drawing, scene.selectedPart));
+    if (this.#group) {
+      const less = removeGroup(scene.drawing, this.#group);
+      this.events.select(undefined);
+      this.events.edit(less);
+    } else if (scene.selectedPart !== undefined) this.events.edit(removePart(scene.drawing, scene.selectedPart));
     else if (scene.selectedWires.size > 0) this.events.edit(removeWires(scene.drawing, [...scene.selectedWires]));
   }
 }

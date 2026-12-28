@@ -1,4 +1,5 @@
 // The instruments of a live run: the oscilloscope's screen and settings, and the meters.
+import type { CurvesPicture } from "./picture";
 import { parseValue, tidyValue } from "../circuit/value";
 import { engineering } from "../format";
 import { type Meter, type Oscilloscope, meterRows, readMeter } from "../live/bench";
@@ -242,6 +243,18 @@ export class Scope {
   }
 
   // ---- The screen
+
+  /** The screen as it is now, with its scales in words. */
+  picture(): CurvesPicture {
+    const { clientWidth: width, clientHeight: height } = this.#screen, { timing } = this.#bench;
+    const frame = svg("rect", { class: "w thin", x: 1, y: 1, width: width - 2, height: height - 2, style: "stroke:var(--line)" });
+    const entries = [{ colour: "", text: `${engineering(this.run.width / SQUARES.across, "s", 3)} per square` }];
+    if (!timing) this.#scope?.nets.forEach((net, i) => {
+      const per = this.#scales[i]?.per;
+      if (net !== undefined && per !== undefined) entries.push({ colour: `var(--trace-${i + 1})`, text: `${i + 1}: ${net === "0" ? "ground" : `V(${net})`}, ${engineering(per, "V", 3)} per square` });
+    });
+    return { image: svg("g", {}, frame, this.#grid.cloneNode(true), this.#traces.cloneNode(true)), width, height, entries };
+  }
 
   draw(): void {
     const { run } = this, { width: w, height: h } = this.#screen.getBoundingClientRect(), { settings } = this.#bench, scope = this.#scope;

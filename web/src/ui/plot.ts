@@ -2,6 +2,7 @@
 // get separate charts one above the other, because they share no scale.
 import { type Chart, type Numbers, type Trace, type View, levelAt, range, thin, valueAt } from "../waves";
 import { svg } from "./draw";
+import type { CurvesPicture } from "./picture";
 import { make } from "./panel";
 import { NAMES, type Row, drawTiming, roomFor } from "./timing";
 
@@ -127,6 +128,17 @@ export class Plot {
     this.legend.hidden = timing !== undefined;
     this.root.style.minHeight = timing ? `${roomFor(timing.rows.length) + MARGIN.top + MARGIN.bottom}px` : "";
     this.#draw();
+  }
+
+  /** The curves without the cursor, and what their colours mean. */
+  picture(): CurvesPicture {
+    const view = this.#view, { family } = view ?? {}, entries: { colour: string; text: string }[] = [];
+    if (view && family) {
+      if (!family.tolerance) for (const { run } of family.runs) entries.push({ colour: runColour(run, family.labels.length), text: family.labels[run]! });
+      else entries.push({ colour: "var(--ink)", text: `${this.#one} as drawn` }, { colour: "var(--trace-1)", text: `${family.runs.length - 1} with other values within the tolerance` });
+      if (!family.tolerance) entries.unshift({ colour: "", text: this.#one });
+    } else if (view && !this.#timing) for (const { curves } of this.#charts) for (const { id, colour } of curves) entries.push({ colour, text: id });
+    return { image: this.#lines.cloneNode(true) as SVGElement, width: this.#width, height: this.root.clientHeight, entries };
   }
 
   /** With several runs: the signal on show. */

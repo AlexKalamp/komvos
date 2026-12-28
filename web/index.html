@@ -39,6 +39,15 @@
       <button type="button" id="download-netlist">Download netlist</button>
       <button type="button" id="open-file">Open a circuit file</button>
       <input id="file" type="file" accept=".json,application/json" hidden />
+      <p class="heading">Picture</p>
+      <div id="picture-what" role="group" aria-label="What the picture shows">
+        <label><input type="radio" name="picture" value="both" checked /> Drawing and curves</label>
+        <label><input type="radio" name="picture" value="drawing" /> Drawing</label>
+        <label><input type="radio" name="picture" value="curves" /> Curves</label>
+      </div>
+      <button type="button" id="picture-png">Save as PNG</button>
+      <button type="button" id="picture-svg">Save as SVG, sharp at any size</button>
+      <button type="button" id="picture-print">Print, or save as PDF</button>
       <p id="offline" class="quiet" hidden>Komvos is saved on this device and works offline.</p>
       <button type="button" id="install" hidden>Install as an app</button>
     </div>
@@ -54,6 +63,8 @@
       </fieldset>
     </div>
 
+    <div id="paper"></div>
+
     <main>
       <div id="tools" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
         <button type="button" data-tool-button="select" aria-pressed="true">
@@ -67,6 +78,10 @@
         <button type="button" data-tool-button="G" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M22 3v9M12 12h20M16 17h12M20 22h4" /></svg>
           <span>Ground <kbd>G</kbd></span>
+        </button>
+        <button type="button" data-tool-button="N" aria-pressed="false" title="Give a wire a name. Labels with the same name are joined">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 24h38M22 24l-4-6H7V4h30v14H26zM13 11h18" /></svg>
+          <span>Label <kbd>F</kbd></span>
         </button>
         <button type="button" data-tool-button="R" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M2 13h8l2-6 4 12 4-12 4 12 4-12 4 12 2-6h8" /></svg>

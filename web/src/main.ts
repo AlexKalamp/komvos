@@ -3,12 +3,13 @@ import "@fontsource/barlow/latin-500.css";
 import "@fontsource/barlow/latin-600.css";
 import "./style.css";
 import { isChip } from "./circuit/chips";
-import { type Analysis, type Drawing, EMPTY, type Part, normalise, pins } from "./circuit/drawing";
+import { type Analysis, type Drawing, EMPTY, type Part, type Point, key, normalise, pins } from "./circuit/drawing";
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
+import { type Group, copyGroup, pasteText, wiresOf } from "./circuit/group";
 import { History } from "./circuit/history";
-import { type Nets, drawnPart, drawnParts, findNets, onlyWatches, toNetlist } from "./circuit/netlist";
+import { type Nets, drawnPart, drawnParts, findNets, labelNote, onlyWatches, toNetlist } from "./circuit/netlist";
 import { type SweepPlan, type SweepSettings, axisParts, forSweep, planSweep, presentValue, settingsOf, showValue, sweepOf, valueParts } from "./circuit/sweep";
 import { hasModel, isClosed, isSource, parseValue, reshape, splitSpec, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
@@ -19,9 +20,10 @@ import { type DcResult, type Family, type Job, isAc, isFamily, isTransient } fro
 import { offerInstall, startOffline } from "./offline";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
-import type { ClipMark } from "./ui/draw";
+import type { ClipMark, Scene } from "./ui/draw";
 import { type Explained, Maths } from "./ui/maths";
 import { Panel, make } from "./ui/panel";
+import { type Picture, pictureOf, toPng, toSvg } from "./ui/picture";
 import { Plot } from "./ui/plot";
 import { Scope } from "./ui/scope";
 import { prefersTiming, timingRows } from "./ui/timing";
@@ -74,6 +76,8 @@ const small = matchMedia("(max-width: 640px)");
 
 const history = new History(EMPTY);
 let preview: Drawing | undefined;
+/** Where the group that is being dragged is in the preview. */
+let previewGroup: Group | undefined;
 let selection: Selection;
 /** True after Run: results then follow every edit. */
 let following = false;
@@ -121,8 +125,9 @@ const editor = new Editor(element<SVGSVGElement>("canvas"), () => !small.matches
     hint = text;
     render();
   },
-  preview(next) {
+  preview(next, group) {
     preview = next;
+    previewGroup = next && group;
     render();
   },
   editValue: () => panel.focusValue(),
@@ -154,6 +159,8 @@ const panel = new Panel(element("panel"), {
   },
   rotate: () => editor.rotate(),
   remove: () => editor.remove(),
+  copy: () => copy(false),
+  duplicate,
 });
 
 const plot = new Plot(element<SVGSVGElement>("waves"), element("legend"), element("key"), element("cursor"), {
@@ -185,7 +192,7 @@ function edit(next: Drawing, group?: string): void {
 /** Call after any change to history.present. */
 function changed(): void {
   hint = "";
-  if (selection && "wires" in selection) selection = undefined; // wires are renumbered by edits
+  if (selection && !("part" in selection)) selection = undefined; // wires are renumbered by edits
   save();
   render();
 }
@@ -406,8 +413,7 @@ function renderLive(drawing: Drawing, nets: Nets, part: Part | undefined): void 
   if (held) clips.push({ name: "clamp", at: [held.x, held.y], beside: pins(held).every(([x]) => x === held.x) });
   const say = (name: string, unit: "V" | "A") => meterRows(scope.reading(name), unit);
   editor.show({
-    drawing: shown, nets, readings, clips, ...marked(failed), selectedPart: part?.name,
-    selectedWires: new Set(selection && "wires" in selection && !preview ? selection.wires : []),
+    drawing: shown, nets, readings, clips, ...marked(failed), ...chosen(drawing, nets, part),
     meters: new Map(meters.filter((m) => !m.clip).map(({ name, unit }) => {
       const [dc, ac] = say(name, unit);
       return [name, !ac ? "" : ac[1].startsWith("0 ") ? dc![1] : `${dc![1]}, AC ${ac[1]}`];
@@ -461,7 +467,7 @@ function render(): void {
   const hasParts = drawing.parts.some((p) => p.kind !== "G" && !onlyWatches(p.kind));
   const part = drawing.parts.find((p) => selection && "part" in selection && p.name === selection.part);
   if (!hasParts) stopLive();
-  if (!preview) editor.setBase(drawing);
+  if (!preview) editor.setBase(drawing, selection && "group" in selection ? selection.group : undefined);
   editor.live = live.running;
   liveArea.hidden &&= !live.running;
   if (live.running) return renderLive(drawing, nets, part);
@@ -489,10 +495,7 @@ function render(): void {
 
   showMaths(job, jobKey, result && !failed ? { played } : undefined, selection && "part" in selection ? selection.part : undefined);
 
-  editor.show({
-    drawing, nets, readings, ...marked(failed), selectedPart: part?.name,
-    selectedWires: new Set(selection && "wires" in selection && !preview ? selection.wires : []),
-  });
+  editor.show({ drawing, nets, readings, ...marked(failed), ...chosen(drawing, nets, part) });
   showPanel(part, part && readings?.part(part), played && !failed ? `at ${place(played)}` : undefined, drawing.analysis.type === "ac");
 
   const lines: string[] = [];
@@ -524,6 +527,17 @@ function render(): void {
   showFrame(drawing, readings);
 }
 
+/** What is selected, as the drawing shows it. */
+function chosen(drawing: Drawing, nets: Nets, part: Part | undefined): Pick<Scene, "selectedPart" | "selectedWires" | "group" | "lit"> {
+  const group = preview ? previewGroup : selection && "group" in selection ? selection.group : undefined;
+  return {
+    selectedPart: part?.name, selectedWires: new Set(group ? wiresOf(drawing, group) : selection && "wires" in selection && !preview ? selection.wires : []),
+    ...(group && { group: new Set(group.parts) }),
+    // The label of a net shows how far it reaches, also where no wire does.
+    lit: part?.kind === "N" ? nets.at.get(key([part.x, part.y])) : undefined,
+  };
+}
+
 /** Colours what a failed run complains about. */
 function marked(failed: Pick<DcResult, "diagnostics"> | undefined): { badParts: Set<string>; badNets: Set<string> } {
   return {
@@ -535,15 +549,20 @@ function marked(failed: Pick<DcResult, "diagnostics"> | undefined): { badParts: 
 }
 
 function showPanel(part: Part | undefined, reading: PartReading | undefined, when: string | undefined, ac: boolean, meter?: [string, string][]): void {
-  if (part) panel.showPart(part, reading, when, ac, meter);
-  else if (selection && "wires" in selection) panel.showWire();
+  if (part) {
+    panel.showPart(part, reading, when, ac, meter);
+    const { present } = history;
+    if (part.kind === "N") panel.showNames(labelNote(present, findNets(present), present.parts.find((p) => p.name === part.name) ?? part),
+      [...new Set(present.parts.filter((p) => p.kind === "N" && p.name !== part.name).map((p) => p.value))]);
+  } else if (selection && "wires" in selection) panel.showWire();
+  else if (selection && "group" in selection) panel.showGroup(selection.group.parts.length, wiresOf(history.present, selection.group).length);
   else if (editor.tool === "wire")
     panel.showText("New wire", "Click a pin to start and another to finish.", "Click empty grid to add a corner. Esc cancels.");
   else if (editor.clipping) panel.showText("Clip on", "Click a wire, a pin or a part. The circuit stays as it is.", "Esc stops.");
   else if (editor.tool !== "select")
     panel.showText("New part", "Click the grid to place it.", "Space rotates it. Esc stops placing.");
   else if (small.matches) panel.showText("Circuit", "Tap a part to see its readings. To draw, open this page on a larger screen.");
-  else panel.showText("Circuit", "Click a part to see and change its value.", "Drag a part to move it. Drag the background to look around.");
+  else panel.showText("Circuit", "Click a part to see and change its value.", "Drag a part to move it. Drag across the grid to select several, and scroll to look around.");
 }
 
 function showStatus(mood: "" | "bad" | "warn", lines: readonly string[]): void {
@@ -688,12 +707,56 @@ function showScale(readings: Readings | undefined): void {
 const run = (): void => {
   if (slow) return solver.cancel();
   stopLive();
+  hint = "";
   following = true;
   if (answer && "problem" in answer) answer = undefined; // try again
   render();
 };
 const undo = (): void => { history.undo(); changed(); };
 const redo = (): void => { history.redo(); changed(); };
+
+// ---- Copy and paste
+
+/** What was copied, for as long as this page is open: some browsers keep the clipboard to themselves. */
+let kept: string | undefined;
+const COMMAND = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
+
+function copy(cut: boolean): void {
+  const group = editor.chosen;
+  if (!group) return;
+  const text = copyGroup(history.present, group), { length } = group.parts;
+  const done = (): void => {
+    hint = `${cut ? "Cut" : "Copied"} ${length === 0 ? "the wires" : length === 1 ? group.parts[0] : `${length} parts`}. Paste with ${COMMAND}V, here or in another tab.`;
+    render();
+  };
+  // Asked for at once, while the key or click still counts as permission.
+  const written = navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("no clipboard"));
+  written.then(() => { kept = undefined; }, () => { kept = text; }).finally(done);
+  if (cut) editor.remove();
+}
+
+/** at: where its middle should be. Undefined: beside the original. */
+function paste(text: string, at: Point | undefined): void {
+  if (!editor.canDraw()) return;
+  try {
+    const { drawing, group, joined } = pasteText(history.present, text, at);
+    if (editor.tool !== "select") editor.setTool("select");
+    edit(drawing);
+    selection = { group };
+    hint = joined ? "Added a copy. Its labels keep their names, so they join it to the original." : "Added a copy. Drag it to its place.";
+    render();
+    editor.reveal(group);
+  } catch (error) {
+    hint = error instanceof BadFile && error.message.startsWith("The circuit would") ? error.message : "That is not a part of a Komvos circuit. Select something and copy it first.";
+    render();
+  }
+}
+
+/** A copy beside the original. The clipboard stays as it is. */
+function duplicate(): void {
+  const group = editor.chosen;
+  if (group) paste(copyGroup(history.present, group), undefined);
+}
 runButton.addEventListener("click", run);
 liveButton.addEventListener("click", () => {
   if (live.running) stopLive();
@@ -826,7 +889,31 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return redo();
   }
+  if (command && !e.altKey && !e.shiftKey) {
+    const letter = e.key.toLowerCase();
+    if (letter === "a" && editor.canDraw()) {
+      e.preventDefault();
+      return editor.selectAll();
+    }
+    // Text that is selected on the page is what the reader wants to copy.
+    const wanted = editor.chosen !== undefined && String(getSelection()) === "";
+    if ((letter === "c" || letter === "x") && wanted) {
+      e.preventDefault();
+      return copy(letter === "x");
+    }
+    if (letter === "d" && editor.chosen) {
+      e.preventDefault();
+      return duplicate();
+    }
+  }
   if (!command && !e.altKey && editor.key(e)) e.preventDefault();
+});
+document.addEventListener("paste", (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || document.querySelector("[popover]:popover-open")) return;
+  const text = kept ?? e.clipboardData?.getData("text/plain") ?? "";
+  if (text === "") return;
+  e.preventDefault();
+  paste(text, editor.pointer);
 });
 
 // ---- Examples, files and links
@@ -877,7 +964,7 @@ copyButton.addEventListener("click", async () => {
   }
 });
 
-function download(text: string, extension: string, type: string): void {
+function download(text: string | Blob, extension: string, type: string): void {
   const name = history.present.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "circuit";
   const link = make("a", { href: URL.createObjectURL(new Blob([text], { type })), download: `${name}.${extension}` });
   link.click();
@@ -894,6 +981,47 @@ element("download-netlist").addEventListener("click", () => {
     ? [`.tran ${Number((seconds / 100).toPrecision(12))} ${seconds}${start === "zero" ? " uic" : ""}`] : [];
   download(`* ${title}\n${toNetlist(forSweep(history.present, plan), undefined, [...extra, ...plan?.lines ?? []])}`, "cir", "text/plain");
 });
+
+// ---- Pictures
+
+const pictureChoice = element<HTMLElement>("picture-what");
+const curvesOnShow = (): boolean => !lower.hidden && (!plotArea.hidden || !liveArea.hidden);
+share.addEventListener("beforetoggle", () => { pictureChoice.hidden = !curvesOnShow(); });
+
+/** The drawing and the curves as they are now, on white paper. */
+function picture(): Picture {
+  const what = pictureChoice.querySelector<HTMLInputElement>("input:checked")!.value, curves = curvesOnShow() && what !== "drawing";
+  const played = answer && "played" in answer && following ? answer.played : undefined;
+  const when = live.running ? `Values at ${engineering(scope.moment, "s", 4)}` : played && history.present.analysis.type !== "dc" ? `Values at ${place(played)}` : "";
+  return pictureOf({
+    ...((!curves || what !== "curves") && { drawing: { image: editor.picture(), note: when } }),
+    ...(curves && { curves: liveArea.hidden ? plot.picture() : scope.picture() }),
+  });
+}
+const savePicture = async (kind: "png" | "svg"): Promise<void> => {
+  share.hidePopover();
+  try {
+    const made = picture();
+    if (kind === "svg") download(await toSvg(made, history.present.title), "svg", "image/svg+xml");
+    else download(await toPng(made), "png", "image/png");
+  } catch {
+    hint = "This browser could not make the picture.";
+    render();
+  }
+};
+element("picture-png").addEventListener("click", () => void savePicture("png"));
+element("picture-svg").addEventListener("click", () => void savePicture("svg"));
+element("picture-print").addEventListener("click", () => {
+  share.hidePopover();
+  print();
+});
+// The same page for whoever prints from the browser's own menu.
+const paper = element<HTMLElement>("paper");
+addEventListener("beforeprint", () => {
+  if (history.present.parts.length > 0) paper.replaceChildren(make("h1", { textContent: history.present.title }), picture().root);
+});
+addEventListener("afterprint", () => paper.replaceChildren());
+
 const filePicker = element<HTMLInputElement>("file");
 element("open-file").addEventListener("click", () => filePicker.click());
 filePicker.addEventListener("change", async () => {

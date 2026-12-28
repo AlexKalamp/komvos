@@ -1,5 +1,8 @@
-:root {
-  color-scheme: light dark;
+:root { color-scheme: light dark; }
+/* Pictures are for paper, whatever the page looks like. */
+.picture { color-scheme: light; }
+/* Given to pictures again, since a colour is settled where it is written. */
+:root, .picture {
   --film: light-dark(#eef4f1, #1c2a2c);
   --grid: light-dark(#bccfc6, #3a5051);
   --bar: light-dark(#ffffff, #243538);
@@ -80,6 +83,8 @@ kbd { font: inherit; color: var(--quiet); }
 .halo { fill: none; stroke: var(--ink); stroke-opacity: 0.22; stroke-width: 11; stroke-linecap: round; }
 .area { fill: transparent; }
 .area.selected { fill: var(--bar); stroke: var(--ink); stroke-width: 1.3; }
+.area.lit { fill: var(--ink); fill-opacity: 0.2; }
+.box { fill: var(--low); fill-opacity: 0.1; stroke: var(--low); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .part { outline: none; }
 [data-keyboard] .part:focus .area { stroke: var(--low); stroke-width: 2.4; }
 [data-tool="select"] .part, [data-tool="select"] .hit { cursor: pointer; }
@@ -131,7 +136,7 @@ kbd { font: inherit; color: var(--quiet); }
 .views button[aria-pressed="true"] { background: var(--ink); color: var(--bar); }
 #legend[hidden] { display: none; }
 .high { fill: var(--trace-1); opacity: 0.18; }
-#waves [data-row], #screen [data-row] { stroke: var(--trace-1); stroke-width: 1.6; stroke-linejoin: miter; }
+.trace[data-row] { stroke: var(--trace-1); stroke-width: 1.6; stroke-linejoin: miter; }
 .tick.name { font-weight: 600; fill: var(--ink); }
 #legend { display: flex; flex-wrap: wrap; gap: 0 0.2rem; padding: 0.2rem 0.4rem; max-height: 4.4rem; overflow: auto; flex: none; }
 #legend button { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.4rem; font-size: 0.9rem; color: var(--quiet); }
@@ -201,6 +206,7 @@ input[type="range"] { padding: 0; vertical-align: middle; accent-color: var(--in
 .letter { font-size: 19px; font-weight: 600; }
 .label .meter { font-weight: 600; }
 .pin { font-size: 12px; font-weight: 600; }
+.tag { font-size: 14px; font-weight: 600; fill: var(--ink); }
 .bit { font-size: 13px; font-weight: 600; paint-order: stroke; stroke: var(--film); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
 .bit.high { fill: var(--high); opacity: 1; }
 .bit.low { fill: var(--low); }
@@ -252,9 +258,28 @@ h2 { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 600; }
 #panel summary { padding: 0.35rem 0; margin-bottom: 0.25rem; cursor: pointer; }
 dl { margin: 1rem 0; }
 dd { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 500; }
-#panel .actions { display: flex; gap: 0.25rem; margin-left: -0.65rem; }
+#panel .actions { display: flex; flex-wrap: wrap; margin-inline: -0.5rem; }
+#panel .actions button { padding-inline: 0.5rem; }
 
 .menu > [hidden] { display: none; }
+.menu .heading { padding-top: 0.5rem; border-top: 1px solid var(--line); font-weight: 600; }
+#picture-what label { display: inline-block; margin-right: 0; white-space: nowrap; }
+
+/* A page with nothing but the circuit, for paper and PDF. */
+#paper { display: none; }
+.picture { --film: #ffffff; --bar: #ffffff; font: 400 16px/1.4 Barlow, sans-serif; font-variant-numeric: tabular-nums; }
+.picture .note { font-size: 13px; fill: var(--quiet); }
+.picture .entry { font-size: 13px; font-weight: 500; fill: var(--ink); }
+@media print {
+  @page { margin: 15mm; }
+  :root { color-scheme: light; }
+  html, body { height: auto; background: none; }
+  body { display: block; }
+  body > :not(#paper) { display: none !important; }
+  #paper { display: block; }
+  #paper h1 { margin: 0 0 6mm; font-size: 14pt; }
+  #paper svg { display: block; width: 100%; height: auto; max-height: 235mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
 #update:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.35rem 0.9rem; border-top: 1px solid var(--line); background: var(--film); }
 #update button { background: var(--ink); color: var(--bar); font-weight: 600; }
 footer { padding: 0.6rem 0.9rem; border-top: 1px solid var(--line); max-height: 30vh; overflow: auto; }

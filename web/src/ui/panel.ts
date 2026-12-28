@@ -57,6 +57,8 @@ export interface PanelEvents {
   valueDone(): void;
   rotate(): void;
   remove(): void;
+  copy(): void;
+  duplicate(): void;
 }
 
 export class Panel {
@@ -73,6 +75,9 @@ export class Panel {
   #slider: HTMLInputElement | undefined;
   /** What the model leaves out. */
   #model = make("p", { className: "quiet" });
+
+  /** The names that nets have already, to pick from. */
+  readonly #names = make("datalist", { id: "net-names" });
 
   constructor(readonly root: HTMLElement, readonly events: PanelEvents) {}
 
@@ -95,6 +100,20 @@ export class Panel {
     if (!this.root.querySelector("button")) this.root.append(this.#button("Delete", () => this.events.remove()));
   }
 
+  showGroup(parts: number, wires: number): void {
+    const count = (n: number, what: string) => (n === 0 ? [] : [`${n} ${what}${n === 1 ? "" : "s"}`]);
+    this.showText([...count(parts, "part"), ...count(wires, "wire")].join(", "), "Drag one of them to move them all. Shift and a click adds or takes away.");
+    if (!this.root.querySelector("button")) this.root.append(make("p", { className: "actions" }, this.#button("Rotate", () => this.events.rotate()), this.#button("Copy", () => this.events.copy()),
+      this.#button("Duplicate", () => this.events.duplicate()), this.#button("Delete", () => this.events.remove())));
+  }
+
+  /** What a label joins, and the names there are. */
+  showNames(note: string, names: readonly string[]): void {
+    this.#model.textContent = note;
+    this.#model.hidden = false;
+    if ([...this.#names.options].map((o) => o.value).join() !== names.join()) this.#names.replaceChildren(...names.map((value) => make("option", { value })));
+  }
+
   /** meter: what an instrument says, if not the reading of this moment. when: the time or frequency of the readings. ac: an AC sweep is chosen. */
   showPart(part: Part, reading: PartReading | undefined, when?: string, ac = false, meter?: readonly (readonly [string, string])[]): void {
     const spec = splitSpec(part.kind, part.value);
@@ -114,6 +133,9 @@ export class Panel {
     if (this.#slider && document.activeElement !== this.#slider) this.#slider.value = String(numberOf("K", part.value, "POS") ?? 50);
     const rows: (readonly [string, string])[] = [];
     if (meter) rows.push(...meter);
+    else if (part.kind === "N") {
+      if (reading) rows.push(...(when ? [["Readings", when] as const] : []), ["Voltage", engineering(reading.volts, "V") + (reading.phase && reading.volts !== 0 ? ` at ${plain(reading.phase.volts, "°")}` : "")]);
+    }
     else if (part.kind === "U") rows.push(...(when ? [["Reading", when] as const] : []), ["Voltage", !reading ? "nothing yet, or a loose lead" : engineering(reading.volts, "V") + (reading.phase ? ` at ${plain(reading.phase.volts, "°")}` : "")]);
     else if (reading) {
       const words = flowWords(part, reading), { phase } = reading;
@@ -167,7 +189,7 @@ export class Panel {
   #build(part: Part, shape: Shape, ac: boolean): void {
     this.#inputs = [];
     this.#slider = undefined;
-    this.root.replaceChildren(make("h2", { textContent: part.kind === "G" ? "Ground" : part.name }));
+    this.root.replaceChildren(make("h2", { textContent: part.kind === "G" ? "Ground" : part.kind === "N" ? "Net label" : part.name }));
     const buttons = make("p", { className: "actions" });
     if (part.kind === "G") {
       this.root.append(make("p", { textContent: "This point is 0 V. All other voltages are measured from it." }));
@@ -208,6 +230,11 @@ export class Panel {
         // Kept in the form even when hidden, so that other edits do not lose it.
         input.hidden = label.hidden = field.ac === true && !ac;
         input.setAttribute("aria-describedby", "value-note");
+        if (field.name) {
+          input.maxLength = 12;
+          input.setAttribute("list", this.#names.id);
+          this.root.append(this.#names);
+        }
         input.addEventListener("focus", () => this.#explain(part.kind, i));
         input.addEventListener("input", () => {
           this.#explain(part.kind, i);
@@ -231,7 +258,7 @@ export class Panel {
       this.root.append(this.#note, this.#readings, this.#model);
       buttons.append(this.#button("Rotate", () => this.events.rotate()));
     }
-    buttons.append(this.#button("Delete", () => this.events.remove()));
+    buttons.append(this.#button("Duplicate", () => this.events.duplicate()), this.#button("Delete", () => this.events.remove()));
     this.root.append(buttons);
   }
 
@@ -256,7 +283,7 @@ export class Panel {
     const problem = problems[edited] ?? problems.find((p) => p) ?? valueProblem(kind, this.#text(kind, shape));
     const value = parseValue(text);
     this.#note.className = problem ? "bad" : "quiet";
-    this.#note.textContent = problem ?? (value === undefined || field.unit === "°" || field.unit === "%" ? field.optional ?? ""
+    this.#note.textContent = problem ?? (field.name || value === undefined || field.unit === "°" || field.unit === "%" ? field.optional ?? ""
       : `Read as ${field.unit === "" ? plain(value, "").trim() : engineering(value, field.unit)}.` +
         // As in SPICE, M is milli. Say so to anyone who meant mega.
         (/\dM(?!eg)/.test(text) ? " For mega, type meg." : ""));
