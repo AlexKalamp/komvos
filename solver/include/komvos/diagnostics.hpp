@@ -34,6 +34,7 @@ enum class Code {
     TooManySteps,
     Unrealistic,
     SeveralStates,
+    NotSettled,         // a wave whose last two periods differ
     NoSteadyState,
 };
 

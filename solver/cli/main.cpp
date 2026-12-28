@@ -1,7 +1,7 @@
 // Command-line program: komvos [--json | --csv] file.cir
 // A netlist with a .tran line gets a transient analysis, one with an .ac line a
 // frequency sweep, one with a .dc line a DC sweep, and any other DC. With .step or .mc the
-// analysis is repeated. A netlist with any of the last three gives {"runs": [...]} as JSON.
+// analysis is repeated. A .four line asks for the harmonics of the waves instead of the waves. A netlist with any of the last three gives {"runs": [...]} as JSON.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -14,6 +14,7 @@
 
 #include "komvos/ac.hpp"
 #include "komvos/dc.hpp"
+#include "komvos/fourier.hpp"
 #include "komvos/sweep.hpp"
 #include "komvos/transient.hpp"
 
@@ -130,6 +131,21 @@ std::string to_json(const komvos::AcResult& r) {
     return out;
 }
 
+std::string json(const std::vector<std::string>& names, const std::vector<komvos::Spectrum>& spectra) {
+    std::string out = "{";
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const auto& s = spectra[i];
+        out += (i ? ", " : "") + json(names[i]) + ": {\"harmonics\": " + json(s.harmonics) + ", \"errors\": " + json(s.errors) + ", \"distortion\": " + json(s.distortion) +
+               ", \"distortion_error\": " + json(s.distortion_error) + ", \"change\": " + json(s.change) + "}";
+    }
+    return out + "}";
+}
+
+std::string to_json(const komvos::FourierResult& r) {
+    return "{" + json_status(r) + ", \"frequency\": " + json(r.frequency) + ", \"points\": " + std::to_string(r.points) + ", \"voltages\": " + json(r.nodes, r.voltages) +
+           ", \"currents\": " + json(r.parts, r.currents) + "}";
+}
+
 double degrees(komvos::Complex v) { return std::arg(v) * 180.0 / std::numbers::pi; }
 
 // One row per frequency: hertz, then amplitude (volts or amperes) and phase
@@ -143,6 +159,20 @@ void print_csv(const komvos::AcResult& r, const Lead& lead) {
         std::string row = lead.values + json(r.frequencies[f]);
         for (const auto* signals : {&r.voltages, &r.currents})
             for (const auto& s : *signals) row += "," + json(std::abs(s[f])) + "," + json(degrees(s[f]));
+        std::puts(row.c_str());
+    }
+}
+
+// One row per harmonic: its number and hertz, then amplitude (volts or amperes) and phase (degrees) for each signal.
+void print_csv(const komvos::FourierResult& r, const Lead& lead) {
+    std::string header = lead.names + "harmonic,frequency";
+    for (const auto& n : r.nodes) header += ",V(" + n + "),V(" + n + ") degrees";
+    for (const auto& p : r.parts) header += ",I(" + p + "),I(" + p + ") degrees";
+    if (lead.heading) std::puts(header.c_str());
+    for (std::size_t k = 0; !r.voltages.empty() && k < r.voltages[0].harmonics.size(); ++k) {
+        std::string row = lead.values + std::to_string(k) + "," + json(static_cast<double>(k) * r.frequency);
+        for (const auto* all : {&r.voltages, &r.currents})
+            for (const auto& s : *all) row += "," + json(std::abs(s.harmonics[k])) + "," + json(degrees(s.harmonics[k]));
         std::puts(row.c_str());
     }
 }
@@ -236,6 +266,26 @@ void print_text(const komvos::AcResult& r) {
     for (std::size_t k = 0; k < r.parts.size(); ++k) row("I(" + r.parts[k] + ")", r.currents[k], "A");
     std::printf("\nChecks: worst current imbalance at a node %.1e A, estimated relative error %.1e\n", r.kcl_error, r.estimated_error);
     std::puts("Use --csv for every value.");
+}
+
+void print_text(const komvos::FourierResult& r) {
+    print_status(r, stdout);
+    if (r.status == komvos::Status::Failed) return;
+    std::printf("\nHarmonics of %s in the last period\n\n  %-10s %14s %14s %14s %14s %16s\n", engineering(r.frequency, "Hz").c_str(), "", "average", "first", "second", "third", "distortion");
+    const auto rows = [](const std::vector<std::string>& names, const std::vector<komvos::Spectrum>& all, const char* letter, const char* unit) {
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto& s = all[i];
+            char percent[32] = "-";
+            if (s.distortion <= s.distortion_error) std::snprintf(percent, sizeof percent, "under %.2g%%", 100.0 * s.distortion_error);
+            else if (std::isfinite(s.distortion)) std::snprintf(percent, sizeof percent, "%.4g%%", 100.0 * s.distortion);
+            std::printf("  %-10s %14s", (letter + ("(" + names[i]) + ")").c_str(), engineering(s.harmonics[0].real(), unit).c_str());
+            for (std::size_t k = 1; k <= 3; ++k) std::printf(" %14s", engineering(std::abs(s.harmonics[k]), unit).c_str());
+            std::printf(" %16s\n", percent);
+        }
+    };
+    rows(r.nodes, r.voltages, "V", "V");
+    rows(r.parts, r.currents, "I", "A");
+    std::puts("\nAmplitudes are from the middle to the peak. Use --csv for every harmonic.");
 }
 
 void print_text(const komvos::DcSweepResult& r) {
@@ -367,6 +417,7 @@ int main(int argc, char** argv) {
     const Form form = as_json ? Form::Json : as_csv ? Form::Csv : Form::Text;
     if (auto settings = komvos::transient_settings(parsed)) {
         settings->checks = checks;
+        if (const auto four = komvos::fourier_settings(parsed)) return print(parsed, form, [&](const komvos::Circuit& c) { return komvos::solve_fourier(c, *settings, *four); });
         return print(parsed, form, [&](const komvos::Circuit& c) { return komvos::solve_transient(c, *settings); });
     }
     if (auto settings = komvos::ac_settings(parsed)) {

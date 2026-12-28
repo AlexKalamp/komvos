@@ -81,6 +81,10 @@ public:
             line_ = 0;
             error(Code::EmptyCircuit, "the circuit has no parts");
         }
+        if (four_line_ != 0 && !result_.tran) {
+            line_ = four_line_;
+            error(Code::Syntax, ".four needs a .tran line, whose waves it takes apart");
+        }
         attach_models();
         attach_couplings();
         attach_sweeps();
@@ -129,11 +133,20 @@ private:
             changes_.push_back({command, {tokens.begin() + 1, tokens.end()}, line_, line});
             return false;
         }
+        if (command == ".four") {
+            if (four_line_ != 0) error(Code::Syntax, "use one .four line only");
+            four_line_ = line_;
+            const auto frequency = tokens.size() == 2 ? parse_value(tokens[1]) : std::nullopt;
+            if (tokens.size() != 2) error(Code::Syntax, "expected '.four frequency', as in .four 1k");
+            else if (!frequency || !(*frequency > 0.0)) error(Code::InvalidValue, ".four: the frequency must be greater than zero, as in .four 1k");
+            else result_.four = *frequency;
+            return false;
+        }
         if (command == ".model") {
             read_model(line);
             return false;
         }
-        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .ac, .dc, .step, .mc, .change, .op and .end are");
+        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .four, .ac, .dc, .step, .mc, .change, .op and .end are");
         return false;
     }
 
@@ -884,6 +897,7 @@ private:
     };
     std::vector<Series> series_;
     std::vector<Sweep> sweeps_, changes_;
+    int four_line_ = 0;  // 0 for none
     int line_ = 0;
 };
 

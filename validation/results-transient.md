@@ -94,6 +94,16 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 77-gate-drives-relay | solved | 193 | | | | no formula |
 | 78-counter-staircase | solved | 2270 | | | | no formula |
 | 79-slow-ramp | warning | 378 | | | | no formula |
+| 80-opamp-small-step | solved | 857 | 4285 | 0.0044% | I(RL) at 9.26e-06 s | pass |
+| 81-opamp-slew-step | solved | 493 | 2465 | 0.005% | I(X1) at 1.85e-05 s | pass |
+| 82-opamp-slew-sine | solved | 1239 | | | | no formula |
+| 83-opamp-overload | solved | 1410 | | | | no formula |
+| 84-opamp-charges-capacitor | solved | 7709 | | | | no formula |
+| 85-opamp-rings | solved | 3315 | | | | no formula |
+| 86-slow-relaxation-oscillator | solved | 2636 | | | | no formula |
+| 87-slow-precision-rectifier | solved | 1643 | | | | no formula |
+| 88-push-pull-in-the-loop | solved | 2315 | | | | no formula |
+| 89-opamp-load-step | solved | 558 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -181,6 +191,16 @@ own points, as on the plot.
 | 77-gate-drives-relay | solved | 193 | 3984 | 6.3e-09% | V(d) at 2e-09 s | pass |
 | 78-counter-staircase | solved | 2270 | 7750 | 2.4e-05% | V(out) at 0.000162 s | pass |
 | 79-slow-ramp | warning | 378 | 1932 | 1e+02% | V(plain) at 3e-10 s | **MISS** (known) |
+| 80-opamp-small-step | solved | 857 | 1992 | 0.0063% | I(x1) at 9e-06 s | pass |
+| 81-opamp-slew-step | solved | 493 | 1960 | 0.002% | I(x1) at 2.1e-05 s | pass |
+| 82-opamp-slew-sine | solved | 1239 | 1948 | 0.0062% | V(in) at 8.77e-05 s | pass |
+| 83-opamp-overload | solved | 1410 | 2425 | 0.0066% | V(n) at 0.000123 s | pass |
+| 84-opamp-charges-capacitor | solved | 7709 | 1988 | 0.78% | I(x1) at 0.00187 s | pass |
+| 85-opamp-rings | solved | 3315 | 1988 | 0.02% | I(x1) at 2.5e-05 s | pass |
+| 86-slow-relaxation-oscillator | solved | 2636 | 1944 | 0.084% | V(p) at 0.000196 s | pass |
+| 87-slow-precision-rectifier | solved | 1643 | 2420 | 0.029% | V(out) at 0.000233 s | pass |
+| 88-push-pull-in-the-loop | solved | 2315 | 4356 | 0.013% | V(b) at 0.000101 s | pass |
+| 89-opamp-load-step | solved | 558 | 2916 | 0.022% | V(out) at 2.18e-05 s | pass |
 
 Known miss, 60-flyback-converter: after every switching two coils ring at 15 MHz with next to nothing to damp them, and a tiny error in the frequency adds up over thousands of periods until the phase is lost. ngspice loses it too: with 4 and with 12 times as many steps, its own answers for V(s) differ by up to 24%. What the converter is for is not in doubt: V(out) agrees to 0.07%. 63-flyback-with-snubbers is the same converter with the damping that a real one has.
 Known miss, 67-gated-ring-oscillator: ngspice notices a crossing at the end of a time step, a little late, and the ring adds that up. Its half period is 251.415 ns with 2 million steps, ours 251.379 ns, and the exact one 251.380 ns (a native test checks that). After 60 of them ngspice is 2.4 ns behind, where 2 ns are allowed.

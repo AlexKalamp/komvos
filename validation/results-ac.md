@@ -55,6 +55,12 @@ Limit: 1e-09 relative, or 1e-12 V / 1e-15 A for values near zero. Every voltage 
 | 41-diode-as-capacitor | solved | 71 | 355 | 1.2e-11 | I(R1) at 1.26e+03 Hz | pass |
 | 42-switched-filter | solved | 61 | 671 | 1.4e-13 | I(R1) at 1 Hz | pass |
 | 43-winding-resistance | solved | 71 | | | | no formula |
+| 44-opamp-bandwidth | solved | 71 | 497 | 4.6e-16 | V(out) at 3.98e+04 Hz | pass |
+| 45-real-integrator | solved | 91 | 637 | 1.3e-15 | I(V1) at 0.01 Hz | pass |
+| 46-sallen-key-slow-opamp | solved | 61 | 610 | 9.4e-10 | I(X1) at 100 Hz | pass |
+| 47-opamp-capacitive-load | solved | 51 | 255 | 6.1e-10 | V(out) at 6.31e+05 Hz | pass |
+| 48-opamp-output-impedance | solved | 81 | 486 | 5.7e-16 | I(R1) at 1.58e+04 Hz | pass |
+| 49-opamp-near-its-limits | solved | 61 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -105,3 +111,9 @@ Limit: 0.1% relative, or 1e-06 V / 1e-09 A for values near zero.
 | 41-diode-as-capacitor | solved | 71 | 213 | 1.4e-11 | I(v1) at 1e+03 Hz | pass |
 | 42-switched-filter | solved | 61 | 305 | 7.0e-09 | I(v1) at 1.26 Hz | pass |
 | 43-winding-resistance | solved | 71 | 497 | 6.8e-14 | V(b) at 6.31e+06 Hz | pass |
+| 44-opamp-bandwidth | solved | 71 | 355 | 3.2e-12 | V(out) at 2.51e+06 Hz | pass |
+| 45-real-integrator | solved | 91 | 455 | 3.2e-12 | V(out) at 1e+07 Hz | pass |
+| 46-sallen-key-slow-opamp | solved | 61 | 366 | 6.4e-10 | I(x1) at 251 Hz | pass |
+| 47-opamp-capacitive-load | solved | 51 | 204 | 4.9e-10 | V(out) at 6.31e+05 Hz | pass |
+| 48-opamp-output-impedance | solved | 81 | 243 | 2.2e-11 | V(out) at 6.31 Hz | pass |
+| 49-opamp-near-its-limits | solved | 61 | 366 | 7.4e-08 | V(n) at 10 Hz | pass |

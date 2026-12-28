@@ -250,6 +250,7 @@ struct ParseResult {
     std::optional<TranCommand> tran;  // at most one of these three
     std::optional<AcCommand> ac;
     std::optional<DcCommand> dc;
+    std::optional<double> four;       // hertz; only with tran
     std::optional<StepCommand> step;  // at most one of these two, with any analysis
     std::optional<ToleranceCommand> tolerance;
     std::vector<Change> changes;  // only with tran, and in order of time
@@ -299,7 +300,8 @@ struct ParseResult {
 // ".step name list value value ..." repeats any analysis for each value, and
 // ".mc runs seed name=percent ..." for parts within a tolerance: see sweep.hpp. ".change time name=value" changes
 // a part during a transient analysis: value is OPEN or CLOSED for a switch, a source as above for a source,
-// a percentage for POT(resistor,resistor). The last two commands are ours, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
+// a percentage for POT(resistor,resistor). ".four frequency" asks for the harmonics of every wave of a transient
+// analysis: see fourier.hpp. SPICE wants the names of the waves as well. .mc and .change are ours, and ".end" ends the netlist. CGS and CGD are ours: SPICE has CGSO and CGDO, per metre of
 // channel width.  Unlike SPICE, the first line is NOT a
 // title: it is read like any other. Pulse edges must take some time. SPICE writes a
 // switch differently, with nodes that control it, and its coils have no RS. It has no

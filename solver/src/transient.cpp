@@ -567,6 +567,10 @@ private:
         return accept(0.0);
     }
 
+    // See FinePart.
+    bool in_fine_part() const { return settings_.fine && time_ >= settings_.fine->from - gap(time_); }
+    double share() const { return in_fine_part() ? settings_.fine->tolerance : 1.0; }
+
     // How far apart two numbers of this size can be.
     static double resolution(double time) { return std::numeric_limits<double>::epsilon() * time; }
 
@@ -701,7 +705,7 @@ private:
         const std::size_t control = memories_[i].part;
         const double volts = std::max({control_peaks_[control], std::abs(controls_[control]), 1e-4 * largest_voltage_});
         const double size = std::max({std::abs(next_.states[i]), std::abs(memories_[i].state), charges_[control].fixed * volts, 1e-3 * peaks_[i]});
-        return settings_.switching_tolerance * size + charges_[control].farads * 1e-9;
+        return share() * settings_.switching_tolerance * size + charges_[control].farads * 1e-9;
     }
 
     // Error made by the step just solved, as a fraction of what is allowed.
@@ -712,7 +716,7 @@ private:
     // The derivatives are estimated from recent points since the last corner.
     double step_error(double h, Method method) const {
         double worst = 0.0;
-        const double tolerance = terms_.charging.empty() && logic_.empty() ? settings_.step_tolerance : settings_.switching_tolerance;
+        const double tolerance = share() * (terms_.charging.empty() && logic_.empty() ? settings_.step_tolerance : settings_.switching_tolerance);
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Point& last = history_.back();
             double error = 0.0;
@@ -750,7 +754,7 @@ private:
     // Bends under 1 nV or 1 pA are always accepted, as in step_error. While a circuit
     // waits with every current at zero, there is only rounding noise to compare with.
     double curve_allowance(std::size_t signal, double size) const {
-        return settings_.curve_tolerance * size + (signal < circuit_.nodes.size() ? 1e-9 : 1e-12);
+        return share() * settings_.curve_tolerance * size + (signal < circuit_.nodes.size() ? 1e-9 : 1e-12);
     }
 
     // How far the drawn line, straight between points, may be from the true curve,
@@ -971,6 +975,8 @@ private:
         const double left = target_ - time_;
         if (logic_.next_change() <= time_ + gap(time_)) return start_anew(false);
         h_ = std::min(h_, max_step_);
+        if (in_fine_part()) h_ = std::min(h_, settings_.fine->max_step);
+        else if (settings_.fine) h_ = std::min(h_, std::max(settings_.fine->from - time_, settings_.fine->max_step));
         // Land exactly on the corner, without leaving a sliver before it.
         const bool lands = h_ >= left * (1.0 - 1e-9);
         if (lands) h_ = left;

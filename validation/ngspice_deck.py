@@ -225,6 +225,8 @@ def for_ngspice(text, edge=1e-9):
         numbers |= {key.lower(): value(v) for key, v in re.findall(r"(\w+)\s*=\s*(\S+)", match[2])}
         return op_amp(match[1], **numbers)
 
+    # Ours may leave the body out, and it is then the source.
+    text = re.sub(r"(?im)^(M\w+\s+\w+\s+\w+)\s+(\w+)\s+(\w+)\s*$", r"\1 \2 \2 \3", text)
     text = re.sub(r"(?im)^(\.model\s+\w+\s+[NP]MOS\s*\([^)]*)\)", r"\1 IS=0)", text)
     charged = r"(?im)^(\.model\s+\w+\s+[NP]MOS\s*\([^)]*)\bCG([SD])\s*="
     if re.search(charged, text):

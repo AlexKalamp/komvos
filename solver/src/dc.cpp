@@ -56,6 +56,7 @@ const char* to_string(Code code) {
         case Code::TooManySteps: return "too-many-steps";
         case Code::Unrealistic: return "unrealistic";
         case Code::SeveralStates: return "several-states";
+        case Code::NotSettled: return "not-settled";
         case Code::NoSteadyState: return "no-steady-state";
     }
     return "?";

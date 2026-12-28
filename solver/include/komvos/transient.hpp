@@ -26,6 +26,14 @@ struct FixedStep {
     Method method = Method::Trapezoidal;  // after a first backward Euler step
 };
 
+// From some time on: shorter steps, and only a share of every tolerance below. For harmonics, where an error that
+// no plot would show looks like distortion.
+struct FinePart {
+    double from = 0.0;       // seconds
+    double max_step = 0.0;   // seconds
+    double tolerance = 1.0;  // the share
+};
+
 struct TransientSettings {
     double stop = 0.0;      // seconds
     double max_step = 0.0;  // seconds; 0 means stop / 100
@@ -48,6 +56,7 @@ struct TransientSettings {
     std::size_t max_points = 1'000'000;
     std::size_t max_values = 20'000'000;  // 160 MB of results
     std::optional<FixedStep> fixed;
+    std::optional<FinePart> fine;
     std::vector<Change> changes;  // from .change lines, in order of time. Not with a fixed step
     DcSettings checks;  // tolerances for the equations solved at each step
 };

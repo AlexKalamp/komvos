@@ -79,6 +79,11 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 68-full-adder | solved | | | | | no formula |
 | 69-gate-drives-led | solved | | | | | no formula |
 | 70-555-at-rest | solved | | | | | no formula |
+| 71-opamp-offset | solved | 5 | 1.1e-16 V | 2.1e-21 A | 1.8e-16 | pass |
+| 72-opamp-output-resistance | solved | 4 | 0.0e+00 V | 2.4e-18 A | 7.9e-17 | pass |
+| 73-opamp-overloaded | solved | 5 | 6.8e-16 V | 2.4e-19 A | 3.4e-16 | pass |
+| 74-opamp-drives-led | solved | 6 | 2.3e-15 V | 4.1e-18 A | 1.3e-15 | pass |
+| 75-opamp-boosted | solved | | | | | no formula |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -158,6 +163,11 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 68-full-adder | solved | 11 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
 | 69-gate-drives-led | solved | 5 | 5.8e-07 V | 0.0e+00 A | 3.3e-07 | pass |
 | 70-555-at-rest | solved | 7 | 8.9e-16 V | 4.3e-19 A | 5.1e-16 | pass |
+| 71-opamp-offset | solved | 5 | 2.4e-13 V | 2.4e-18 A | 2.0e-13 | pass |
+| 72-opamp-output-resistance | solved | 4 | 0.0e+00 V | 6.9e-18 A | 2.3e-16 | pass |
+| 73-opamp-overloaded | solved | 5 | 1.2e-09 V | 1.2e-11 A | 6.0e-10 | pass |
+| 74-opamp-drives-led | solved | 6 | 6.3e-07 V | 2.9e-11 A | 3.4e-07 | pass |
+| 75-opamp-boosted | solved | 7 | 2.7e-07 V | 1.5e-11 A | 4.6e-08 | pass |
 
 Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current given here, IBV = 5 uA at 1000 V. It judges it too small for a diode with IS = 1 nA, and lets breakdown start from IS instead, which moves the voltage by 0.4 V in 1000. Komvos uses the numbers as given and agrees with the exact formula above.
 
