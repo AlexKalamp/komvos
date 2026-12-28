@@ -77,7 +77,7 @@ def main():
     bad = [r for r in settled if not r[0] <= NGSPICE_LIMIT]
     for share, where, deck, _ in bad:
         print(f"{share:.2g}: {where}\n{deck}")
-    print(f"{count} random circuits against ngspice {ngspice_version()}: {len(bad)} over {NGSPICE_LIMIT:g} of the largest harmonic, "
+    print(f"Harmonics of {count} random circuits against ngspice {ngspice_version()}: {len(bad)} over {NGSPICE_LIMIT:g} of the largest harmonic, "
           f"worst {settled[0][0]:.2g}, median {settled[len(settled) // 2][0]:.2g}")
     if warned:
         print(f"  Komvos warned that {len(warned)} do not repeat yet: {sum(r[0] > NGSPICE_LIMIT for r in warned)} of those over, worst {warned[0][0]:.2g}")

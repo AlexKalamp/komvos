@@ -95,6 +95,10 @@ try {
   await sharp.waitForTimeout(300);
   await sharp.screenshot({ path: path("report/pictures/timing.png") });
 
+  await example(sharp, "Distortion: a push-pull stage", "These are the harmonics");
+  await sharp.waitForTimeout(300);
+  await sharp.screenshot({ path: path("report/pictures/spectrum.png") });
+
   // The end of the steps of a resonant circuit, without the rest of the page.
   await example(sharp, "Resonance");
   await sharp.getByRole("button", { name: "Show the maths" }).click();

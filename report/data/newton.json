@@ -87,6 +87,10 @@
   { "circuit": "64-diode-series-resistance", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "failed", "iterations": 100 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
   },
   { "circuit": "69-gate-drives-led", "limited": { "status": "solved", "iterations": 5 }, "plain": { "status": "solved", "iterations": 5 }, "normal": { "status": "solved", "iterations": 5, "help": "none" }, "refused": false
+  },
+  { "circuit": "74-opamp-drives-led", "limited": { "status": "solved", "iterations": 16 }, "plain": { "status": "failed", "iterations": 1 }, "normal": { "status": "solved", "iterations": 16, "help": "none" }, "refused": false
+  },
+  { "circuit": "75-opamp-boosted", "limited": { "status": "solved", "iterations": 4 }, "plain": { "status": "solved", "iterations": 13 }, "normal": { "status": "solved", "iterations": 4, "help": "none" }, "refused": false
   }
  ],
  "random": [

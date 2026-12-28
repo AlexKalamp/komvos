@@ -1187,3 +1187,75 @@ painted at three times the size. For PDF the browser prints a page with only the
 | PDF through the browser's print window | No library, sharp text | One more click, and a whole page instead of a cropped figure |
 
 Left out: reusable sub-circuits, buses, mirrored parts, text notes, and group editing on a phone.
+
+## After version 1: real op-amps, harmonics and distortion
+
+An ideal op-amp answers instantly and never tires. Many lab surprises come from the fact that a real one does neither. This addition gives the op-amp
+five optional limits, and a way to measure what they do to a wave.
+
+### Five limits (`devices.cpp`)
+
+| Limit | What it does | LM741 |
+|---|---|---|
+| Gain-bandwidth | Gain falls as frequency rises: an amplifier of 100 reaches a hundredth of it | 1 MHz |
+| Slew rate | The output cannot move faster than this | 0.5 V/µs |
+| Output resistance | The output sags under load, before feedback corrects it | 75 Ω |
+| Largest output current | A heavy load flattens the peaks | 25 mA |
+| Input offset | A small error voltage at the input, amplified with the signal | 1 mV |
+
+A new op-amp is still ideal, and older circuits have not changed. You fill the numbers in, or pick LM741, LM358, TL072 or NE5532.
+
+**The first two are one equation.** Inside an op-amp a small capacitor sets the speed. The input stage charges it with a current that follows the input
+at first and then reaches a maximum. So the model says: *the output moves at a speed proportional to how far the input is from what the present output
+needs, and never faster than the slew rate.* Two things follow without extra rules. Small signals see a gain that falls evenly with frequency. Large and
+fast ones turn into triangles. And at rest nothing moves, so the DC answer does not depend on either number.
+
+To the solver this is one more thing that changes over time, like the charge of a capacitor. The same step control and the same Newton's method handle it.
+The output resistance adds a hidden node, and the current limit is a resistor whose current levels off.
+
+### Harmonics (`fourier.cpp`)
+
+Any wave that repeats is a sum of sines at 1, 2, 3... times its basic frequency. **Total harmonic distortion** (THD) compares everything above the first
+one with the first. A pure sine has none; a square wave has 48% (45.7% when counting 20 harmonics, as here).
+
+To find one harmonic you multiply the wave by a sine and a cosine of that frequency and take the average over one period. Many programs first read the
+wave at evenly spaced moments. We do not need to: our wave is a chain of straight lines, and the integral of a straight line times a sine has an exact formula.
+So the sharp edge of a pulse is not blurred.
+
+What remains is the error of the wave itself. The solver runs the circuit again with steps half as long, until no harmonic moves by more than a
+ten-thousandth of the largest.
+
+### Knowing when not to answer
+
+A spectrum always *looks* convincing, so this part took the most care.
+
+- **Has the wave settled?** The last two periods are compared. If they differ, a warning says by how much, and which signal.
+- **How small a distortion can be seen?** The solver knows its own error from the repeated runs. A sine shows "under 0.00002%", never "0%".
+- **Which frequency?** That of the slowest repeating source, or one that you type. The page says which one it took.
+
+### The example worth showing
+
+Load *Distortion: a push-pull stage has a gap around zero*. Two transistors share the work, and both rest while the signal is within 0.6 V of zero. The
+distortion is 14.6%. Then load *Distortion: feedback closes that gap*. An op-amp compares the output with the input and corrects it: **0.028%**, five hundred
+times less. Click V(n5) to see how. The op-amp's own output is badly distorted (10%), in exactly the way that cancels the gap.
+
+### Can it be trusted?
+
+- 21 new circuits test the op-amp, and 16 the harmonics. All were chosen before their results were seen, and all pass. 13 of the 16 have an exact formula, and the worst is
+  off by 0.0018% of the largest harmonic.
+- ngspice has no such op-amp built in, so it was given one built from its basic parts, and its own Fourier analysis. It agrees on all.
+- 1,000 random circuits: of the 566 whose waves repeat, none is off by more than 0.04%. In the 322 where Komvos warned that the wave had not settled, 6 differ by more than
+  0.1%, and the worst by 1.2%.
+- That random test first reported 17 mismatches. In the linear ones the exact answer showed that ngspice was further off than Komvos. The cause was **our own test script**, which gave
+  ngspice the frequency with only six digits.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| One equation for bandwidth and slew rate | Few numbers, all from a data sheet | Real op-amps have a second, faster lag. Overshoot and oscillation come out too mild |
+| Still three pins | Old drawings stay valid, and new ones simple | You set the output limits to suit your supply. No supply current |
+| Exact integrals of straight lines | Sharp edges are right | Twice the work or more, to know the error of the wave |
+| Named parts from data sheets | Quick to use | Typical values, and simpler than the real part. Three numbers are our estimates (see the README) |
+
+Left out: noise, bias currents, temperature, harmonics in live mode, and spectra of waves that do not repeat.

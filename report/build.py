@@ -139,6 +139,18 @@ def live():
     return rows
 
 
+def fourier():
+    """One entry per circuit of validation/fourier."""
+    tables = results("results-fourier.md")
+    exact = {r["Circuit"]: r for r in section(tables, "Against exact") if r["Result"] != "no formula"}
+    rows = section(tables, "Against ngspice")
+    if any(r["Result"] != "pass" for r in [*rows, *exact.values()]) or any(r["Error admitted"] != "yes" for r in exact.values()):
+        sys.exit("results-fourier.md: unexpected results; the text of the report must be revised")
+    for row in rows:
+        row["exact"] = exact.get(row["Circuit"])
+    return rows
+
+
 def equations_table(eq):
     names = [("V" if u["voltage"] else "I") + f"({u['name']})" for u in eq["unknowns"]]
 
@@ -162,8 +174,8 @@ def newton_table(newton):
     validation = [[None if r[k]["status"] == "failed" else r[k]["iterations"] for k in ("limited", "plain", "normal")] for r in newton["validation"]]
     sets = {"Validation circuits": validation, "Random": [r for r in newton["random"] if r != "refused"], "Random, harsh": [r for r in newton["harsh"] if r != "refused"]}
     changed = [r["circuit"] for r, v in zip(newton["validation"], validation) if None not in v[:2] and v[0] != v[1] and r["circuit"] not in MOSFETS]
-    if changed != ["35-voltage-regulator"]:
-        sys.exit(f"limiting changed the number of iterations of {changed}; section 4.2 names only the voltage regulator")
+    if changed != ["35-voltage-regulator", "75-opamp-boosted"]:
+        sys.exit(f"limiting changed the number of iterations of {changed}; section 4.2 names only these two: the voltage regulator and the boosted op-amp")
     if any(v[1] is None or v[0] > v[1] + 1 for r, v in zip(newton["validation"], validation) if r["circuit"] in MOSFETS):
         sys.exit("limiting cost a MOSFET circuit more than one iteration, or one needs it; section 4.2 says otherwise")
     header = ["", "Circuits", "Solved with limiting", "Solved without", "Solved with every aid", "Iterations with: median (most)", "Iterations without: median (most)"]
@@ -173,7 +185,8 @@ def newton_table(newton):
 def main():
     acc, steps, newton, wave, timings, eq, random = accuracy(), *map(data, ("steps", "newton", "wave", "timings", "equations", "random"))
     dc, transient, ac = acc
-    swept, lived = sweeps(), live()
+    swept, lived, waves = sweeps(), live(), fourier()
+    thd = {r["Circuit"]: r["Distortion"] for r in waves}
     equations, runs, machine = timings["equations"], timings["runs"], timings["machine"]
     newton_html, newton_validation, harsh = newton_table(newton)
     mosfets = [v for r, v in zip(newton["validation"], newton_validation) if r["circuit"] in MOSFETS]
@@ -230,6 +243,9 @@ def main():
         "n_live": len(lived), "n_live_exact": sum(r["exact"] is not None for r in lived),
         "live_exact_worst": share(max(number(r["exact"]["Worst error"]) for r in lived if r["exact"])),
         "live_worst": share(max(number(r["Worst error"]) for r in lived if r["Result"] == "pass")),
+        "n_fourier": len(waves), "n_fourier_exact": sum(r["exact"] is not None for r in waves),
+        "fourier_exact_worst": small(max(number(r["exact"]["Worst error"]) for r in waves if r["exact"])), "fourier_worst": small(max(number(r["Worst error"]) for r in waves)),
+        "thd_open": thd["11-push-pull-crossover"], "thd_closed": thd["12-push-pull-in-the-loop"],
         "ngspice": dc["version"],
         "worst_dc": small(dc["worst"]), "worst_transient": share(transient["worst"]),
         "worst_ac": small(ac["worst"]),
@@ -244,7 +260,8 @@ def main():
         "spread_typical": share(median(spreads)), "spread_worst": share(max(spreads)),
         "orders_euler": listed(orders["euler"]), "orders_trapezoidal": listed(orders["trapezoidal"]),
         "newton_circuits": len(newton_validation), "newton_plain_failed": sum(r[1] is None for r in newton_validation),
-        **{f"regulator_{k}": next(r for r in newton["validation"] if r["circuit"] == "35-voltage-regulator")[k]["iterations"] for k in ("limited", "plain")},
+        **{f"{name}_{k}": next(r for r in newton["validation"] if r["circuit"] == circuit)[k]["iterations"]
+           for name, circuit in (("regulator", "35-voltage-regulator"), ("boosted", "75-opamp-boosted")) for k in ("limited", "plain")},
         "mosfet_circuits": len(mosfets), "mosfet_fewer": sum(v[0] < v[1] for v in mosfets), "mosfet_more": {1: "one", 2: "two", 3: "three"}[sum(v[0] > v[1] for v in mosfets)],
         "harsh_total": f"{len(harsh):,}", "harsh_failed": sum(r[2] is None for r in harsh),
         "wave_steps": len(wave["times"]) - 1,
@@ -266,6 +283,9 @@ def main():
             + "<h3>Sweeps</h3>" + table(["Circuit", "Analysis", "Runs", "Exact", "ngspice", "Result"],
                                         [[r["Circuit"], r["Analysis"], r["Runs"], small(number(r["exact"]["Worst error"])) if r["exact"] else "no formula", small(number(r["Worst error"])), "pass"]
                                          for r in swept], (2, 3, 4))
+            + "<h3>Harmonics</h3>" + table(["Circuit", "Distortion", "Exact", "ngspice", "Result"],
+                                           [[r["Circuit"], r["Distortion"], small(number(r["exact"]["Worst error"])) if r["exact"] else "no formula", small(number(r["Worst error"])), "pass"]
+                                            for r in waves], (1, 2, 3))
             + "<h3>Changes during a run</h3>" + table(["Circuit", "Status", "Exact", "ngspice", "Result"],
                                                       [[r["Circuit"], r["Status"], small(number(r["exact"]["Worst error"])) if r["exact"] else "no formula", small(number(r["Worst error"])),
                                                         "pass" if r["Result"] == "pass" else "<b>misses, see 6.2</b>"] for r in lived], (2, 3)),
@@ -273,6 +293,7 @@ def main():
         "figure_accuracy": figures.accuracy([(a["title"], a["limit"], [r["error"] for r in a["rows"]]) for a in acc]), "figure_speed": figures.speed(equations),
         "picture_screen": f'<img alt="The Komvos screen" src="{embedded(HERE / "pictures" / "screen.png", "image/png")}">',
         "picture_sweep": f'<img alt="Five curves of a transistor" src="{embedded(HERE / "pictures" / "sweep.png", "image/png")}">',
+        "picture_spectrum": f'<img alt="Bars, a table and the distortion of a push-pull stage" src="{embedded(HERE / "pictures" / "spectrum.png", "image/png")}">',
         "picture_timing": f'<img alt="A counter and its timing diagram" src="{embedded(HERE / "pictures" / "timing.png", "image/png")}">',
         "picture_live": f'<img alt="An amplifier while its volume is turned up" src="{embedded(HERE / "pictures" / "live.png", "image/png")}">',
         "picture_steps": f'<img alt="Answers, a check and two transfer functions" src="{embedded(HERE / "pictures" / "steps.png", "image/png")}">',

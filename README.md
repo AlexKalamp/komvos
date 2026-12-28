@@ -11,7 +11,7 @@ A circuit simulator with its own C++ solver, running in the browser.
 Draw a circuit of resistors, potentiometers, capacitors, inductors, transformers, switches,
 diodes, Zener diodes, LEDs, NPN and PNP transistors, MOSFETs, op-amps, logic chips and sources.
 Komvos shows its DC voltages and currents, plots how they change over time or with
-frequency, tries many values of a part or its tolerance, shows the equations behind every answer, and puts the circuit in a link.
+frequency, tries many values of a part or its tolerance, measures distortion, shows the equations behind every answer, and puts the circuit in a link.
 In **live mode** the circuit keeps running while you flip switches, turn potentiometers and measure with an oscilloscope and a multimeter.
 
 **[Read the report (PDF)](report/komvos-report.pdf)**: how the solver works, how accurate
@@ -19,19 +19,19 @@ it is and how fast.
 
 After the first visit it also works without a connection, and can be installed as an app.
 
-**Current state: version 1 is complete. Since then: an ideal op-amp, N and P MOSFETs,
+**Current state: version 1 is complete. Since then: op-amps, ideal or with the limits of real ones, N and P MOSFETs,
 charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers,
-the numbers of 17 common parts, sweeps, live mode with instruments, step-by-step equations, and digital parts: gates, flip-flops, a counter and the 555 timer.**
+the numbers of 21 common parts, sweeps, harmonics and distortion, live mode with instruments, step-by-step equations, and digital parts: gates, flip-flops, a counter and the 555 timer.**
 
 ## How accurate is it?
 
-192 circuits, chosen before their results were seen, against ngspice 47:
+213 circuits, chosen before their results were seen, against ngspice 47:
 
 | Analysis | Circuits | Worst difference | Limit |
 |---|---|---|---|
-| DC | 70 | 1 part in a million | 0.1% |
-| Transient | 79 | 0.85% of the signal's range | 1% |
-| AC | 43 | 5 parts in 10 million | 0.1% |
+| DC | 75 | 1 part in a million | 0.1% |
+| Transient | 89 | 0.85% of the signal's range | 1% |
+| AC | 49 | 6 parts in 10 million | 0.1% |
 
 Six of them miss, and are not counted in the table's worst differences:
 
@@ -50,12 +50,15 @@ Six of them miss, and are not counted in the table's worst differences:
 **Sweeps** have 16 circuits of their own, with 154 runs in total. All agree with ngspice, and with the exact
 formula where there is one (8 circuits), within the same limits. They are [listed too](validation/results-sweeps.md).
 
+**Harmonics and distortion** have 16 circuits. All agree with ngspice's own Fourier analysis, within 4 parts in 100,000 of the largest harmonic (limit 1 in
+1,000), and the 13 with an exact formula within 2 parts in 100,000 (limit 1 in 10,000). They are [listed here](validation/results-fourier.md).
+
 **Changes during a run**, as in live mode, have 17 circuits. All 7 with an exact formula agree with it within 0.024% of the signal's range
 (limit 0.1%). 16 agree with ngspice within 0.075% (limit 1%). One misses: **13-schmitt-by-hand** starts exactly on its balance point, like a pencil
 on its tip. ngspice stays there until the first change; Komvos lets it fall to one side at once. After that change both agree. They are
 [listed here](validation/results-live.md).
 
-99 of the 192 circuits also have an exact formula, with much stricter limits. One misses: a source whose
+110 of the 213 circuits also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Circuits whose output jumps in no time, such as those with logic, are also allowed a tiny shift in time, as their
 table explains. Every result is listed for [DC](validation/results.md),
@@ -73,8 +76,12 @@ table explains. Every result is listed for [DC](validation/results.md),
 - **The MOSFET is a simple one** (the square law, ngspice's level 1). It has no diode between
   source and drain, which a real one always has. You can draw one beside it. Its body is joined to its source,
   and its two gate capacitances are constant.
-- **The op-amp is ideal:** its output stays between two voltages you choose, but it has no supply
-  pins, no limit on its output current and no delay. Real ones are slower and weaker.
+- **The op-amp is ideal until you give it limits:** gain-bandwidth, slew rate, output resistance, largest output current and input offset. It has no
+  supply pins, so you choose its output limits to suit your supply. Its gain falls evenly with frequency, where a real one has a second, faster lag, so
+  overshoot comes out too mild. It has no noise, bias currents or supply current.
+- **LM741, LM358, TL072 and NE5532** use typical data-sheet numbers. Three are our estimates: the output resistance of the LM358 and the NE5532, and the
+  largest current of the TL072.
+- **Harmonics** need a wave that repeats, and a run long enough for it to settle; otherwise a warning says so. There are 20, over time only, not in live mode or a sweep.
 - ngspice was given the same ideal models. The table shows that the equations are solved
   correctly, not that a circuit you build will behave the same.
 - Some circuits with nothing to limit a junction's current are refused, with an error.
@@ -142,6 +149,10 @@ drag to measure an interval. By keyboard: arrows, and Shift + arrows to measure.
 
 With logic chips, each pin on the drawing shows its 0 or 1, and the plot can be a **Timing diagram** with one row for each signal, as on a logic
 analyser. **Curves** shows the voltages instead. Live mode has the same choice.
+
+**Spectrum**, beside Curves, shows what the wave is made of: one bar for each harmonic, a table, and the total harmonic distortion (THD) of every signal
+on show. The basic frequency is that of the slowest repeating source, or one that you type. Click a bar or a row to see that harmonic on the drawing. A
+distortion too small to tell from the solver's own error is shown as "under" a limit.
 
 In **AC**, the plot shows the size of each signal in decibels and its phase, from the
 lowest to the highest frequency. Give the source that is your input an AC amplitude
@@ -212,6 +223,8 @@ U2 d clk r q nq FF                      ; D flip-flop: data, clock, reset, outpu
 .model QX NPN(IS=10f BF=100 BR=1)       ; or PNP: saturation current, forward and reverse gain
 .model MX NMOS(VTO=2 KP=0.1 LAMBDA=0.01)   ; or PMOS: threshold in volts, strength in A/V^2, 1/V
 .model AMP OPAMP(GAIN=1meg LOW=-15 HIGH=15)   ; gain, lowest and highest output in volts
+.model REAL OPAMP(GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k ROUT=75 IMAX=25m VOS=1m)
+                   ; hertz, volts per second, ohms, amperes, volts. All optional; SR needs GBW, and IMAX needs ROUT
 .tran 10u 5m uic   ; largest step, stop time; uic uses the IC values
 ; or, instead of .tran:  .ac dec 20 1 1meg   (points per decade, from 1 Hz to 1 MHz; also oct, lin)
 .end
@@ -224,6 +237,13 @@ To change a part while a transient runs, as live mode does:
 .change 3m S1=CLOSED             ; or OPEN
 .change 4m V1=SIN(0 2 1k)        ; any waveform, or a number
 .change 5m POT(R1,R2)=80         ; R1 becomes 80 % of R1 + R2
+```
+
+To get the harmonics and the distortion of every wave instead of the wave itself:
+
+```
+.tran 1u 5m
+.four 1k                      ; the average and 20 harmonics of 1 kHz, in the last period of the run
 ```
 
 To solve a circuit many times:
@@ -289,13 +309,17 @@ python3 validation/validate_sweeps.py --write
 python3 validation/random_live.py           # needs ngspice: 200 random circuits that change while they run
 python3 validation/make_live_reference.py   # needs ngspice
 python3 validation/validate_live.py --write
+python3 validation/random_opamps.py --real  # the same with op-amps that have limits
+python3 validation/random_fourier.py 1000   # needs ngspice: the harmonics of 1000 random circuits
+python3 validation/make_fourier_reference.py   # needs ngspice
+python3 validation/validate_fourier.py --write
 python3 validation/make_ac_reference.py     # needs ngspice
 python3 validation/validate_ac.py --write
 python3 validation/random_ac.py             # needs ngspice: 400 random AC circuits
 ```
 
 Small circuits use a dense matrix. To test the sparse one on all of them, add
-`--komvos validation/komvos-sparse` to the five `validate` scripts, or set
+`--komvos validation/komvos-sparse` to the six `validate` scripts, or set
 `KOMVOS=validation/komvos-sparse` for the random ones.
 
 The report and its measurements: see [report/README.md](report/README.md).
