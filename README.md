@@ -93,6 +93,7 @@ table explains. Every result is listed for [DC](validation/results.md),
   where real ones may start at either. The 555 has supply pins, but does not take the current that a real one needs to run.
 - In AC a logic output is a fixed voltage. In DC, logic that never comes to rest is refused, with the advice to use a transient.
 - There are no converters, displays or memory chips, and no way to import a manufacturer's model.
+- **A copy** takes parts, wires and labels with it, but not probes or the settings of an analysis. Its labels keep their names, so they join it to the original.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
 ## Build and run
@@ -127,10 +128,13 @@ npm run build && npm run test:browser   # needs Google Chrome; also tests offlin
 | Place a logic chip | `1` inverter, `2` AND, `3` OR, `4` NAND, `5` NOR, `6` XOR, `7` Schmitt inverter, `8` D flip-flop, `9` JK flip-flop, `0` counter, `N` 555 timer |
 | Measure in live mode | `O` oscilloscope, `U` voltmeter, `A` ammeter, then click a wire, or a part for the ammeter |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
-| Rotate, delete | Space, Delete |
+| Name a wire | `F`, click a wire or a pin, type the name. Labels with the same name are joined, with no wire between them. `GND` is ground |
+| Select several | Drag across the grid, or Shift + click to add and take away. Ctrl/Cmd + A selects everything |
+| Rotate, delete | Space, Delete. Works on a group too, as do dragging and the arrow keys |
+| Copy, cut, paste | Ctrl/Cmd + C, X, V, also from one tab to another. Ctrl/Cmd + D puts a copy beside the original |
 | Undo, redo | Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z |
 | Run | Ctrl/Cmd + Enter. Results then follow every edit |
-| Look around | Drag the background. Pinch a trackpad, or hold Ctrl/Cmd and scroll, to zoom |
+| Look around | Scroll, or drag with the middle button. On a touch screen, drag. Pinch a trackpad, or hold Ctrl/Cmd and scroll, to zoom |
 
 In **Transient**, the plot appears below the drawing. Move along it to read every
 curve, and the drawing shows the same moment. Click to leave the cursor there, or
@@ -168,6 +172,9 @@ and op-amps it also lists every round of Newton's method.
 **Step by step**, beside the table, works the same equations out as on paper: name the unknowns, write Kirchhoff's law at each node, put in the
 numbers, eliminate one unknown after the other, and check. Small circuits without diodes, transistors or op-amps also get a general
 formula, such as R2 / (R1 + R2). **Copy LaTeX** copies one step or all of them, for a document that uses the package `amsmath`.
+
+**Pictures** are under **Share**: the drawing, the curves or both, as PNG or SVG, or on a page to print or save as PDF. They are always light, and
+show the values at the cursor. LaTeX cannot read SVG by itself: use the PDF, or the package `svg` with Inkscape.
 
 **Offline:** open the site once and it is saved on your device. To install it, use **Share, Install as an app** in
 Chrome or Edge, or Share, Add to Home Screen on an iPhone. When a new version is ready the

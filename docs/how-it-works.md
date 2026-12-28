@@ -1130,3 +1130,60 @@ Without time, the solver looks for a state in which nothing wants to change: sol
 | Go back to each crossing | Times are right, also in long chains | More steps |
 | No supply pins on gates | Drawings stay simple | Cannot show what happens when a supply drops, except with the 555 |
 | Start flip-flops at 0 | The same answer every time | Hides that a real one needs a reset |
+
+## After version 1: easier drawing
+
+Four additions that make larger circuits practical: working with several parts at once, copy and paste, names for nets, and pictures for a report. The
+solver did not change at all. This is all in the drawing, before the netlist is written.
+
+### Labels: joining without a wire (`netlist.ts`)
+
+The solver needs to know which pins share a node. The site finds that out with **union-find**: at first every pin and wire end is alone, and each wire
+merges the groups at its two ends. In the end each group is a node.
+
+A label fits into this with almost no work. **Two labels with the same name merge their groups, exactly as a wire would.** The node then takes the name
+of the label, so curves, equations and the exported netlist all say `OUT` instead of `n3`. Three details matter:
+
+- A named node keeps its number unused. Otherwise naming one node would rename all the others.
+- A new label gets a name that no other has, so nothing is joined by accident.
+- A connection without a wire is easy to miss. So selecting a label highlights the whole net and its other labels.
+
+### Moving a group (`group.ts`)
+
+Parts and wires inside the group move as a solid piece. The work is at its edge, where a wire leads to something that stays:
+
+1. If one wire leads out, it is drawn again from the new place, by the same path finder that single parts use.
+2. If several meet there, or another part touches, they stay, and one new wire joins the old place to the new.
+3. Stubs of wire that the move leaves behind are removed.
+
+The rule is that **moving never changes what is connected**, unless you drop something right onto something else.
+
+### Copy and paste
+
+A copy is a small circuit file, put on the clipboard as text. So it works between tabs, and pasting goes through the same strict checks as opening a file
+from a stranger. Each part gets the next free name. The copy lands on the nearest place where it touches nothing, so it is never joined unnoticed.
+
+### Pictures (`picture.ts`)
+
+The drawing is already SVG, but its colours and fonts live in the page's style sheet. A file must stand alone. So the site makes a light copy, asks the
+browser for the final style of every element, writes it into the element in a form that all programs know, and adds the font. The PNG is that SVG,
+painted at three times the size. For PDF the browser prints a page with only the picture on it, which keeps lines and text sharp.
+
+### Can it be trusted?
+
+- **Labels:** each of the examples was rebuilt with no wires at all, only labels. The netlist is the same as with wires.
+- **Moving:** random groups from every example were moved by random distances, and every connection was compared before and after.
+- **Turning:** four quarter turns of a whole circuit give back exactly the drawing it started from.
+- **Copying:** a copy of every example is connected like its original, and to nothing else but ground and labels.
+- Browser tests select, drag, paste into a second tab, and save all three kinds of picture from a dark page.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Dragging on empty grid selects | Works as in most drawing programs | It used to move the view. Now you scroll, or use the middle button |
+| Labels with one name are joined | No long wires, for example to every clock pin | A connection you cannot see as a line, so the site highlights it |
+| Pasted labels keep their names | A copied stage is on the same clock and supply at once | Two outputs with one name are joined too. A message says so |
+| PDF through the browser's print window | No library, sharp text | One more click, and a whole page instead of a cropped figure |
+
+Left out: reusable sub-circuits, buses, mirrored parts, text notes, and group editing on a phone.
