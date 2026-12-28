@@ -43,7 +43,7 @@ export function makeTable(e: Equations, mode: Mode): Table {
 
   function why(part: string, row: number, column: number, value: number, imaginary: number): string {
     // "D1.rs" is the resistance inside D1.
-    const kind = part.endsWith(".rs") ? "R" : part[0]!, known = column === size;
+    const inside = part.endsWith(".rs"), kind = inside ? "R" : part[0]!, known = column === size;
     const twice = mode === "transient" && e.trapezoidal ? "2" : "";
     if (kind === "D" || kind === "Q" || kind === "M" || (kind === "X" && known))
       return known ? "where its straight line starts" : mode !== "ac" ? "slope of its curve at this voltage"
@@ -54,6 +54,7 @@ export function makeTable(e: Equations, mode: Mode): Table {
       if (voltage(row) && voltage(column)) return row === column ? "1/R inside it" : "-1/R inside it";
       if (row === column) return "its resistance";
     }
+    if (inside && part[0] === "X") return known ? "where its straight line starts" : `${row === column ? "" : "-"}1/R at its output`;
     if (known) return kind === "V" ? "its voltage" : kind === "I" ? "its current" : "what it remembers from the step before";
     if (voltage(row) && !voltage(column)) return e.entryValues[2 * e.entryParts.findIndex((p, k) =>
       p === part && e.entryRows[k] === row && e.entryColumns[k] === column)]! > 0 ? "its current leaves this node" : "its current enters this node";
@@ -119,5 +120,5 @@ export function makeRounds(e: Equations): { helped: string[]; rounds: Round[]; c
       limited: e.limited[i] === 1,
     });
   });
-  return { helped: [...counts].map(([help, n]) => `${n} rounds went to ${HELP[help]}.`), rounds, currents: e.entryParts.some((p) => /^[DQM]/.test(p)) };
+  return { helped: [...counts].map(([help, n]) => `${n} rounds went to ${HELP[help]}.`), rounds, currents: e.entryParts.some((p) => /^[DQM]|^X\w+\.rs/.test(p)) };
 }

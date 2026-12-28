@@ -3,7 +3,7 @@ import { CHIPS, isChip } from "../circuit/chips";
 import { type Kind, type Part, type Point, isBipolar, isMosfet, key, pins } from "../circuit/drawing";
 import { type Nets, drawnParts } from "../circuit/netlist";
 import { type SweepPlan, presentValue, showValue, sweepUnit } from "../circuit/sweep";
-import { isClosed, parseValue } from "../circuit/value";
+import { isClosed, numberOf, parseValue } from "../circuit/value";
 import { engineering, plain } from "../format";
 import { type AcResult, type DcResult, type DcSweepResult, type Family, type TransientResult, isAc, isTransient } from "../protocol";
 import { type Chart, type Numbers, type Trace, type View, type Waves, angleTicks, decibelTicks, indexAt, logTicks, levelAt, range, ticks, toCsv, valueAt } from "../waves";
@@ -96,7 +96,7 @@ export function dcMoment(result: DcResult): Moment {
 /** A MOSFET's source current is the sum of the other two, and its gate current is
  *  zero unless it stores charge. They stay in the CSV file but would crowd the
  *  plot's list. */
-const worthListing = (id: string, silent: boolean): boolean => !/^I\(M\w*\.s\)$/i.test(id) && !(silent && /^I\(M\w*\.g\)$/i.test(id));
+export const worthListing = (id: string, silent: boolean): boolean => !/^I\(M\w*\.s\)$/i.test(id) && !(silent && /^I\(M\w*\.g\)$/i.test(id));
 
 /** The voltages to plot at first: up to four, the outputs of op-amps and chips before others. */
 export function firstVoltages(all: readonly string[], netlist: string): string[] {
@@ -688,9 +688,14 @@ export function mosfetState(kind: Kind, reading: PartReading, threshold: number)
   return atDrain > 0 ? "linear region (like a resistor)" : "saturation region (amplifying)";
 }
 
-/** low, high: the limits of its output. */
-export function opampState(reading: PartReading, low: number, high: number): string {
-  const share = (reading.volts - low) / (high - low);
+/** What an op-amp is doing. value: its numbers. */
+export function opampState(reading: PartReading, value: string): string {
+  const number = (name: string) => numberOf("X", value, name) ?? 0;
+  const low = number("LOW"), high = number("HIGH"), most = number("IMAX"), used = most > 0 ? Math.abs(reading.amperes) / most : 0;
+  if (used > 0.98) return "at its largest current";
+  // Behind its output resistance the voltage is further out. Close to its largest current that takes more, as in the solver.
+  const inside = reading.volts - reading.amperes * number("ROUT") * (used > 1e-6 ? Math.atanh(used) / used : 1);
+  const share = (inside - low) / (high - low);
   return share > 0.999 ? "at its highest output" : share < 0.001 ? "at its lowest output" : "amplifying";
 }
 

@@ -1,6 +1,7 @@
 // Example drawings. Each is one of the circuits in validation/, and a test
 // checks that the drawing and the validated netlist give the same currents.
 import { type Analysis, DC, type Drawing, type Kind, type Part, type Wire } from "./drawing";
+import { NO_SPECTRUM } from "./spectrum";
 import { NO_SWEEP, type SweepSettings } from "./sweep";
 
 const part = (name: string, x: number, y: number, rot = 0, value = ""): Part =>
@@ -28,6 +29,10 @@ const sweep = ({ source, drawing }: Example, from: string, to: string): Example 
 /** The same drawing, solved for many values. show: the signal on the plot at first. */
 const repeated = (source: string, title: string, { drawing }: Example, settings: Partial<SweepSettings>, analysis: Partial<Analysis> = {}): Example =>
   ({ source, drawing: { ...drawing, title, analysis: { ...drawing.analysis, ...analysis, sweep: { ...NO_SWEEP, on: true, ...settings } } } });
+
+/** The same drawing, opened on the harmonics of its waves. */
+const spectrum = ({ source, drawing }: Example, decibels = false): Example =>
+  ({ source, drawing: { ...drawing, analysis: { ...drawing.analysis, spectrum: { ...NO_SPECTRUM, on: true, decibels } } } });
 
 const DIODE = "IS=10f N=1", NPN = "IS=10f BF=100 BR=1", OPAMP = "GAIN=1meg LOW=-15 HIGH=15";
 
@@ -57,6 +62,17 @@ const commonEmitter = (source: string, title: string, input: string): Example =>
 
 const commonSource = (source: string, title: string, input: string): Example =>
   amplifier(source, title, input, ["1meg", "500k", "4.7k", "1k", "100n"], "M1", "VTO=1.5 KP=2m LAMBDA=0.02");
+
+/** Two transistors that share a load of 100 ohm. opAmp: it drives them and watches the output, instead of a resistor. */
+const pushPull = (source: string, title: string, opAmp?: string): Example =>
+  spectrum(example(source, title,
+    [part("V1", 24, 4, 1, "12"), part("V2", 24, 12, 3, "-12"), part("V3", 0, 11, 1, "SIN(0 3 1k)"),
+      opAmp === undefined ? part("R1", 4, 7, 0, "100") : part("X1", 5, 6, 0, opAmp),
+      part("Q1", 12, 4, 0, NPN), as("B", "Q2", 12, 10, 0, NPN), part("R2", 18, 10, 1, "100"), part("G1", 21, 9), part("G2", 18, 13), part("G3", 0, 14),
+      part("NL1", 0, 7, 3, "in"), part("NL2", 18, 7, 0, "out")],
+    [[0, 7, 0, 9], [12, 0, 12, 2], [12, 0, 24, 0], [24, 0, 24, 2], [24, 6, 24, 10], [21, 8, 24, 8], [21, 8, 21, 9], [12, 12, 12, 16], [12, 16, 24, 16], [24, 14, 24, 16],
+      [8, 4, 8, 10], [8, 4, 10, 4], [8, 10, 10, 10], [12, 6, 12, 8], [12, 7, 18, 7], [18, 7, 18, 8], [18, 12, 18, 13], [0, 13, 0, 14],
+      ...(opAmp === undefined ? [[0, 7, 2, 7], [6, 7, 8, 7]] as Wire[] : [[0, 7, 3, 7], [7, 6, 8, 6], [3, -2, 3, 5], [3, -2, 18, -2], [18, -2, 18, 7]] as Wire[])], "5m"), opAmp !== undefined);
 
 const SLOW_NPN = "IS=10f BF=100 BR=1 TF=400p TR=50n CJE=5p CJC=4p";
 
@@ -271,6 +287,16 @@ export const EXAMPLES: readonly Example[] = [
       part("C2", 16, 9, 1, "11n"), part("X1", 20, 5, 0, OPAMP), part("G1", 7, 13)],
     [[0, 6, 0, 7], [0, 6, 3, 6], [7, 6, 9, 6], [13, 6, 18, 6], [16, 6, 16, 7], [8, 0, 8, 6], [8, 0, 12, 0], [16, 0, 22, 0], [22, 0, 22, 5],
       [18, 2, 18, 4], [18, 2, 22, 2], [22, 5, 25, 5], [0, 11, 0, 12], [0, 12, 16, 12], [16, 11, 16, 12], [7, 12, 7, 13]]), "10", "100k"),
+  example("transient/82-opamp-slew-sine", "Real op-amp: a sine too fast for its slew rate",
+    [part("V1", 0, 6, 1, "SIN(0 10 20k)"), part("X1", 6, 3, 0, "GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k"), part("RL", 13, 6, 1, "10k"), part("G1", 6, 10)],
+    [[0, 4, 4, 4], [4, 0, 4, 2], [4, 0, 9, 0], [9, 0, 9, 3], [8, 3, 13, 3], [13, 3, 13, 4], [0, 8, 0, 9], [0, 9, 13, 9], [13, 8, 13, 9], [6, 9, 6, 10]], "150u"),
+  spectrum(rc("fourier/05-filtered-square", "Spectrum: a filter cleans a square wave", "PULSE(-1 1 0 1u 1u 499u 1m)", "159n", "10m")),
+  spectrum(example("fourier/10-common-emitter", "Distortion: a transistor without feedback",
+    [part("V1", 15, 6, 1, "12"), part("V2", 2, 10, 1, "SIN(0.65 5m 1k)"), part("R1", 8, 3, 1, "4.7k"), part("Q1", 8, 8, 0, "IS=10f BF=200 BR=1"), part("G1", 8, 14),
+      part("NL1", 2, 8, 3, "in"), part("NL2", 10, 5, 0, "out")],
+    [[8, 5, 10, 5], [2, 8, 6, 8], [8, 5, 8, 6], [8, 0, 8, 1], [8, 0, 15, 0], [15, 0, 15, 4], [15, 8, 15, 13], [2, 12, 2, 13], [2, 13, 15, 13], [8, 10, 8, 13], [8, 13, 8, 14]], "5m")),
+  pushPull("fourier/11-push-pull-crossover", "Distortion: a push-pull stage has a gap around zero"),
+  pushPull("fourier/12-push-pull-in-the-loop", "Distortion: feedback closes that gap", "GAIN=200k LOW=-11 HIGH=11 GBW=3meg SR=13meg ROUT=125 IMAX=30m"),
   sweep(example("ac/36-transformer", "Transformer: the range it passes",
     [part("V1", 0, 4, 1, "0 AC 1"), part("R1", 5, 0, 0, "50"), part("T1", 12, 4, 0, "RATIO=0.5 L=10m K=0.99"), part("R2", 19, 4, 1, "1k"), part("G1", 5, 9), part("G2", 16, 9)],
     [[0, 2, 0, 0], [0, 0, 3, 0], [7, 0, 10, 0], [10, 0, 10, 2], [0, 6, 0, 8], [0, 8, 10, 8], [10, 6, 10, 8], [5, 8, 5, 9], [14, 0, 14, 2], [14, 0, 19, 0], [19, 0, 19, 2],

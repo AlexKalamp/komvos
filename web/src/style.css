@@ -130,7 +130,7 @@ kbd { font: inherit; color: var(--quiet); }
 #plot .controls input.short { width: 4.5rem; }
 #plot .controls input.tiny { width: 3rem; }
 #sweep { display: contents; }
-#sweep[hidden], #stop-note:empty, #sweep-note:empty { display: none !important; }
+#sweep[hidden], #spectrum-note:empty, #stop-note:empty, #sweep-note:empty { display: none !important; }
 #cursor { margin-left: auto; font-weight: 500; }
 .views { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; }
 .views button[aria-pressed="true"] { background: var(--ink); color: var(--bar); }
@@ -155,10 +155,24 @@ kbd { font: inherit; color: var(--quiet); }
 #key p { margin: 0.15rem 0.4rem; color: var(--quiet); }
 #key p span { margin-right: 0.9rem; }
 #key b { color: var(--ink); font-weight: 600; }
-#waves { flex: 1; min-height: 0; width: 100%; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+#waves-row { flex: 1; display: flex; min-height: 0; }
+#harmonics { flex: none; width: max-content; min-width: 21rem; max-width: 60%; overflow: auto; padding: 0 0.75rem 0.4rem; border-left: 1px solid var(--line); font-size: 0.9rem; }
+#harmonics[hidden] { display: none; }
+#harmonics p { margin: 0.2rem 0 0; }
+#harmonics .distortions { display: flex; flex-wrap: wrap; gap: 0.2rem; margin: 0.1rem -0.4rem 0.3rem; }
+#harmonics .distortions button { display: flex; gap: 0.4rem; padding: 0.15rem 0.4rem; }
+#harmonics .distortions button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+#harmonics b { font-weight: 600; }
+#harmonics table { width: 100%; border-collapse: collapse; }
+#harmonics :is(th, td) { padding: 0.08rem 0.3rem; text-align: right; font-weight: 400; white-space: nowrap; }
+#harmonics thead th { position: sticky; top: 0; background: var(--bar); color: var(--quiet); }
+#harmonics tr[data-harmonic] { cursor: pointer; }
+#harmonics tr.here { background: var(--film); }
+.bar { stroke: none; }
+#waves { flex: 1; min-width: 0; min-height: 0; width: 100%; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 #waves:focus { outline: none; }
 [data-keyboard] #waves:focus { outline: 2px solid var(--low); outline-offset: -2px; }
-.pending #waves { opacity: 0.45; }
+.pending #waves-row { opacity: 0.45; }
 .tick { font-size: 12px; fill: var(--quiet); }
 .tick.title { font-weight: 600; }
 .rule { stroke: var(--line); stroke-width: 1; opacity: 0.6; }
@@ -216,7 +230,9 @@ input[type="range"] { padding: 0; vertical-align: middle; accent-color: var(--in
 .menu fieldset p { margin-left: 1.4rem; }
 
 #maths { flex: 1.25 1 0; min-width: 0; padding: 0.55rem 0.9rem; overflow: auto; font-size: 0.9rem; }
-#plot:not([hidden]) + #maths { border-left: 1px solid var(--line); }
+#plot:not([hidden]) ~ #maths { border-left: 1px solid var(--line); }
+/* About a spectrum it has a few lines to say, and the bars need the room. */
+#plot:has(#harmonics:not([hidden])) ~ #maths { flex: 0 0 12rem; }
 #maths.pending { opacity: 0.45; }
 #maths p { margin: 0 0 0.6rem; max-width: 44rem; }
 #maths h2 { margin-top: 1rem; font-size: 1rem; }
@@ -298,11 +314,16 @@ footer.bad { font-weight: 500; }
   main:has(#lower:not([hidden])) #panel { max-height: none; }
   #lower:not([hidden]) { display: block; }
   #plot { height: 23rem; }
+  /* The table of harmonics goes below its bars. */
+  #plot:has(#harmonics:not([hidden])) { height: auto; }
+  #waves-row:has(#harmonics:not([hidden])) { flex-direction: column; }
+  #waves-row:has(#harmonics:not([hidden])) #waves { flex: none; height: 14rem; }
+  #harmonics { width: auto; min-width: 0; max-width: none; border-left: 0; border-top: 1px solid var(--line); }
   .bench { display: block; }
   .screen { height: 17rem; padding-right: 0.75rem; }
   #clock { margin-left: 0; }
   #plot:has(#sweep:not([hidden])) { height: 34rem; }
-  #plot:not([hidden]) + #maths { border-left: 0; border-top: 1px solid var(--line); }
+  #plot:not([hidden]) ~ #maths { border-left: 0; border-top: 1px solid var(--line); }
   #centre:has(#lower:not([hidden])) #stage { flex: none; height: 17rem; }
   #plot .controls input { width: 9.5rem; }
   #modes { left: 0.4rem; right: 0.4rem; gap: 0.3rem; }

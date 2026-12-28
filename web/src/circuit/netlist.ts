@@ -117,7 +117,7 @@ export const drawnPart = (name: string): string =>
 /** The same inside a message. */
 export const drawnParts = (message: string): string =>
   message.replace(/\bPOT\((RP\w+)_1,\1_2\)/g, "$1").replace(/\bL(T\w+)_([12])\b/g, (_, name: string, coil: string) => `${name} (${coil === "1" ? "first" : "second"} coil)`)
-    .replace(/\b(RP\w+)_[12]\b/g, "$1").replace(/\bK(T\w+)\b/g, "$1").replace(/\bV(AM\w+)\b/g, "$1").replace(/\b([DL]\w+)\.rs\b/g, "$1")
+    .replace(/\b(RP\w+)_[12]\b/g, "$1").replace(/\bK(T\w+)\b/g, "$1").replace(/\bV(AM\w+)\b/g, "$1").replace(/\b([DLX]\w+)\.rs\b/g, "$1")
     .replace(/\b(U\w+)\.(?:top|middle|bottom|up|down|discharge|third)\b/g, "$1");
 
 /** extra: lines to add before ".end". */

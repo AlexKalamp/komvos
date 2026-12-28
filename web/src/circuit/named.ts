@@ -40,12 +40,21 @@ export const NAMED_PARTS: Partial<Record<Kind, readonly Named[]>> = {
     { name: "BS250", what: "up to 230 mA", value: "VTO=-2 KP=15m LAMBDA=0.01 CGS=50p CGD=10p" },
     { name: "IRF9540N", what: "power, 23 A", value: "VTO=-3 KP=1.5 LAMBDA=0.01 CGS=1.1n CGD=400p" },
   ],
+  // The output limits are those with the supply that is named. The output resistances of the LM358 and the NE5532 are
+  // estimates: the tables of their data sheets leave them out. So is the current of the TL072.
+  X: [
+    { name: "LM741", what: "the classic, on ±15 V", value: "GAIN=200k LOW=-14 HIGH=14 GBW=1meg SR=500k ROUT=75 IMAX=25m VOS=1m" },
+    { name: "LM358", what: "on a single 5 V", value: "GAIN=100k LOW=5m HIGH=3.5 GBW=700k SR=300k ROUT=300 IMAX=30m VOS=3m" },
+    { name: "TL072", what: "fast, on ±15 V", value: "GAIN=200k LOW=-13.5 HIGH=13.5 GBW=3meg SR=13meg ROUT=125 IMAX=40m VOS=3m" },
+    { name: "NE5532", what: "for audio, on ±15 V", value: "GAIN=100k LOW=-13 HIGH=13 GBW=10meg SR=9meg ROUT=10 IMAX=38m VOS=500u" },
+  ],
 };
 
+/** An op-amp keeps its name with other output limits: those depend on its supply. */
 const numbers = (kind: Kind, value: string): string | undefined =>
-  splitSpec(kind, value)?.texts.map((text) => String(parseValue(text))).join();
+  splitSpec(kind, value)?.texts.filter((_, i) => kind !== "X" || i < 1 || i > 2).map((text) => String(parseValue(text))).join();
 
-/** The common part with exactly these numbers, if there is one. */
+/** The common part with these numbers, if there is one. */
 export function namedPart(kind: Kind, value: string): Named | undefined {
   const mine = numbers(kind, value);
   return NAMED_PARTS[kind]?.find((part) => numbers(kind, part.value) === mine);

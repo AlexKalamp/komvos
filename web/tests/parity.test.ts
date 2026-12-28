@@ -13,6 +13,8 @@ import { makeRounds, makeTable } from "../src/equations";
 import { type AcResult, type DcSweepResult, type Family, type TransientResult } from "../src/protocol";
 import { type SweepSettings, NO_SWEEP, forSweep, planSweep } from "../src/circuit/sweep";
 import { Curves, DcCurve, firstVoltages, playFamily, Recording, Sweep } from "../src/ui/results";
+import { NO_SPECTRUM, planSpectrum } from "../src/circuit/spectrum";
+import { Harmonics, percent } from "../src/ui/harmonics";
 import createKomvos, { type MainModule } from "../src/wasm/komvos.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -34,7 +36,7 @@ type NativeLogic = Record<string, { first: number; changes: number[] }>;
 
 
 /** The solver, with the first run of a sweep unless another is asked for. */
-type Komvos = Pick<MainModule, "parseValue" | "solveDc" | "listRuns"> & {
+type Komvos = Pick<MainModule, "parseValue" | "solveDc" | "listRuns" | "solveFourier"> & {
   solveDcSweep(netlist: string, run?: number): ReturnType<MainModule["solveDcSweep"]>;
   solveTransient(netlist: string, stop: number, steady: boolean, run?: number): ReturnType<MainModule["solveTransient"]>;
   solveAc(netlist: string, start: number, stop: number, run?: number): ReturnType<MainModule["solveAc"]>;
@@ -48,7 +50,7 @@ beforeAll(async () => {
   const wasmBinary = readFileSync(new URL("../src/wasm/komvos.wasm", import.meta.url));
   const m = await createKomvos({ wasmBinary });
   komvos = {
-    parseValue: (text) => m.parseValue(text), solveDc: (n) => m.solveDc(n), listRuns: (n) => m.listRuns(n),
+    parseValue: (text) => m.parseValue(text), solveDc: (n) => m.solveDc(n), solveFourier: (n, stop, steady, f) => m.solveFourier(n, stop, steady, f), listRuns: (n) => m.listRuns(n),
     solveDcSweep: (n, run = 0) => m.solveDcSweep(n, run),
     solveTransient: (n, stop, steady, run = 0) => m.solveTransient(n, stop, steady, run),
     solveAc: (n, start, stop, run = 0) => m.solveAc(n, start, stop, run),
@@ -139,6 +141,16 @@ const WAVES = 1e-4;
  * that the steps are chosen for.
  */
 const RINGING: Record<string, number> = { "54-mains-supply.cir": 5e-4, "64-mains-regulated-supply.cir": 5e-4 };
+/**
+ * Three op-amps with a slew rate turn sharply between two points. Where the two programs place those points differs, and so
+ * does the straight line between them, by up to 1.5e-3 of the peak. The points of 83 and 87 themselves are right, within 3e-4
+ * of a run with steps a hundred times shorter. So these are compared with steps 20 times shorter, under the same limit as the others.
+ */
+const TURNS_SHARPLY: Record<string, [string, string]> = {
+  "83-opamp-overload.cir": [".tran 2u ", ".tran 0.1u "],
+  "86-slow-relaxation-oscillator.cir": [".tran 0.2u ", ".tran 0.01u "],
+  "87-slow-precision-rectifier.cir": [".tran 0.5u ", ".tran 0.025u "],
+};
 /** Needs 665,000 steps. The site stops at 200,000, to spare the visitor's memory. */
 const TOO_LONG = "60-flyback-converter.cir";
 /** Komvos warns: the last digits of 62 are sensitive to rounding, a switch shorts the capacitors of 73 and live 16, and
@@ -148,7 +160,8 @@ const WARNS = ["62-led-pulses", "73-debounced-switch", "79-slow-ramp", "16-switc
 describe("validation/transient", () => {
   const url = new URL("validation/transient/", root);
   test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
-    const netlist = readFileSync(new URL(name, url), "utf8");
+    const written = readFileSync(new URL(name, url), "utf8"), netlist = written.replace(...(TURNS_SHARPLY[name] ?? ["", ""]));
+    expect(netlist !== written).toBe(name in TURNS_SHARPLY);
     const actual = komvos.solveTransient(netlist, 0, false);
     if (name === TOO_LONG) return void expect([actual.status, actual.diagnostics[0]!.code]).toEqual(["failed", "too-many-steps"]);
     const expected = runNative(netlist) as unknown as NativeTransient;
@@ -199,6 +212,83 @@ describe("validation/ac", () => {
       });
     }
   });
+});
+
+describe("validation/fourier", () => {
+  const url = new URL("validation/fourier/", root);
+  type Native = { status: string; frequency: number } & Record<"voltages" | "currents", Record<string, { harmonics: [number, number][]; distortion: number | null }>>;
+  test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
+    const netlist = readFileSync(new URL(name, url), "utf8"), expected = runNative(netlist) as unknown as Native;
+    const [, stop] = /^\.tran \S+ (\S+)/m.exec(netlist)!;
+    const actual = komvos.solveFourier(netlist, parseValue(stop!)!, !/uic/.test(netlist), expected.frequency);
+    expect([actual.status, expected.status]).toEqual(["solved", "solved"]);
+    let at = 0;
+    for (const [names, values, reference] of [[actual.nodes, actual.voltages, expected.voltages], [actual.parts, actual.currents, expected.currents]] as const) {
+      expect([...names].sort()).toEqual(Object.keys(reference).sort());
+      names.forEach((signal, i) => {
+        const { harmonics, distortion } = reference[signal]!, want = harmonics.flat(), size = want.length;
+        // Both are allowed to miss by 1e-4 of the largest harmonic. They should agree far better.
+        expect(farthest(values.subarray(i * size, (i + 1) * size), want), signal).toBeLessThanOrEqual(Math.max(1e-6 * peak(want), 1e-12));
+        const mine = actual.distortions[at++]!;
+        if (distortion === null) expect(mine, signal).toBeNaN();
+        else expect(Math.abs(mine - distortion), signal).toBeLessThanOrEqual(1e-6 * Math.max(1, distortion));
+      });
+    }
+  }, 20_000);
+});
+
+describe("the spectrum view", () => {
+  const square = "V1 in 0 PULSE(-1 1 0 1n 1n 499.999u 1m)\nR1 in out 1k\nR2 out 0 1k\n";
+  test("the harmonics of a square wave", () => {
+    const played = new Harmonics(komvos.solveFourier(square, 0, false, 1e3), square);
+    const rows = played.rows("V(out)");
+    expect(rows).toHaveLength(21);
+    expect([1, 3, 5].map((k) => rows[k]!.size * k * Math.PI)).toEqual([2, 2, 2].map((v) => expect.closeTo(v, 4)));
+    expect(rows.filter((r) => r.harmonic % 2 === 0).every((r) => r.size === 0)).toBe(true); // not a trace of rounding
+    expect(rows[1]!.degrees).toBeCloseTo(0, 2);
+    expect(rows[1]!.hertz).toBe(1000);
+    expect(played.distortion("V(out)")).toBe(percent(Math.hypot(...[3, 5, 7, 9, 11, 13, 15, 17, 19].map((k) => 1 / k)))); // 1/k for every odd one, up to the 20th
+    expect(played.view.chosen).toEqual(["V(in)", "V(out)"]);
+    expect(played.view.describe(3)).toBe("harmonic 3, 3 kHz");
+    expect(played.view.reading("V(out)", 1)).toBe("636.6 mV");
+    // A difference of voltages, for the panel.
+    expect(played.at(3).ac!.across("in", "out").size).toBeCloseTo(2 / Math.PI / 3, 4);
+    const lines = played.csv().trimEnd().split("\n");
+    expect(lines).toHaveLength(22);
+    expect(lines[0]).toBe("harmonic,frequency,V(in),V(in) degrees,V(out),V(out) degrees,I(V1),I(V1) degrees,I(R1),I(R1) degrees,I(R2),I(R2) degrees");
+  });
+  test("decibels, and gaps where there is nothing", () => {
+    const { view } = new Harmonics(komvos.solveFourier(square, 5e-3, false, 1e3), square, true), curve = view.charts[0]!.curves.get("V(in)")!;
+    expect(curve[0]).toBeCloseTo(20 * Math.log10(4 / Math.PI), 2);
+    expect(curve[1]).toBeNaN();
+  });
+  test("what is not distorted is not said to be, nor to be perfect", () => {
+    const sine = "V1 in 0 SIN(0 1 1k)\nR1 in 0 1k\nV2 a 0 5\nR2 a 0 1k\n", played = new Harmonics(komvos.solveFourier(sine, 5e-3, false, 1e3), sine);
+    expect(played.distortion("V(in)")).toMatch(/^under 0\.0000\d%$/);
+    expect(played.distortion("V(a)")).toBe("");
+    expect(played.rows("V(a)")[0]!.size).toBeCloseTo(5, 9);
+  });
+  test("percentages show no digit that is not known", () => {
+    expect([percent(0.0482831, 1e-7), percent(0.0482831, 1e-4), percent(0.0482831, 0.01), percent(0.05, 0.03), percent(3e-8, 1e-7), percent(NaN, NaN)]).toEqual(["4.828%", "4.8%", "5%", "under 8%", "under 0.00002%", ""]);
+  });
+  test("the basic frequency comes from the slowest source, unless it is typed", () => {
+    const source = (name: string, value: string): Part => ({ kind: name[0] as "V", name, x: 0, y: 0, rot: 0, value });
+    const plan = (frequency: string, ...parts: Part[]) => planSpectrum({ ...EMPTY, parts, analysis: { ...EMPTY.analysis, spectrum: { ...NO_SPECTRUM, frequency } } });
+    const [slow, fast, still] = [source("V1", "SIN(0 5 50)"), source("I1", "PULSE(0 1m 0 1n 1n 5u 10u) AC 1"), source("V2", "12")];
+    expect(plan("", fast, still, slow)).toEqual({ frequency: 50, from: "V1" });
+    expect(plan("", fast, still)).toEqual({ frequency: 1e5, from: "I1" });
+    expect(plan("2k", fast)).toEqual({ frequency: 2000 });
+    expect(plan("", still, source("V3", "SIN(5 0 1k)")).problem).toMatch(/No source here repeats/);
+    expect(plan("0", slow).problem).toMatch(/Use a frequency/);
+  });
+});
+
+test("the site and the solver allow the same op-amps", () => {
+  const start = "GAIN=100k LOW=-14 HIGH=14";
+  for (const more of ["", "GBW=1meg", "GBW=0", "GBW=-1", "GBW=1meg SR=500k", "SR=500k", "GBW=1meg SR=0", "ROUT=75", "ROUT=0", "ROUT=-1", "ROUT=75 IMAX=25m", "IMAX=25m", "ROUT=0 IMAX=25m", "ROUT=75 IMAX=0", "VOS=-2m", "VOS=x"]) {
+    const value = `${start} ${more}`.trim(), solved = komvos.solveDc(`V1 a 0 1\nX1 a b b M\nR1 b 0 1k\n.model M OPAMP(${value})\n`);
+    expect(valueProblem("X", value) === undefined, value).toBe(!solved.diagnostics.some((d) => ["syntax", "invalid-value"].includes(d.code)));
+  }
 });
 
 const LOW_PASS = "V1 in 0 AC 1\nR1 in out 1k\nC1 out 0 100n\n";
@@ -263,6 +353,24 @@ describe("common parts do about what their data sheets say", () => {
     const v = Math.abs(volts(`V1 c 0 ${pnp ? -5 : 5}\nI1 ${pnp ? "b 0" : "0 b"} ${amperes / gain}\nQ1 c b 0 X\n.model X ${pnp ? "PNP" : "NPN"}(${model})\n`, "b"));
     expect(v).toBeGreaterThan(low);
     expect(v).toBeLessThan(high);
+  });
+  // Typical numbers: gain-bandwidth in Hz, slew rate in V/us, short-circuit current in A, offset in V.
+  test.each([["LM741", 1e6, 0.5, 25e-3, 1e-3], ["LM358", 0.7e6, 0.3, 30e-3, 3e-3], ["TL072", 3e6, 13, 40e-3, 3e-3], ["NE5532", 10e6, 9, 38e-3, 0.5e-3]] as const)("%s", (name, bandwidth, slew, short, offset) => {
+    const { value: model } = value(name), line = `.model A OPAMP(${model})\n`, middle = name === "LM358" ? 1.5 : 0;
+    // A gain of 100 leaves a hundredth of the bandwidth, where it has fallen by 3 dB.
+    const ac = komvos.solveAc(`V1 in 0 ${middle / 100} AC 1\nX1 in n out A\nR1 n 0 100\nR2 n out 9.9k\n${line}`, bandwidth / 100, bandwidth / 99), out = 2 * ac.nodes.indexOf("out") * ac.frequencies.length;
+    // Its output resistance costs a little.
+    expect(Math.abs(Math.hypot(ac.voltages[out]!, ac.voltages[out + 1]!) / (100 / Math.SQRT2) - 1)).toBeLessThan(0.03);
+    // A step of 1 V on a follower.
+    const time = 1e-6 / slew, step = komvos.solveTransient(`V1 in 0 PULSE(${middle} ${middle + 10 * (middle ? 0.1 : 1)} 0 1p 1p 1 2)\nX1 in out out A\n${line}R1 out 0 100k\n`, 4 * time * (middle ? 0.25 : 1), true);
+    const waves = new Recording(step).waves, v = waves.signals.find((s) => s.id === "V(out)")!.values;
+    let steepest = 0;
+    for (let i = 1; i < v.length; ++i) steepest = Math.max(steepest, (v[i]! - v[i - 1]!) / (waves.times[i]! - waves.times[i - 1]!));
+    expect(steepest / 1e6 / slew).toBeGreaterThan(0.9);
+    expect(steepest / 1e6 / slew).toBeLessThan(1.05);
+    const shorted = komvos.solveDc(`V1 in 0 1\nX1 in 0 out A\nV2 out 0 0\n${line}`);
+    expect(Math.abs(shorted.currents[shorted.parts.indexOf("V2")]!)).toBeGreaterThan(name === "LM358" ? 0.3 * short : 0.9 * short);
+    expect(volts(`V1 in 0 ${middle}\nX1 in out out A\nR1 out 0 100k\n${line}`, "out") - middle).toBeCloseTo(offset, 4);
   });
   // Resistance when fully on, with 10 V at the gate.
   test.each([["2N7000", 0.2, 0.5, 5], ["IRF540N", 16, 0.02, 0.044], ["BS250", 0.2, 5, 14], ["IRF9540N", 11, 0.05, 0.117]] as const)("%s at %d A", (name, amperes, low, high) => {

@@ -40,6 +40,8 @@ export interface View {
   /** Where the cursor stands until the reader moves it. */
   readonly rest: number;
   readonly axis: string;
+  /** Bars at whole positions instead of curves. They stand on zero, or for decibels on the bottom of the chart. */
+  readonly bars?: "sizes" | "decibels";
   describe(position: number): string;
   describeInterval(a: number, b: number): string;
   ticks(about: number): { labelled: { at: number; label: string }[]; plain: number[] };

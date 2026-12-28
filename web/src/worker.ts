@@ -7,7 +7,7 @@ const loading = createKomvos();
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
     const komvos = await loading;
-    const { explain, job: { netlist, transient, ac, sweep } } = data;
+    const { explain, job: { netlist, transient, fundamental, ac, sweep } } = data;
     const solve = (run: number) => transient ? komvos.solveTransient(netlist, transient.stop, transient.steady, run)
       : ac ? komvos.solveAc(netlist, ac.start, ac.stop, run) : komvos.solveDcSweep(netlist, run);
     const solveAll = (): Family => {
@@ -20,7 +20,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     };
     const equations = ({ at, run }: NonNullable<typeof explain>) => transient ? komvos.explainTransient(netlist, transient.stop, transient.steady, at, run)
       : ac ? komvos.explainAc(netlist, at, run) : komvos.explainDc(netlist, at, run);
-    const result = explain ? equations(explain) : sweep ? solveAll() : transient || ac ? solve(0) as Exclude<ReturnType<typeof solve>, { values: unknown }> : komvos.solveDc(netlist);
+    const result = explain ? equations(explain) : sweep ? solveAll() : transient && fundamental ? komvos.solveFourier(netlist, transient.stop, transient.steady, fundamental) : transient || ac ? solve(0) as Exclude<ReturnType<typeof solve>, { values: unknown }> : komvos.solveDc(netlist);
     // Hand the number arrays over instead of copying them.
     const arrays = "results" in result ? [result.runs, ...result.results] : [result];
     const buffers = arrays.flatMap((part) => Object.values(part)).filter((v) => v instanceof Float64Array).map((v) => v.buffer as ArrayBuffer);

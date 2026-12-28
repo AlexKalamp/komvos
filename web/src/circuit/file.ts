@@ -2,6 +2,7 @@
 // links. Files and links may come from anyone, so everything is checked.
 import { type Analysis, DC, type Drawing, type Kind, KINDS, type Part, type Wire, letterOf, normalise } from "./drawing";
 import { CHANNELS, type Clip, type Instruments, NO_INSTRUMENTS, scaleProblem, tidyInstruments } from "../live/instruments";
+import { NO_SPECTRUM, type SpectrumSettings, spectrumOf } from "./spectrum";
 import { NO_SWEEP, type SweepSettings, sweepOf } from "./sweep";
 import { parseValue, valueProblem } from "./value";
 
@@ -16,6 +17,7 @@ export function serialise(d: Drawing): string {
     wires: d.wires,
     ...savedAnalysis(d.analysis),
     ...savedSweep(sweepOf(d.analysis)),
+    ...savedSpectrum(spectrumOf(d.analysis)),
     ...savedInstruments(d.instruments),
   });
 }
@@ -30,6 +32,20 @@ function savedAnalysis({ type, stop, start, from, to }: Analysis): { analysis?: 
 function savedSweep(s: SweepSettings): { sweep?: Partial<SweepSettings> } {
   const changed = Object.entries(s).filter(([name, value]) => value !== NO_SWEEP[name as keyof SweepSettings]);
   return changed.length > 0 ? { sweep: Object.fromEntries(changed) } : {};
+}
+
+function savedSpectrum(s: SpectrumSettings): { spectrum?: Partial<SpectrumSettings> } {
+  const changed = Object.entries(s).filter(([name, value]) => value !== NO_SPECTRUM[name as keyof SpectrumSettings]);
+  return changed.length > 0 ? { spectrum: Object.fromEntries(changed) } : {};
+}
+
+function readSpectrum(data: unknown): SpectrumSettings {
+  const bad = "This circuit has bad spectrum settings.";
+  need(typeof data === "object" && data !== null && !Array.isArray(data), bad);
+  const { on, frequency, decibels } = { ...NO_SPECTRUM, ...data } as Record<string, unknown>;
+  // As for a sweep, a wrong frequency is explained beside its box.
+  need(typeof on === "boolean" && typeof decibels === "boolean" && typeof frequency === "string" && frequency.length <= 200, bad);
+  return { on, frequency, decibels };
 }
 
 function readSweep(data: unknown): SweepSettings {
@@ -160,6 +176,7 @@ export function parseFile(text: string): Drawing {
     analysis = { type, stop, start, from, to } satisfies Analysis;
   }
   if (data.sweep !== undefined) analysis = { ...analysis, sweep: readSweep(data.sweep) };
+  if (data.spectrum !== undefined) analysis = { ...analysis, spectrum: readSpectrum(data.spectrum) };
   return normalise({
     analysis,
     title: typeof title === "string" ? title.slice(0, LIMITS.title) : "",

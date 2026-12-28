@@ -59,12 +59,14 @@ function check({ e, steps, at, netlist, mode }: ReturnType<typeof work>, floor =
     if (name[0] === "D") letters.set(`I_${name}`, nodes[0] !== "0" ? taken(name, nodes[0]!) : taken(name, e.names.includes(`${name}.rs`) ? `${name}.rs` : nodes[1]!).map((v) => -v) as Complex);
   }
   e.names.forEach((name, i) => {
-    if (name.endsWith(".rs")) set(`R_${name.slice(0, -3).replace("_", ",")}`, 1 / e.entryValues[2 * e.entryParts.findIndex((p, k) => p === name && e.entryRows[k] === i && e.entryColumns[k] === i)]!);
+    const rout = name[0] === "X" && new RegExp(`^\\.model ${netlist.split("\n").find((l) => l.startsWith(`${name.slice(0, -3)} `))?.split(" ").at(-1)} .*ROUT=([^ )]+)`, "m").exec(netlist);
+    if (rout) set(`R_${name.slice(0, -3)}`, parseValue(rout[1]!));
+    else if (name.endsWith(".rs")) set(`R_${name.slice(0, -3).replace("_", ",")}`, 1 / e.entryValues[2 * e.entryParts.findIndex((p, k) => p === name && e.entryRows[k] === i && e.entryColumns[k] === i)]!);
   });
   const device = (name: string) => netlist.split("\n").find((l) => l.startsWith(`${name} `))!.split(" ").slice(1, 4).map((node): Complex => letters.get(`V_${node}`) ?? [0, 0]);
   let compared = 0;
   for (const step of steps) for (const line of ordered(step)) {
-    if (/^X/.test(line.label ?? "")) device(line.label!).forEach((v, i) => letters.set(["V_+", "V_−", "V_out"][i]!, v));
+    if (/^X/.test(line.label ?? "")) device(line.label!).forEach((v, i) => letters.set(`V_${["+", "−", "out"][i]},${line.label}`, v));
     const sides = line.sides.map((side): Atom[] => {
       const copied = readLatex(toLatex(side));
       expect(copied, "the copy and the screen").toEqual(readTree(lineToTree({ sides: [side] })));
@@ -88,7 +90,7 @@ function check({ e, steps, at, netlist, mode }: ReturnType<typeof work>, floor =
     // A lone letter that stands for nothing yet gets its value here. Curves share the letters of their models.
     const [left] = sides, own = left!.length === 1 && left![0]![0] === "symbol" ? `${left![0]![1]}${left![0]![2] && `_${left![0]![2]}`}` : undefined;
     const values = sides.map((s) => evaluate(s, letters));
-    const model = own !== undefined && /^(I_S|I_BV|V_BV|N|β_.|K_P|V_TO|λ|V_[A-Z]{2})$/.test(own);
+    const model = own !== undefined && /^(I_S|I_BV|I_max|V_BV|N|β_.|K_P|V_TO|λ|V_[A-Z]{2})$/.test(own);
     if (own !== undefined && (model || !letters.has(own))) {
       const value = values.slice(1).findLast((v) => v !== undefined);
       if (value) letters.set(own, value.v);
@@ -166,7 +168,7 @@ describe("on paper", () => {
     check(w);
   });
   test("every kind of part in every analysis", () => {
-    const model = ".model DX D(IS=10f N=1.5)\n.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5)\n.model QN NPN(IS=10f BF=100 BR=2)\n.model QP PNP(IS=10f BF=80 BR=1)\n.model MN NMOS(VTO=2 KP=0.1 LAMBDA=0.01)\n.model MP PMOS(VTO=-2 KP=0.1 LAMBDA=0)\n.model AMP OPAMP(GAIN=100k LOW=-12 HIGH=15)\n";
+    const model = ".model DX D(IS=10f N=1.5)\n.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5)\n.model QN NPN(IS=10f BF=100 BR=2)\n.model QP PNP(IS=10f BF=80 BR=1)\n.model MN NMOS(VTO=2 KP=0.1 LAMBDA=0.01)\n.model MP PMOS(VTO=-2 KP=0.1 LAMBDA=0)\n.model AMP OPAMP(GAIN=100k LOW=-12 HIGH=15)\n.model REAL OPAMP(GAIN=100k LOW=-12 HIGH=15 GBW=1meg SR=500k ROUT=75 IMAX=25m VOS=2m)\n.model WEAK OPAMP(GAIN=100k LOW=-12 HIGH=15 ROUT=75)\n";
     const circuits: [string, string][] = [
       ["diode", "V1 n1 0 5 AC 1\nR1 n1 n2 1k\nD1 n2 0 DX\n"], ["diode upside down", "V1 n1 0 5 AC 1\nD1 n1 n2 DX\nR1 n2 0 1k\n"],
       ["zener", "V1 n1 0 12 AC 1\nR1 n1 n2 1k\nD1 0 n2 DZ\n"],
@@ -176,6 +178,8 @@ describe("on paper", () => {
       ["nmos, turned round", "V1 n1 0 12\nV2 n2 0 5 AC 1\nR1 n1 n3 1k\nM1 0 n2 n3 n3 MN\n"], ["nmos, off", "V1 n1 0 12\nV2 n2 0 1 AC 1\nR1 n1 n3 1k\nM1 n3 n2 0 0 MN\n"],
       ["pmos", "V1 n1 0 12\nV2 n2 0 9 AC 1\nR1 n3 0 100\nM1 n3 n2 n1 n1 MP\n"],
       ["inverting op-amp", "V1 n1 0 1 AC 1\nR1 n1 n2 1k\nR2 n2 n3 10k\nX1 0 n2 n3 AMP\n"], ["follower", "V1 n1 0 1 AC 1\nR1 n1 n2 1k\nX1 n2 n3 n3 AMP\nR2 n3 0 1k\n"],
+      ["real op-amp", "V1 n1 0 1 AC 1\nR1 n1 n2 1k\nR2 n2 n3 10k\nX1 0 n2 n3 REAL\nR3 n3 0 2k\n"], ["real follower", "V1 n1 0 1 AC 1\nX1 n1 n3 n3 REAL\nR3 n3 0 2k\n"],
+      ["real op-amp at its largest current", "V1 n1 0 1 AC 1\nX1 n1 0 n2 REAL\nR1 n2 0 100\n"], ["op-amp with only an output resistance", "V1 n1 0 1 AC 1\nX1 n1 n3 n3 WEAK\nR1 n3 0 1k\n"],
       ["op-amp at its limit", "V1 n1 0 1 AC 1\nX1 n1 0 n2 AMP\nR1 n2 0 1k\n"],
       ["coil and capacitor", "V1 n1 0 5 AC 1\nR1 n1 n2 10\nL1 n2 n3 1m RS=2\nC1 n3 0 1u\nR2 n3 0 50\n"],
       ["transformer", "V1 n1 0 SIN(0 5 1k) AC 1\nR1 n1 n2 10\nLT1_1 n2 0 10m\nLT1_2 n3 0 1m\nKT1 LT1_1 LT1_2 0.99\nR2 n3 0 8\n"],

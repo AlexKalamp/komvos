@@ -63,7 +63,8 @@ export class Plot {
       if (!this.#view || (e.pointerType === "touch" && !this.#dragging)) return;
       const t = this.#positionAt(e);
       if (t === this.#hover) return;
-      if (this.#dragging) {
+      if (this.#dragging && this.#view.bars) this.#cursor = t;
+      else if (this.#dragging) {
         // Dragging measures from where it began to the pointer.
         this.#anchor ??= this.#cursor;
         this.#cursor = t;
@@ -90,10 +91,24 @@ export class Plot {
   get position(): number {
     return this.#inside(this.#hover ?? this.#cursor ?? this.#view?.rest ?? 0);
   }
+  /** Moves the cursor there. */
+  set position(position: number) {
+    this.#anchor = this.#hover = undefined;
+    this.#cursor = this.#inside(position);
+    this.#changed();
+  }
+
+  /** The signals on show, in the order of the list. */
+  get signals(): readonly string[] { return (this.#view?.signals ?? []).filter((id) => this.#shown.has(id)); }
 
   get #start(): number { return this.#view?.positions[0] ?? 0; }
   get #end(): number { return this.#view?.positions.at(-1) ?? 0; }
-  #inside(position: number): number { return Math.min(this.#end, Math.max(this.#start, position)); }
+  /** Bars need room at both ends of the axis. */
+  get #room(): number { return this.#view?.bars ? 0.6 : 0; }
+  #inside(position: number): number {
+    const inside = Math.min(this.#end, Math.max(this.#start, position));
+    return this.#view?.bars ? Math.round(inside) : inside;
+  }
 
   /** Forgets choices that belonged to another circuit. */
   reset(): void {
@@ -158,6 +173,7 @@ export class Plot {
     }
     this.#updateLegend();
     this.#draw();
+    this.events.moved();
   }
 
   // ---- Legend: every signal, with its value at the cursor
@@ -213,14 +229,14 @@ export class Plot {
   // ---- Drawing
 
   #x(position: number): number {
-    return this.#left + ((position - this.#start) / (this.#end - this.#start)) * (this.#width - this.#left - MARGIN.right);
+    return this.#left + ((position - this.#start + this.#room) / (this.#end - this.#start + 2 * this.#room)) * (this.#width - this.#left - MARGIN.right);
   }
   get #left(): number { return this.#timing ? NAMES : MARGIN.left; }
   get #width(): number { return this.root.clientWidth; }
 
   #positionAt(e: PointerEvent): number {
     const inside = e.clientX - this.root.getBoundingClientRect().x - this.#left;
-    return this.#inside(this.#start + (this.#end - this.#start) * (inside / (this.#width - this.#left - MARGIN.right)));
+    return this.#inside(this.#start - this.#room + (this.#end - this.#start + 2 * this.#room) * (inside / (this.#width - this.#left - MARGIN.right)));
   }
 
   /** The curves of one chart that are on show. */
@@ -251,6 +267,7 @@ export class Plot {
       low = Math.max(low, high - chart.depth);
       // A flat line, or one that moves only by rounding, sits in the middle.
       const size = Math.max(Math.abs(low), Math.abs(high));
+      if (view.bars) return { chart, curves, low: view.bars === "sizes" ? 0 : low - 6, high: high > 0 || view.bars === "decibels" ? high + 0.06 * Math.max(1e-300, Math.abs(high - (view.bars === "sizes" ? 0 : low - 6))) : 1, top: MARGIN.top + i * (each + MARGIN.between), height: each };
       const room = high - low > Math.max(1e-9 * size, chart.flat.below) ? 0.06 * (high - low) : chart.flat.room || size * 0.5 || 1;
       return { chart, curves, low: low - room, high: high + room, top: MARGIN.top + i * (each + MARGIN.between), height: each };
     });
@@ -281,10 +298,11 @@ export class Plot {
         this.#lines.append(svg("path", { class: v === 0 ? "rule zero" : "rule", d: `M${MARGIN.left} ${y}H${right}` }));
         text({ x: MARGIN.left - 7, y: y + 4, "text-anchor": "end" }, chart.label(v));
       }
-      for (const { at } of across.labelled) this.#lines.append(svg("path", { class: "rule", d: `M${this.#x(at)} ${top}V${bottom}` }));
+      if (!view.bars) for (const { at } of across.labelled) this.#lines.append(svg("path", { class: "rule", d: `M${this.#x(at)} ${top}V${bottom}` }));
       for (const at of across.plain) this.#lines.append(svg("path", { class: "rule minor", d: `M${this.#x(at)} ${top}V${bottom}` }));
       text({ x: MARGIN.left, y: top - 7, class: "tick title" }, chart.title);
-      for (const { id, values, positions, colour, run } of placed.curves) {
+      if (view.bars) this.#drawBars(placed);
+      else for (const { id, values, positions, colour, run } of placed.curves) {
         let drawing = false, d = "";
         for (const [p, v] of thin(positions, values, Math.round(right - MARGIN.left))) {
           const visible = !Number.isNaN(v);
@@ -301,6 +319,20 @@ export class Plot {
       for (const { at, label } of across.labelled) text({ x: Math.min(this.#x(at), right - 14), y, "text-anchor": "middle" }, label);
     }
     this.#drawMarks();
+  }
+
+  /** Those of one harmonic stand side by side, one for each signal. */
+  #drawBars(placed: Placed): void {
+    const { curves, top, height } = placed, bottom = top + height, slot = this.#x(1) - this.#x(0);
+    const width = Math.max(1, Math.min(22, (0.78 * slot) / curves.length - 2)), all = curves.length * (width + 2) - 2;
+    curves.forEach(({ id, values, positions, colour }, i) => positions.forEach((p, k) => {
+      const v = values[k]!;
+      if (Number.isNaN(v) || v <= placed.low) return;
+      // The 4 px corners at the top shrink with bars that are thin or low.
+      const x = this.#x(p) - all / 2 + i * (width + 2), y = Math.min(this.#y(placed, v), bottom - 1), r = Math.min(4, width / 2, bottom - y);
+      this.#lines.append(svg("path", { class: "bar", "data-trace": id, "data-harmonic": p, style: `fill:${colour}`,
+        d: `M${x.toFixed(2)} ${bottom}V${(y + r).toFixed(2)}q0 ${-r} ${r} ${-r}h${(width - 2 * r).toFixed(2)}q${r} 0 ${r} ${r}V${bottom}z` }));
+    }));
   }
 
   #drawRows(across: ReturnType<View["ticks"]>, right: number): void {
@@ -333,7 +365,10 @@ export class Plot {
     const position = this.position, anchor = this.#anchor;
     if (this.#timing) this.#markRows(position, anchor);
     const first = this.#charts[0], last = this.#charts.at(-1);
-    if (first && last) {
+    if (first && last && view.bars) {
+      const slot = this.#x(1) - this.#x(0);
+      this.#marks.append(svg("rect", { class: "interval", x: this.#x(position) - slot / 2, y: first.top, width: slot, height: last.top + last.height - first.top }));
+    } else if (first && last) {
       const bottom = last.top + last.height;
       if (anchor !== undefined) {
         const [a, b] = [this.#x(anchor), this.#x(position)].sort((p, q) => p - q) as [number, number];
@@ -390,14 +425,14 @@ export class Plot {
   /** Arrow keys move the cursor. With Shift they measure from where it was. */
   #key(e: KeyboardEvent): void {
     if (!this.#view || e.ctrlKey || e.metaKey || e.altKey) return;
-    const step = (this.#end - this.#start) / 200;
+    const step = this.#view.bars ? 1 : (this.#end - this.#start) / 200;
     const now = this.position;
-    const to = { ArrowLeft: now - step, ArrowRight: now + step, PageDown: now - 10 * step, PageUp: now + 10 * step, Home: this.#start, End: this.#end }[e.key];
+    const to = { ArrowLeft: now - step, ArrowRight: now + step, PageDown: now - (this.#view.bars ? 5 : 10) * step, PageUp: now + (this.#view.bars ? 5 : 10) * step, Home: this.#start, End: this.#end }[e.key];
     if (to === undefined) {
       if (e.key !== "Escape" || this.#anchor === undefined) return;
       this.#anchor = undefined;
     } else {
-      this.#anchor = e.shiftKey ? (this.#anchor ?? now) : undefined;
+      this.#anchor = e.shiftKey && !this.#view.bars ? (this.#anchor ?? now) : undefined;
       this.#cursor = this.#inside(to);
       this.#hover = undefined;
     }

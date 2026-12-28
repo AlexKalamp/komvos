@@ -260,14 +260,26 @@
           <div class="views" role="group" aria-label="How to show the signals" hidden>
             <button type="button" data-view="curves">Curves</button>
             <button type="button" data-view="timing" title="One row for each signal that is 0 or 1">Timing diagram</button>
+            <button type="button" data-view="spectrum" title="The sines that a wave is made of, and how much it is distorted">Spectrum</button>
           </div>
+          <label data-spectrum hidden>Basic frequency <input id="fundamental" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="spectrum-note" /></label>
+          <label data-spectrum hidden>Scale
+            <select id="bars-scale">
+              <option value="sizes">volts and amperes</option>
+              <option value="decibels">decibels</option>
+            </select>
+          </label>
+          <span id="spectrum-note" class="bad"></span>
           <button type="button" id="csv">Download CSV</button>
           <span id="stop-note" class="bad"></span>
           <output id="cursor"></output>
         </div>
         <div id="legend" role="group" aria-label="Curves"></div>
         <div id="key" role="group" aria-label="Values" hidden></div>
-        <svg id="waves" tabindex="0" role="slider" aria-label="Time cursor"></svg>
+        <div id="waves-row">
+          <svg id="waves" tabindex="0" role="slider" aria-label="Time cursor"></svg>
+          <div id="harmonics" role="region" aria-label="Harmonics" tabindex="0" hidden></div>
+        </div>
       </section>
       <section id="live" aria-label="Instruments" hidden>
         <div class="controls">

@@ -427,6 +427,22 @@ describe("op-amps", () => {
     expect(valueProblem("X", "GAIN=0 LOW=-15 HIGH=15")).toBe("Gain must be greater than zero.");
     expect(valueProblem("X", "GAIN=1k LOW=5 HIGH=5")).toBe("The lowest output must be below the highest.");
     expect(valueProblem("X", "GAIN=1k LOW=5")).toMatch(/not complete/);
+    expect(valueProblem("X", `${IDEAL} SR=1meg`)).toMatch(/slew rate needs a gain-bandwidth/);
+    expect(valueProblem("X", `${IDEAL} IMAX=20m`)).toMatch(/needs an output resistance/);
+    expect(valueProblem("X", `${IDEAL} GBW=1meg SR=500k ROUT=75 IMAX=25m VOS=-1m`)).toBeUndefined();
+  });
+  test("a slew rate may be typed as data sheets give it", () => {
+    expect(["0.5V/us", "13 V/µs", "500k"].map(tidyValue)).toEqual(["0.5meg", "13meg", "500k"]);
+  });
+  test("a real one keeps its name with other output limits, and is at its limit behind its output resistance", () => {
+    const real = NAMED_PARTS.X![0]!.value;
+    expect(namedPart("X", real.replace("HIGH=14", "HIGH=11"))!.name).toBe("LM741");
+    expect(namedPart("X", real.replace("SR=500k", "SR=400k"))).toBeUndefined();
+    expect(namedPart("X", IDEAL)).toBeUndefined();
+    const reading = (volts: number, amperes: number) => ({ volts, amperes, between: 0, flow: [0, 0] as const });
+    expect(opampState(reading(13.2, -10e-3), real)).toBe("at its highest output");
+    expect(opampState(reading(2, -24.8e-3), real)).toBe("at its largest current");
+    expect(opampState(reading(2, -10e-3), real)).toBe("amplifying");
   });
   test("readings say what the output does", () => {
     const d = drawing([X()]);
@@ -437,9 +453,9 @@ describe("op-amps", () => {
     expect([r.volts, r.between]).toEqual([5, 0.75]);
     expect(r.flow.map((v) => v + 0)).toEqual([1, 0]);
     expect(flowWords(d.parts[0]!, r)).toBe("out of the output");
-    expect(opampState(r, -15, 15)).toBe("amplifying");
-    expect(opampState(read(15, 0), -15, 15)).toBe("at its highest output");
-    expect(opampState(read(-15, 0), -15, 15)).toBe("at its lowest output");
+    expect(opampState(r, IDEAL)).toBe("amplifying");
+    expect(opampState(read(15, 0), IDEAL)).toBe("at its highest output");
+    expect(opampState(read(-15, 0), IDEAL)).toBe("at its lowest output");
   });
 });
 

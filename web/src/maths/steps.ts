@@ -57,7 +57,8 @@ const replace = (a: Linear, k: number, by: Linear): Linear => {
 
 /** The resistance of a switch is called R with S1, or it would look like that of R1. "U1.q" is the output of a chip, and
  *  "U1.top" a resistor inside a timer.
- *  "RP1_1" is one half of a potentiometer, "LT1_1" a coil of a transformer, "D1.rs" the resistance inside D1. */
+ *  "RP1_1" is one half of a potentiometer, "LT1_1" a coil of a transformer, "D1.rs" the resistance inside D1. That
+ *  of an op-amp lies at its output. */
 function letter(part: string): Maths {
   const inside = part.endsWith(".rs");
   if ((part[0] === "S" || part[0] === "U") && !inside) return symbol("R", part);
@@ -77,8 +78,12 @@ function readDevices(netlist: string, names: readonly string[]): Map<string, Dev
     const count = { D: 2, C: 2, L: 2, Q: 3, M: 3, X: 3 }[name[0] ?? ""];
     if (!count) continue;
     const nodes = words.slice(0, count);
-    if (names.includes(`${name}.rs`)) nodes[1] = `${name}.rs`;
-    out.set(name, { nodes, ...(models.get(words.at(-1)!) ?? { type: "", numbers: {} }) });
+    const model = models.get(words.at(-1)!) ?? { type: "", numbers: {} }, inside = `${name}.rs`;
+    if (names.includes(inside)) {
+      if (name[0] === "X") out.set(inside, { nodes: [inside, nodes[2]!], ...model });
+      nodes[name[0] === "X" ? 2 : 1] = inside;
+    }
+    out.set(name, { nodes, ...model });
   }
   return out;
 }
@@ -107,6 +112,10 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
   });
   const entry = (part: string, r: number, c: number): Complex => entries.get(part)?.get(`${r},${c}`) ?? ZERO;
   const parts = [...entries.keys()];
+  /** The output of an op-amp whose current has a limit follows a curve, like a diode. Without one it is a resistor. */
+  const limited = (part: string) => part[0] === "X" && part.endsWith(".rs") && (devices.get(part)?.numbers.IMAX ?? 0) > 0;
+  /** What a curve between two ends is called in its symbols. */
+  const curveName = (part: string) => part.replace(/\.rs$/, "");
   const rowOf = (part: string): number | undefined => currents.find((i) => e.names[i] === part);
   /** Whole rows as "sum of numbers times unknowns, less the known side, is zero". */
   const rows = e.names.map((_, r): Linear => {
@@ -160,7 +169,7 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
     return letter(part);
   };
   /** How the letter of a part's remembered or constant share is called. */
-  const constant = (part: string) => symbol(rowOf(part) === undefined ? "J" : "E", part);
+  const constant = (part: string) => symbol(rowOf(part) === undefined ? "J" : "E", curveName(part));
   const product = (coefficient: Complex, unit: string, of: Maths): Term => {
     const q = quantity(coefficient, unit);
     return unit === "" && size(add(q.minus ? negative(coefficient) : coefficient, [-1, 0])) < 1e-12 ? { ...q, value: of } : { ...q, value: row(q.value, sign("·"), of) };
@@ -177,7 +186,7 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
 
   /** What leaves a node through each part. */
   const leaving = (node: number, style: Style): Term[] => parts.flatMap((part): Term[] => {
-    const branch = rowOf(part), at = entry(part, node, n), kind = part.endsWith(".rs") ? "R" : part[0];
+    const branch = rowOf(part), at = entry(part, node, n), kind = limited(part) ? "D" : part.endsWith(".rs") ? "R" : part[0];
     if (branch !== undefined) {
       const s = entry(part, node, branch)[0];
       if (s === 0) return [];
@@ -199,7 +208,7 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
       if (kind === "R" || kind === "U") out.push(plus(fraction(voltage(v), opposes(part, over(ONE, own), style))));
       else {
         const slope = style === "numbers" ? quantity(own, "S").value
-          : kind === "C" ? (mode === "ac" ? row(J, OMEGA, letter(part)) : fraction(row(...twice, letter(part)), h)) : symbol(mode === "ac" ? "Y" : "g", part);
+          : kind === "C" ? (mode === "ac" ? row(J, OMEGA, letter(part)) : fraction(row(...twice, letter(part)), h)) : symbol(mode === "ac" ? "Y" : "g", curveName(part));
         out.push(plus(row(slope, ...(style === "numbers" ? [sign("·")] : []), v.length === 0 ? amount(0, "V") : factor(v))));
       }
     }
@@ -258,13 +267,16 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
 
   // ---- 2. What stands in for curves, and what coils and capacitors remember
 
-  const curved = parts.filter((p) => /^[DQMX]/.test(p) && !p.endsWith(".rs"));
+  const curved = parts.filter((p) => limited(p) || (/^[DQMX]/.test(p) && !p.endsWith(".rs")));
+  const slow = curved.filter((p) => mode === "transient" && rowOf(p) !== undefined && (devices.get(p)?.numbers.GBW ?? 0) > 0);
   if (curved.length > 0) steps.push({
     title: mode === "ac" ? "Replace each curve by its slope" : "Replace each curve by a straight line",
     text: mode === "ac" ? "The signal is small, so each curve acts as a straight line, with the slope it has at the DC answer."
-      : `${list(curved)} ${curved.length === 1 ? "follows a curve" : "follow curves"}. The solver used the straight line that touches the curve, and moved it until the answer stood still. These are the lines of the last round.`,
+      : `${list([...new Set(curved.map(curveName))])} ${new Set(curved.map(curveName)).size === 1 ? "follows a curve" : "follow curves"}. The solver used the straight line that touches the curve, and moved it until the answer stood still. These are the lines of the last round.`,
     lines: curved.flatMap(curveLines),
-    ...(mode === "transient" && curved.some((p) => p[0] !== "X") && { note: "A line also holds the current that charges the part, if it stores charge." }),
+    ...(mode === "transient" && (slow.length > 0 || curved.some((p) => p[0] !== "X")) && { note: [
+      ...(curved.some((p) => p[0] !== "X") ? ["A line also holds the current that charges the part, if it stores charge."] : []),
+      ...(slow.length > 0 ? [`${list(slow)} ${slow.length === 1 ? "needs" : "need"} time to follow the input. So A is what the output can gain within this step, and E holds where it was before.`] : [])].join(" ") }),
   });
   const outputs = parts.filter((p) => /^U\w+\.n?q\d?$/.test(p)), timers = [...new Set(parts.filter((p) => p[0] === "U" && !outputs.includes(p)).map((p) => p.split(".")[0]!))];
   if (outputs.length + timers.length > 0) steps.push({
@@ -549,12 +561,28 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
     const less1 = (m: Maths) => brackets(sum([plus(m), minus(one)]));
     const say = (name: Maths, value: number, u = "") => lines.push({ label: part, sides: [name, sum([quantity([value, 0], u)])] });
     const heat = () => { if (!curved.slice(0, curved.indexOf(part)).some((p) => /^[DQ]/.test(p))) lines.push({ label: "at 27 °C", sides: [thermal, amount(0.0258649, "V")] }); };
+    if (limited(part)) {
+      // Its output resistance, up to its largest current: I = IMAX tanh(V / (R IMAX)).
+      const [a, b] = at, name = curveName(part), first = a ?? b;
+      if (first === undefined) return [];
+      const g = entry(part, first, first), J = a !== undefined ? negative(entry(part, a, n)) : entry(part, b!, n), v = symbol("V", `R,${name}`), most = symbol("I", "max");
+      if (mode === "ac") return [{ label: name, sides: [symbol("Y", name), sum([quantity(g, "S")])] }];
+      lines.push({ label: name, sides: [symbol("I", `R,${name}`), row(most, sign("·"), sign("tanh"), brackets(fraction(v, row(symbol("R", name), most))))] });
+      lines.push({ label: name, sides: [most, sum([quantity([number("IMAX"), 0], "A")])] }, { label: name, sides: [symbol("R", name), sum([quantity([number("ROUT"), 0], "Ω")])] });
+      lines.push({ label: name, sides: [v, sum([quantity([rise(a, b), 0], "V")], amount(0, "V"))] });
+      lines.push({ label: "the line", sides: [symbol("I", `R,${name}`), sum([plus(row(symbol("g", name), v)), ...(size(J) > 0 ? [plus(constant(part))] : [])])] });
+      lines.push({ label: "its slope", sides: [symbol("g", name), sum([quantity(g, "S")])] });
+      if (size(J) > 0) lines.push({ label: "its start", sides: [constant(part), sum([quantity(J, "A")])] });
+      return lines;
+    }
     if (part[0] === "X") {
       const low = number("LOW"), high = number("HIGH"), i = rowOf(part)!, [p, q, out] = at;
-      if (mode !== "ac") {
+      if (mode !== "ac" && !slow.includes(part)) {
         const middle = (high + low) / 2, half = (high - low) / 2;
-        lines.push({ label: part, sides: [symbol("V", "out"), sum([...(middle === 0 ? [] : [quantity([middle, 0], "V")]), plus(row(amount(half, "V"), sign("·"), sign("tanh"),
-          brackets(fraction(row(amount(number("GAIN")), brackets(sum([plus(symbol("V", "+")), minus(symbol("V", "−"))]))), amount(half, "V")))))])] });
+        // Behind an output resistance the curve gives the voltage inside.
+        const inner = device.nodes[2]!.endsWith(".rs") ? unknown(out!) : symbol("V", `out,${part}`);
+        lines.push({ label: part, sides: [inner, sum([...(middle === 0 ? [] : [quantity([middle, 0], "V")]), plus(row(amount(half, "V"), sign("·"), sign("tanh"),
+          brackets(fraction(row(amount(number("GAIN")), brackets(sum([plus(symbol("V", `+,${part}`)), minus(symbol("V", `−,${part}`)), ...(number("VOS") === 0 ? [] : [quantity([number("VOS"), 0], "V")])]))), amount(half, "V")))))])] });
       }
       // V(out) - A (V(+) - V(-)) = E, where the output may also be an input.
       const share = (k: number | undefined, sgn: number) => k === undefined ? undefined : times([sgn, 0], add(entry(part, i, k), k === out ? [-1, 0] : ZERO));

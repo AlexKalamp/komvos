@@ -7,6 +7,7 @@
 
 import type { Instruments } from "../live/instruments";
 import { CHIPS, CHIP_KINDS, isChip } from "./chips";
+import type { SpectrumSettings } from "./spectrum";
 import type { SweepSettings } from "./sweep";
 
 /** D is a diode, Z a Zener diode, E an LED, Q an NPN transistor, B a PNP, M an NMOS,
@@ -55,6 +56,8 @@ export interface Analysis {
   readonly to: string;
   /** Kept while switched off, so that switching it on again brings it back. */
   readonly sweep?: SweepSettings;
+  /** Likewise. Only for a transient. */
+  readonly spectrum?: SpectrumSettings;
 }
 
 export interface Drawing {

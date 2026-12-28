@@ -1,11 +1,13 @@
 // Messages between the page and the solver's Web Worker.
-import type { AcResult, DcResult, DcSweepResult, Equations, Runs, TransientResult } from "./wasm/komvos.mjs";
+import type { AcResult, DcResult, DcSweepResult, Equations, FourierResult, Runs, TransientResult } from "./wasm/komvos.mjs";
 
-export type { AcResult, DcResult, DcSweepResult, Equations, Runs, TransientResult };
+export type { AcResult, DcResult, DcSweepResult, Equations, FourierResult, Runs, TransientResult };
 export interface Job {
   readonly netlist: string;
   /** stop: seconds, or 0 to let the solver choose. Without this or ac, DC. */
   readonly transient?: { readonly stop: number; readonly steady: boolean };
+  /** With a transient: find the harmonics of this many hertz in its waves, instead of the waves. */
+  readonly fundamental?: number;
   /** Frequencies in hertz. */
   readonly ac?: { readonly start: number; readonly stop: number };
   /** The netlist has a .dc line, or repeats the analysis with .step or .mc. The answer is then a Family. */
@@ -16,9 +18,10 @@ export interface Family {
   readonly runs: Runs;
   readonly results: readonly (DcSweepResult | TransientResult | AcResult)[];
 }
-export type Result = DcResult | TransientResult | AcResult | Family;
+export type Result = DcResult | TransientResult | AcResult | FourierResult | Family;
 export const isFamily = (r: Result): r is Family => "results" in r;
 export const isTransient = (r: Result | DcSweepResult): r is TransientResult => "times" in r;
+export const isFourier = (r: Result): r is FourierResult => "fundamental" in r;
 export const isAc = (r: Result | DcSweepResult): r is AcResult => "frequencies" in r;
 
 /** explain: return the equations of one run instead, at this time, frequency or value of a DC sweep. */

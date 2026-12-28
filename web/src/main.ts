@@ -10,17 +10,19 @@ import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepP
 import { type Group, copyGroup, pasteText, wiresOf } from "./circuit/group";
 import { History } from "./circuit/history";
 import { type Nets, drawnPart, drawnParts, findNets, labelNote, onlyWatches, toNetlist } from "./circuit/netlist";
+import { type SpectrumPlan, type SpectrumSettings, planSpectrum, spectrumOf, wantsSpectrum } from "./circuit/spectrum";
 import { type SweepPlan, type SweepSettings, axisParts, forSweep, planSweep, presentValue, settingsOf, showValue, sweepOf, valueParts } from "./circuit/sweep";
 import { hasModel, isClosed, isSource, parseValue, reshape, splitSpec, tidyValue } from "./circuit/value";
 import { engineering } from "./format";
 import { meterRows, metersOf, scopesOf } from "./live/bench";
 import { type ClipName, clipAt, instrumentsOf, isInstrument, probesOf, setClip } from "./live/instruments";
 import { LiveRun, type Setup } from "./live/run";
-import { type DcResult, type Family, type Job, isAc, isFamily, isTransient } from "./protocol";
+import { type DcResult, type Family, type Job, isAc, isFamily, isFourier, isTransient } from "./protocol";
 import { offerInstall, startOffline } from "./offline";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
 import type { ClipMark, Scene } from "./ui/draw";
+import { Harmonics, HarmonicsTable } from "./ui/harmonics";
 import { type Explained, Maths } from "./ui/maths";
 import { Panel, make } from "./ui/panel";
 import { type Picture, pictureOf, toPng, toSvg } from "./ui/picture";
@@ -69,6 +71,9 @@ const ofBox = element<HTMLSelectElement>("of");
 /** The text boxes of a sweep, by the setting they hold. */
 const sweepBoxes = Object.entries({ from: "along-from", to: "along-to", values: "values", R: "loose-R", C: "loose-C", L: "loose-L" } as const)
   .map(([setting, id]) => ({ setting: setting as "from" | "to" | "values" | "R" | "C" | "L", box: element<HTMLInputElement>(id) }));
+const fundamentalBox = element<HTMLInputElement>("fundamental");
+const barsBox = element<HTMLSelectElement>("bars-scale");
+const spectrumNote = element<HTMLElement>("spectrum-note");
 const csvButton = element<HTMLButtonElement>("csv");
 const small = matchMedia("(max-width: 640px)");
 
@@ -182,6 +187,7 @@ const plot = new Plot(element<SVGSVGElement>("waves"), element("legend"), elemen
     render();
   },
 });
+const harmonics = new HarmonicsTable(element("harmonics"), (k) => { plot.position = k; });
 let moving = false;
 
 function edit(next: Drawing, group?: string): void {
@@ -225,7 +231,7 @@ function open(d: Drawing, run: boolean): void {
 
 // ---- Solving
 
-/** Undefined if the settings of a sweep are not usable. */
+/** Undefined if the settings of a sweep or a spectrum are not usable. */
 function jobFor(d: Drawing, plan: SweepPlan | undefined, nets = findNets(d)): Job | undefined {
   if (plan?.problem) return undefined;
   const { type, stop, start, from, to } = d.analysis;
@@ -235,7 +241,9 @@ function jobFor(d: Drawing, plan: SweepPlan | undefined, nets = findNets(d)): Jo
     const [low, high] = sweepEnds(from, to);
     return { netlist, ac: { start: low, stop: high }, ...sweep };
   }
-  return { netlist, transient: { stop: parseValue(stop) ?? 0, steady: start === "steady" }, ...sweep };
+  const spectrum = wantsSpectrum(d.analysis) ? planSpectrum(d) : undefined;
+  if (spectrum?.problem) return undefined;
+  return { netlist, ...(spectrum && { fundamental: spectrum.frequency! }), transient: { stop: parseValue(stop) ?? 0, steady: start === "steady" }, ...sweep };
 }
 
 /** The run to show: the reader's choice, or else the value that the part has on the drawing. */
@@ -256,6 +264,7 @@ function solve(job: Job, key: string, plan: SweepPlan | undefined): void {
   solver.solve(job).then(
     (result) => {
       if (isFamily(result)) answer = { key, played: playFamily(result, plan!, job.netlist, runFor(plan!)), family: result };
+      else if (isFourier(result)) answer = { key, played: new Harmonics(result, job.netlist, spectrumOf(history.present.analysis).decibels) };
       else answer = isTransient(result) ? { key, played: new Recording(result, job.netlist) } : isAc(result) ? { key, played: new Sweep(result, job.netlist) } : { key, dc: result };
     },
     (error: unknown) => {
@@ -480,15 +489,23 @@ function render(): void {
 
   // An answer is shown only for the exact circuit it was worked out for.
   const current = following && hasParts && job && answer?.key === jobKey ? answer : undefined;
-  const played = current && "played" in current ? current.played : undefined;
+  let played = current && "played" in current ? current.played : undefined;
+  const { decibels } = spectrumOf(drawing.analysis), spectrum = wantsSpectrum(drawing.analysis) ? planSpectrum(drawing) : undefined;
+  // Another scale needs no new answer.
+  if (played instanceof Harmonics && played.decibels !== decibels) {
+    played = new Harmonics(played.result, played.netlist, decibels);
+    answer = { key: jobKey, played };
+  }
   const result = played?.result ?? (current && "dc" in current ? current.dc : undefined);
   const failed = result?.status === "failed" ? result : undefined;
   showAnalysis(drawing.analysis, failed ? undefined : played, solving !== undefined && !slow);
   showSweep(drawing, plan);
+  showSpectrum(drawing, spectrum, solving !== undefined && !slow);
   // Several runs share one plot, which has room for one signal of each.
   if (played || solving === undefined || slow) {
     const rows = played instanceof Recording ? timingRows(drawing, nets) : [], wanted = showViews(drawing, rows.length);
     plot.showTiming(played instanceof Recording && wanted ? { rows, traces: played.traces } : undefined);
+    harmonics.show(played instanceof Harmonics && !failed ? played : undefined, plot.signals, plot.position);
   }
   const moment = !result || failed ? undefined : played ? played.at(plot.position) : dcMoment(result as DcResult);
   const readings = moment && new Readings(moment, nets);
@@ -506,6 +523,10 @@ function render(): void {
   else if (following && plan?.problem) {
     mood = "bad";
     lines.push(plan.problem);
+  }
+  else if (following && spectrum?.problem) {
+    mood = "bad";
+    lines.push(spectrum.problem);
   }
   else if (current && "problem" in current) {
     mood = "bad";
@@ -571,14 +592,32 @@ function showStatus(mood: "" | "bad" | "warn", lines: readonly string[]): void {
     status.replaceChildren(...lines.map((textContent) => make("p", { textContent })));
 }
 
-/** The choice between curves and the timing diagram, if there is one. Returns whether it is the diagram. */
+/** The choice between curves, the timing diagram and the spectrum, as far as there is one. Returns whether it is the diagram. */
 function showViews(d: Drawing, rows: number): boolean {
-  const wanted = rows > 0 && (timing ?? prefersTiming(d));
+  const spectrum = !live.running && wantsSpectrum(d.analysis), wanted = !spectrum && rows > 0 && (timing ?? prefersTiming(d));
+  const can = { curves: true, timing: rows > 0 || (spectrum && timingRows(d, findNets(d)).length > 0), spectrum: !live.running && d.analysis.type === "transient" && d.analysis.sweep?.on !== true };
+  const now = spectrum ? "spectrum" : wanted ? "timing" : "curves";
   for (const group of document.querySelectorAll<HTMLElement>(".views")) {
-    group.hidden = rows === 0;
-    for (const button of group.querySelectorAll<HTMLElement>("button")) button.setAttribute("aria-pressed", String((button.dataset.view === "timing") === wanted));
+    group.hidden = !can.timing && !can.spectrum;
+    for (const button of group.querySelectorAll<HTMLElement>("button")) {
+      button.hidden = !can[button.dataset.view as keyof typeof can];
+      button.setAttribute("aria-pressed", String(button.dataset.view === now));
+    }
   }
   return wanted;
+}
+
+/** pending: a new answer is due any moment. */
+function showSpectrum({ analysis }: Drawing, plan: SpectrumPlan | undefined, pending: boolean): void {
+  for (const label of document.querySelectorAll<HTMLElement>("[data-spectrum]")) label.hidden = !plan;
+  if (!plan && !pending) harmonics.show(undefined, [], 1);
+  spectrumNote.textContent = plan?.problem ?? "";
+  if (!plan) return;
+  const { frequency, decibels } = spectrumOf(analysis);
+  if (document.activeElement !== fundamentalBox) fundamentalBox.value = frequency;
+  fundamentalBox.placeholder = plan.from ? `${engineering(plan.frequency!, "Hz", 4)} (from ${plan.from})` : "such as 1k";
+  fundamentalBox.setAttribute("aria-invalid", String(plan.problem !== undefined));
+  barsBox.value = decibels ? "decibels" : "sizes";
 }
 
 /** The buttons, the title and the scale: the same in every mode. */
@@ -623,6 +662,7 @@ function showAnalysis({ type, stop, start, from, to, sweep }: Analysis, played: 
 
 /** The length of a transient on show. All runs of a sweep have the same. */
 function chosenStop(played: Played | undefined): number | undefined {
+  if (played instanceof Harmonics) return played.result.to;
   const one = played instanceof Curves ? played.members.find((m) => m) : played;
   return one instanceof Recording ? one.result.stop : undefined;
 }
@@ -684,6 +724,11 @@ function showMaths(job: Job | undefined, jobKey: string, solved: { played: Playe
     return;
   }
   const { played } = solved;
+  if (played instanceof Harmonics) {
+    mathsArea.classList.remove("pending");
+    maths.showText("The equations belong to one moment. Choose Curves to pick it. The harmonics come from the whole last period: each is an integral of the wave times a sine and a cosine of its frequency.");
+    return;
+  }
   const value = played ? played.value(plot.position) : 0;
   const run = played instanceof Curves ? played.run : 0;
   const key = `${run} ${value} ${jobKey}`;
@@ -795,8 +840,12 @@ for (const box of instrumentBoxes)
 
 for (const button of document.querySelectorAll<HTMLElement>("[data-view]"))
   if (button.closest(".views")) button.addEventListener("click", () => {
-    timing = button.dataset.view === "timing";
-    render();
+    const { view } = button.dataset, spectrum = view === "spectrum";
+    if (!spectrum) timing = view === "timing";
+    // A spectrum says nothing without its answer, so it runs at once.
+    else following = true;
+    if (spectrum !== spectrumOf(history.present.analysis).on && !live.running) setSpectrum({ on: spectrum });
+    else render();
   });
 const setAnalysis = (change: Partial<Analysis>, group?: string): void =>
   edit({ ...history.present, analysis: { ...history.present.analysis, ...change } }, group);
@@ -812,6 +861,11 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-analysi
 function setSweep(change: Partial<SweepSettings>, group?: string): void {
   setAnalysis({ sweep: { ...sweepOf(history.present.analysis), ...change } }, group);
 }
+function setSpectrum(change: Partial<SpectrumSettings>, group?: string): void {
+  setAnalysis({ spectrum: { ...spectrumOf(history.present.analysis), ...change } }, group);
+}
+fundamentalBox.addEventListener("input", () => setSpectrum({ frequency: tidyValue(fundamentalBox.value) }, "fundamental"));
+barsBox.addEventListener("change", () => setSpectrum({ decibels: barsBox.value === "decibels" }));
 sweepButton.addEventListener("click", () => {
   const on = live.running || !sweepOf(history.present.analysis).on;
   stopLive();
@@ -856,7 +910,7 @@ for (const box of [fromBox, toBox])
     showSettingProblem("ac");
     if (!sweepProblem(from, to)) setAnalysis({ from, to }, "sweep");
   });
-for (const box of [stopBox, fromBox, toBox]) {
+for (const box of [stopBox, fromBox, toBox, fundamentalBox]) {
   box.addEventListener("blur", () => {
     history.endGroup();
     render();
@@ -978,7 +1032,7 @@ element("download-netlist").addEventListener("click", () => {
   const seconds = parseValue(stop) ?? (answer && "played" in answer ? chosenStop(answer.played) : undefined) ?? 0;
   const plan = planSweep(history.present);
   const extra = type === "ac" ? [`.ac dec 20 ${sweepEnds(from, to).join(" ")}`] : type === "transient" && seconds > 0
-    ? [`.tran ${Number((seconds / 100).toPrecision(12))} ${seconds}${start === "zero" ? " uic" : ""}`] : [];
+    ? [`.tran ${Number((seconds / 100).toPrecision(12))} ${seconds}${start === "zero" ? " uic" : ""}`, ...(wantsSpectrum(history.present.analysis) && planSpectrum(history.present).frequency ? [`.four ${planSpectrum(history.present).frequency}`] : [])] : [];
   download(`* ${title}\n${toNetlist(forSweep(history.present, plan), undefined, [...extra, ...plan?.lines ?? []])}`, "cir", "text/plain");
 });
 

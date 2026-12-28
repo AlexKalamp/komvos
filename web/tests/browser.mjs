@@ -1221,9 +1221,10 @@ const checks = {
     assert.equal(await page.locator("#waves .name").count(), 0);
     await controls.getByRole("button", { name: "Timing diagram" }).click();
     await page.locator("#waves .name").first().waitFor();
-    // Circuits without chips have no such choice.
+    // Circuits without chips have no timing diagram to choose.
     await example("Charging a capacitor");
-    await page.waitForFunction(() => !document.querySelector('#plot .views')?.checkVisibility());
+    await page.waitForFunction(() => !document.querySelector('#plot [data-view="timing"]').checkVisibility());
+    assert.ok(await controls.getByRole("button", { name: "Spectrum" }).isVisible());
   },
 
   async "logic: live, a lamp and a counter follow the clicks"() {
@@ -1415,6 +1416,82 @@ const checks = {
     await touch("touchEnd");
     assert.notEqual(await view(), before);
     assert.equal(await page.locator("#panel h2").textContent(), "Circuit");
+  },
+
+  async "op-amp: a named one is real, and a slew rate needs a speed"() {
+    const { page, says, example, part } = await visit();
+    await example("Real op-amp");
+    await part("X1").click();
+    await page.getByText("Limits of a real one").click();
+    assert.equal(await page.getByLabel("Slew rate").inputValue(), "500k");
+    await page.locator("#panel select").first().selectOption("TL072");
+    await says("Currents balance at every node.");
+    assert.equal(await page.getByLabel("Slew rate").inputValue(), "13meg");
+    await page.getByLabel("Slew rate").fill("0.5V/us");
+    await page.locator("#panel", { hasText: "0.5 V/µs" }).waitFor();
+    await says("Currents balance at every node.");
+    if (shots) await page.screenshot({ path: `${shots}/opamp-real.png` });
+    await page.getByLabel("Gain-bandwidth").fill("");
+    await page.locator("#value-note", { hasText: "slew rate needs" }).waitFor();
+  },
+
+  async "spectrum: bars, table and distortion, with and without feedback"() {
+    const { page, says, example } = await visit();
+    const thd = async (name) => (await page.locator(".distortions button", { hasText: name }).locator("b").textContent());
+    await example("Distortion: a push-pull");
+    await says("These are the harmonics of 1 kHz");
+    const open = parseFloat(await thd("V(out)"));
+    assert.ok(Math.abs(open - 14.56) < 0.05, String(open));
+    assert.match(await thd("V(in)"), /^under /); // a pure sine is never called exactly 0
+    if (shots) await page.screenshot({ path: `${shots}/spectrum.png` });
+    // A row of the table, the bars and the drawing point at the same harmonic.
+    await page.locator("#harmonics tr[data-harmonic]", { hasText: "3 kHz" }).first().click();
+    await page.locator("#cursor", { hasText: "harmonic 3" }).waitFor();
+    await page.locator("#waves").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.locator("#cursor", { hasText: "harmonic 4" }).waitFor();
+    const saved = page.waitForEvent("download");
+    await page.locator("#csv").click();
+    const csv = readFileSync(await (await saved).path(), "utf8");
+    assert.ok(csv.trim().split("\n").length > 20, csv.slice(0, 200));
+    await example("Distortion: feedback closes");
+    // Feedback leaves a five-hundredth of it.
+    await page.locator(".distortions button", { hasText: /V\(out\)\s*0\.028/ }).waitFor();
+    // The same circuit as curves, and back by a link that remembers the view.
+    await page.getByRole("button", { name: "Curves" }).first().click();
+    await says("Solved from 0 to 5 ms");
+    assert.equal(await page.locator("#harmonics").isVisible(), false);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await says("These are the harmonics of 1 kHz");
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.locator("#maths", { hasText: "whole last period" }).waitFor();
+    assert.ok((await page.locator("#waves").boundingBox()).width > 200);
+  },
+
+  async "spectrum: says when the wave has not settled, and what it cannot do"() {
+    const { page, says, example } = await visit();
+    await example("Real op-amp");
+    await says("Currents balance at every node.");
+    await page.getByRole("button", { name: "Spectrum" }).first().click();
+    await says("the last two periods are not alike");
+    await page.locator("#stop").fill("60u");
+    await page.keyboard.press("Enter");
+    await says("at least two periods");
+    assert.equal(await page.locator("#harmonics").isVisible(), false);
+    await page.locator("#stop").fill("2m");
+    await page.keyboard.press("Enter");
+    await says("These are the harmonics of 20 kHz");
+  },
+
+  async "spectrum on a phone, in the dark"() {
+    const { page, says, example } = await visit({ width: 390, height: 844, options: { colorScheme: "dark" } });
+    await example("Distortion: a transistor");
+    await says("These are the harmonics of 1 kHz");
+    await page.locator("#harmonics").scrollIntoViewIfNeeded();
+    const [bars, table] = [await page.locator("#waves").boundingBox(), await page.locator("#harmonics").boundingBox()];
+    assert.ok(table.y >= bars.y + bars.height - 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    if (shots) await page.screenshot({ path: `${shots}/spectrum-phone.png` });
   },
 
   async "pictures: PNG, SVG and paper, light on a dark page"() {

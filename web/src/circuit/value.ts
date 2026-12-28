@@ -19,7 +19,8 @@ export function parseValue(text: string): number | undefined {
 
 /** Accepts what people paste, such as "4.7 kΩ" or "10 µA", in netlist form. */
 export function tidyValue(text: string): string {
-  return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "ohm").replace(/[°%]$/, "");
+  // Data sheets give slew rates in volts per microsecond.
+  return text.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/^([\d.]+)V\/us$/i, "$1meg").replace(/[ΩΩ]/g, "ohm").replace(/[°%]$/, "");
 }
 
 export const UNITS: Record<Kind, string> =
@@ -36,8 +37,8 @@ export interface Field {
   readonly optional?: string;
   /** Matters only in an AC sweep. */
   readonly ac?: boolean;
-  /** Says how much charge the part stores. */
-  readonly charge?: boolean;
+  /** Kept behind a heading until asked for, since most circuits do without it. */
+  readonly folded?: boolean;
   /** What an empty field stands for, if not 0. */
   readonly empty?: string;
   /** Smallest value allowed, if there is a limit. */
@@ -69,7 +70,7 @@ const NAMED: Partial<Record<Kind, Names>> = {
   E: { always: ["IS", "N"], optional: ["RS"], charge: JUNCTION },
   Q: BIPOLAR, B: BIPOLAR,
   M: MOSFET, P: MOSFET,
-  X: { always: ["GAIN", "LOW", "HIGH"] },
+  X: { always: ["GAIN", "LOW", "HIGH"], optional: ["GBW", "SR", "ROUT", "IMAX", "VOS"] },
   K: { always: ["R", "POS"] },
   T: { always: ["RATIO", "L", "K"], optional: ["RS"] },
   NOT: CHIP, SCHMITT: CHIP, AND: CHIP, OR: CHIP, NAND: CHIP, NOR: CHIP, XOR: CHIP, DFF: CHIP, JKFF: CHIP, COUNTER: CHIP,
@@ -90,6 +91,9 @@ export function numberOf(kind: Kind, text: string, name: string): number | undef
   const { always = [], optional = [], charge = [] } = NAMED[kind] ?? {};
   return parseValue(splitSpec(kind, text)?.texts[[...always, ...optional, ...charge].indexOf(name)] ?? "");
 }
+
+/** Whether an op-amp has any of the limits of a real one. */
+export const isRealOpAmp = (text: string): boolean => splitSpec("X", text)?.texts.slice(3).some((t) => t !== "") ?? false;
 
 /** Whether a switch is closed. seconds: the moment, in a transient. */
 export function isClosed(text: string, seconds?: number): boolean {
@@ -123,10 +127,10 @@ const START = "Used when a transient starts from zero.";
 const STORAGE = "How long it keeps conducting after it is switched off, roughly. Empty means no delay.";
 const CAPACITANCE = "Empty means none.";
 const JUNCTION_FIELDS: readonly Field[] = [
-  { label: "Storage time", charge: true, unit: "s", above: "or-zero", optional: STORAGE },
-  { label: "Junction capacitance", charge: true, unit: "F", above: "or-zero", optional: "At 0 V. It shrinks as the reverse voltage grows. Empty means none." },
-  { label: "Junction potential", charge: true, unit: "V", above: "zero", empty: "1", optional: "With the grading, says how fast the capacitance shrinks." },
-  { label: "Grading", charge: true, unit: "", above: "or-zero", most: 0.9, empty: "0.5", optional: "0.5 for a sudden junction, 0.33 for a gradual one." }];
+  { label: "Storage time", folded: true, unit: "s", above: "or-zero", optional: STORAGE },
+  { label: "Junction capacitance", folded: true, unit: "F", above: "or-zero", optional: "At 0 V. It shrinks as the reverse voltage grows. Empty means none." },
+  { label: "Junction potential", folded: true, unit: "V", above: "zero", empty: "1", optional: "With the grading, says how fast the capacitance shrinks." },
+  { label: "Grading", folded: true, unit: "", above: "or-zero", most: 0.9, empty: "0.5", optional: "0.5 for a sudden junction, 0.33 for a gradual one." }];
 const CURVE: readonly Field[] = [{ label: "Saturation current", unit: "A", above: "zero" }, { label: "Emission coefficient", unit: "", above: "zero" }];
 const SERIES: Field = { label: "Series resistance", unit: "Ω", above: "or-zero", optional: "Of its material and leads. Empty means none." };
 
@@ -150,15 +154,20 @@ export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
       { label: "Resistance of the first coil", unit: "Ω", above: "or-zero", optional: "Of its wire. The second coil gets this divided by the square of the turns ratio. Empty means none." }];
     case "Q": case "B": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Forward gain", unit: "", above: "zero" },
       { label: "Reverse gain", unit: "", above: "zero" },
-      { label: "Transit time", charge: true, unit: "s", above: "or-zero", optional: "Limits how fast it can amplify. Empty means no limit." },
-      { label: "Storage time", charge: true, unit: "s", above: "or-zero", optional: "How slowly it leaves saturation (the reverse transit time). Empty means no delay." },
-      { label: "Base-emitter capacitance", charge: true, unit: "F", above: "or-zero", optional: CAPACITANCE },
-      { label: "Base-collector capacitance", charge: true, unit: "F", above: "or-zero", optional: CAPACITANCE }];
+      { label: "Transit time", folded: true, unit: "s", above: "or-zero", optional: "Limits how fast it can amplify. Empty means no limit." },
+      { label: "Storage time", folded: true, unit: "s", above: "or-zero", optional: "How slowly it leaves saturation (the reverse transit time). Empty means no delay." },
+      { label: "Base-emitter capacitance", folded: true, unit: "F", above: "or-zero", optional: CAPACITANCE },
+      { label: "Base-collector capacitance", folded: true, unit: "F", above: "or-zero", optional: CAPACITANCE }];
     case "M": case "P": return [{ label: "Threshold voltage", unit }, { label: "Strength (KP)", unit: "A/V²", above: "zero" },
       { label: "Channel-length modulation", unit: "1/V", above: "or-zero" },
-      { label: "Gate-source capacitance", charge: true, unit: "F", above: "or-zero", optional: CAPACITANCE },
-      { label: "Gate-drain capacitance", charge: true, unit: "F", above: "or-zero", optional: CAPACITANCE }];
-    case "X": return [{ label: "Gain", unit: "", above: "zero" }, { label: "Lowest output", unit }, { label: "Highest output", unit }];
+      { label: "Gate-source capacitance", folded: true, unit: "F", above: "or-zero", optional: CAPACITANCE },
+      { label: "Gate-drain capacitance", folded: true, unit: "F", above: "or-zero", optional: CAPACITANCE }];
+    case "X": return [{ label: "Gain", unit: "", above: "zero" }, { label: "Lowest output", unit }, { label: "Highest output", unit },
+      { label: "Gain-bandwidth", folded: true, unit: "Hz", above: "zero", empty: "no limit", optional: "The frequency at which its gain has fallen to 1. Empty means it is infinitely fast." },
+      { label: "Slew rate", folded: true, unit: "V/s", above: "zero", empty: "no limit", optional: "How fast its output can move. Data sheets give it in V/µs, and 0.5V/us works here too. Empty means no limit." },
+      { label: "Output resistance", folded: true, unit: "Ω", above: "or-zero", optional: "Without feedback. Empty means none." },
+      { label: "Largest output current", folded: true, unit: "A", above: "zero", empty: "no limit", optional: "In or out. Empty means no limit." },
+      { label: "Input offset voltage", folded: true, unit: "V", optional: "The error at its inputs, added to the + input. Data sheets give its size. Its sign differs from piece to piece." }];
   }
   const ac: Field[] = [
     { label: "AC amplitude", unit, ac: true, optional: "Size of the signal in an AC sweep. With 1 on the input, every result is a gain." },
@@ -246,6 +255,8 @@ export function valueProblem(kind: Kind, text: string): string | undefined {
     if (problem) return problem;
   }
   if (kind === "X" && !(parseValue(spec.texts[1]!)! < parseValue(spec.texts[2]!)!)) return "The lowest output must be below the highest.";
+  if (kind === "X" && spec.texts[4] && !spec.texts[3]) return "A slew rate needs a gain-bandwidth too.";
+  if (kind === "X" && spec.texts[6] && !((numberOf(kind, text, "ROUT") ?? 0) > 0)) return "A largest output current needs an output resistance too.";
   if (kind === "T") {
     if (!(numberOf(kind, text, "K")! < 1)) return "Coupling must be below 1. A good transformer has about 0.99.";
     const ratio = numberOf(kind, text, "RATIO")!;

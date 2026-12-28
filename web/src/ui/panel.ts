@@ -3,7 +3,7 @@ import { CHIPS, chipRows, isChip } from "../circuit/chips";
 import { type Part, isBipolar, isDiode, isMosfet } from "../circuit/drawing";
 import { NAMED_PARTS, namedPart } from "../circuit/named";
 import {
-  type Field, type Shape, fieldProblem, fieldsOf, hasValue, isSource, numberOf, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
+  type Field, type Shape, fieldProblem, fieldsOf, hasValue, isRealOpAmp, isSource, numberOf, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
 } from "../circuit/value";
 import { engineering, plain } from "../format";
 import { type PartReading, flowWords, mosfetState, opampState, powerWords, transistorState } from "./results";
@@ -18,6 +18,8 @@ export function make<K extends keyof HTMLElementTagNameMap>(
 
 const SHAPES: Partial<Record<Shape, string>> = { dc: "Constant", sin: "Sine wave", pulse: "Pulses" };
 const POSITIONS: Partial<Record<Shape, string>> = { open: "Open", closed: "Closed" };
+
+const SUPPLY = "It has no supply pins, so set the output limits to suit your supply.";
 
 /** Says what a part's model leaves out. */
 function modelNote(part: Part): string {
@@ -35,6 +37,7 @@ function modelNote(part: Part): string {
   }
   const charge = storesCharge(part.kind, part.value);
   const named = namedPart(part.kind, part.value);
+  if (named && part.kind === "X") return `Approximate numbers for the ${named.name}, based on its data sheet. ${SUPPLY} Real ones differ from piece to piece, above all in their offset.`;
   if (named) return (part.kind === "E" ? `Approximate numbers for a typical ${named.name[0]!.toLowerCase()}${named.name.slice(1)}. It glows on the drawing.`
     : `Approximate numbers for the ${named.name}, based on its data sheet.`) + " Real ones differ from piece to piece, and heat changes them.";
   if (part.kind === "S") return "Closed it has 10 mΩ, and open 1 TΩ. Only a transient follows the time it flips. DC and AC use the position above.";
@@ -47,6 +50,7 @@ function modelNote(part: Part): string {
   if (isMosfet(part.kind))
     return `A simple model (the square law). ${charge ? "Its gate must be charged before it switches. In a real one those capacitances change with the voltage."
       : "It stores no charge, so it switches faster than a real one."} A real one also has a diode between source and drain. It is left out here, but you can draw one beside it.`;
+  if (part.kind === "X" && isRealOpAmp(part.value)) return `A simple model of a real op-amp. ${SUPPLY} It takes no current at its inputs, and its gain falls evenly with frequency.`;
   if (part.kind === "X")
     return "An ideal model: no supply pins, no current into the inputs, no limit on the output current, and no delay. A real one is slower.";
   return "";
@@ -66,9 +70,9 @@ export class Panel {
   #inputs: { field: Field; input: HTMLInputElement }[] = [];
   #note = make("p", { id: "value-note" });
   #readings = make("dl");
-  /** The numbers of its charge, folded away so that the readings stay in view.
+  /** The numbers that most circuits do without, folded away so that the readings stay in view.
    *  Once opened they stay open, for the next part too. */
-  #charge = make("details", {}, make("summary", { textContent: "Charge and speed" }), make("div"));
+  #folded = make("details", {}, make("summary"), make("div"));
   /** Common parts of the same kind, by name. */
   #named: HTMLSelectElement | undefined;
   /** Only for a potentiometer: moves its slider. */
@@ -169,8 +173,7 @@ export class Panel {
         // Only its charge lets a gate carry current.
         if (reading.gateCurrent) rows.push(["Gate current", engineering(reading.gateCurrent, "A")]);
       } else if (reading.between !== undefined) {
-        const [, low = 0, high = 0] = (spec?.texts ?? []).map((text) => parseValue(text) ?? 0);
-        if (!phase) rows.push(["State", opampState(reading, low, high)]);
+        if (!phase) rows.push(["State", opampState(reading, part.value)]);
         rows.push(["Output voltage", engineering(reading.volts, "V") + at(phase?.volts, reading.volts)]);
         rows.push([`Current${words && `, ${words}`}`, engineering(Math.abs(reading.amperes), "A") + at(phase?.amperes, reading.amperes)]);
         rows.push(["Between the inputs", engineering(reading.between, "V")]);
@@ -221,8 +224,9 @@ export class Panel {
         });
         this.root.append(make("label", { htmlFor: "shape", textContent: part.kind === "S" ? "Position" : "Shape" }), select);
       }
-      const charge = this.#charge.querySelector("div")!;
-      charge.replaceChildren();
+      const folded = this.#folded.querySelector("div")!;
+      folded.replaceChildren();
+      this.#folded.querySelector("summary")!.textContent = part.kind === "X" ? "Limits of a real one" : "Charge and speed";
       fieldsOf(part.kind, shape).forEach((field, i) => {
         const id = i === 0 ? "value" : `value-${i}`;
         const input = make("input", { id, type: "text", autocomplete: "off", spellcheck: false, autocapitalize: "off", placeholder: field.optional ? field.empty ?? "0" : "" });
@@ -246,7 +250,7 @@ export class Panel {
           if (e.key === "Enter" || e.key === "Escape") input.blur();
         });
         this.#inputs.push({ field, input });
-        (field.charge ? charge : this.root).append(label, input);
+        (field.folded ? folded : this.root).append(label, input);
       });
       if (part.kind === "K") {
         const slider = this.#slider = make("input", { type: "range", id: "slide", min: "0", max: "100", step: "1", ariaLabel: "Turn it" });
@@ -254,7 +258,7 @@ export class Panel {
         slider.addEventListener("change", () => this.events.valueDone());
         this.root.append(slider);
       }
-      if (charge.hasChildNodes()) this.root.append(this.#charge);
+      if (folded.hasChildNodes()) this.root.append(this.#folded);
       this.root.append(this.#note, this.#readings, this.#model);
       buttons.append(this.#button("Rotate", () => this.events.rotate()));
     }
@@ -284,7 +288,7 @@ export class Panel {
     const value = parseValue(text);
     this.#note.className = problem ? "bad" : "quiet";
     this.#note.textContent = problem ?? (field.name || value === undefined || field.unit === "°" || field.unit === "%" ? field.optional ?? ""
-      : `Read as ${field.unit === "" ? plain(value, "").trim() : engineering(value, field.unit)}.` +
+      : `Read as ${field.unit === "" ? plain(value, "").trim() : field.unit === "V/s" ? `${plain(value / 1e6, "V/µs")}` : engineering(value, field.unit)}.` +
         // As in SPICE, M is milli. Say so to anyone who meant mega.
         (/\dM(?!eg)/.test(text) ? " For mega, type meg." : ""));
     input.after(this.#note);
