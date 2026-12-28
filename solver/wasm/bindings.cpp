@@ -10,6 +10,7 @@
 #include "komvos/ac.hpp"
 #include "komvos/dc.hpp"
 #include "komvos/explain.hpp"
+#include "komvos/fourier.hpp"
 #include "komvos/live.hpp"
 #include "komvos/sweep.hpp"
 #include "komvos/transient.hpp"
@@ -23,6 +24,7 @@ EMSCRIPTEN_DECLARE_VAL_TYPE(JsAcResult);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsEquations);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsRuns);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsDcSweepResult);
+EMSCRIPTEN_DECLARE_VAL_TYPE(JsFourierResult);
 
 namespace {
 
@@ -294,6 +296,50 @@ JsTransientResult solve_transient(const std::string& netlist, double stop, bool 
     return to_js(r, settings.stop);
 }
 
+JsFourierResult solve_fourier(const std::string& netlist, double stop, bool steady, double frequency) {
+    const komvos::ParseResult parsed = komvos::parse_netlist(netlist);
+    komvos::FourierResult r;
+    if (!parsed.ok()) {
+        r.diagnostics = parsed.errors;
+    } else {
+        komvos::TransientSettings settings;
+        settings.stop = stop;
+        settings.start = steady ? komvos::Start::SteadyState : komvos::Start::InitialConditions;
+        // None of the points leaves for the page, so there can be more of them than in a transient.
+        settings.max_points = 400'000;
+        settings.max_values = 15'000'000;
+        komvos::FourierSettings wanted;
+        wanted.frequency = frequency;
+        r = komvos::solve_fourier(parsed.circuit, settings, wanted);
+    }
+    std::vector<std::vector<komvos::Complex>> volts, amperes;
+    std::vector<double> distortions, errors, shares;
+    const auto take = [&](const std::vector<komvos::Spectrum>& all, std::vector<std::vector<komvos::Complex>>& into) {
+        for (const auto& s : all) {
+            into.push_back(s.harmonics);
+            distortions.push_back(s.distortion);
+            errors.push_back(s.distortion_error);
+            shares.insert(shares.end(), s.errors.begin(), s.errors.end());
+        }
+    };
+    take(r.voltages, volts);
+    take(r.currents, amperes);
+    val out = val::object();
+    out.set("status", std::string(to_string(r.status)));
+    out.set("diagnostics", to_js(r.diagnostics));
+    out.set("fundamental", r.frequency);
+    out.set("from", r.from);
+    out.set("to", r.to);
+    out.set("nodes", to_js(r.nodes));
+    out.set("voltages", to_js(volts));
+    out.set("parts", to_js(r.parts));
+    out.set("currents", to_js(amperes));
+    out.set("errors", to_js(shares));
+    out.set("distortions", to_js(distortions));
+    out.set("distortionErrors", to_js(errors));
+    return JsFourierResult(out);
+}
+
 JsDcResult solve_dc(const std::string& netlist) {
     const komvos::DcResult r = komvos::solve_dc(netlist);
 
@@ -449,6 +495,27 @@ EMSCRIPTEN_BINDINGS(komvos) {
   estimatedError: number;
 })");
     emscripten::function("solveDcSweep(netlist, run)", &solve_dc_sweep);
+
+    // The harmonics of one period of a transient, the last. fundamental is their basic frequency in hertz, and from and
+    // to say which period, in seconds. A signal has one complex number for each multiple of that frequency,
+    // from 0 (its average) on, written as in AcResult. errors has one number for each of those, the voltages first.
+    // distortions and distortionErrors have one for each signal: a share, so 0.01 is 1%, and NaN without a wave.
+    // stop 0 lets the solver choose.
+    emscripten::register_type<JsFourierResult>("FourierResult", R"({
+  status: "solved" | "warning" | "failed";
+  diagnostics: { severity: "error" | "warning"; code: string; message: string; line: number; parts: string[]; nodes: string[] }[];
+  fundamental: number;
+  from: number;
+  to: number;
+  nodes: string[];
+  voltages: Float64Array<ArrayBuffer>;
+  parts: string[];
+  currents: Float64Array<ArrayBuffer>;
+  errors: Float64Array<ArrayBuffer>;
+  distortions: Float64Array<ArrayBuffer>;
+  distortionErrors: Float64Array<ArrayBuffer>;
+})");
+    emscripten::function("solveFourier(netlist, stop, steady, frequency)", &solve_fourier);
 
     // The runs that a .step or .mc line asks for; one without. The functions here take the number of a
     // run, from 0. values holds names.length numbers per run, but none for the first run of .mc, in which

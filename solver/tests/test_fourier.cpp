@@ -159,6 +159,26 @@ TEST_CASE("a wave that has not settled is said to change") {
     CHECK(of(r, "out").distortion_error > 0.01);
 }
 
+TEST_CASE("without a stop time, the run gets as long as the circuit needs") {
+    // The same capacitor. After 10 time constants 5e-5 of its charging is left.
+    const auto parsed = parse_netlist("V1 in 0 SIN(5 1 1k)\nR1 in out 10k\nC1 out 0 1u\n");
+    REQUIRE(parsed.ok());
+    TransientSettings transient;
+    transient.stop = 0.0;
+    transient.start = Start::InitialConditions;
+    FourierSettings settings;
+    settings.frequency = 1e3;
+    const auto r = solve_fourier(parsed.circuit, transient, settings);
+    CHECK(r.status == Status::Solved);
+    CHECK(r.to > 0.05);
+    CHECK(r.to < 2.0);
+    CHECK_THAT(of(r, "out").harmonics[0].real(), WithinAbs(5.0, 1e-3));
+
+    // The wrong frequency never settles, and that must end too.
+    settings.frequency = 700.0;
+    CHECK(solve_fourier(parsed.circuit, transient, settings).status == Status::Warning);
+}
+
 TEST_CASE("the wrong frequency is noticed") {
     const auto r = solve("V1 in 0 SIN(0 1 1k)\nR1 in 0 1k\n.tran 10u 5m\n.four 700\n");
     CHECK(r.status == Status::Warning);

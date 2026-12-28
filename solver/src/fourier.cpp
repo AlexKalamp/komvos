@@ -119,7 +119,9 @@ std::vector<Complex> harmonics_of(const std::vector<double>& times, const std::v
     return out;
 }
 
-FourierResult solve_fourier(const Circuit& circuit, const TransientSettings& transient, const FourierSettings& settings) {
+namespace {
+
+FourierResult solve_until(const Circuit& circuit, const TransientSettings& transient, const FourierSettings& settings) {
     FourierResult out;
     out.frequency = settings.frequency;
     const auto fail = [&](Code code, const std::string& message) {
@@ -199,6 +201,23 @@ FourierResult solve_fourier(const Circuit& circuit, const TransientSettings& tra
                                     "%. Choose a longer stop time, or check the frequency", 0, {}, {}});
     }
     return out;
+}
+
+}  // namespace
+
+FourierResult solve_fourier(const Circuit& circuit, const TransientSettings& transient, const FourierSettings& settings) {
+    if (transient.stop != 0.0 || !(settings.frequency > 0.0)) return solve_until(circuit, transient, settings);
+    TransientSettings own = transient;
+    own.stop = std::max(suggest_stop_time(circuit), 5.0 / settings.frequency);
+    FourierResult best = solve_until(circuit, own, settings);
+    const auto unsettled = [](const FourierResult& r) { return !r.diagnostics.empty() && r.diagnostics.front().code == Code::NotSettled; };
+    for (int longer = 0; longer < 3 && unsettled(best); ++longer) {
+        own.stop *= 4.0;
+        FourierResult next = solve_until(circuit, own, settings);
+        if (next.status == Status::Failed) break;
+        best = std::move(next);
+    }
+    return best;
 }
 
 std::optional<FourierSettings> fourier_settings(const ParseResult& parsed) {

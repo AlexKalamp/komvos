@@ -52,6 +52,7 @@ struct FourierResult {
 
 // Runs the transient analysis twice or more, with short steps over its second half, or the last 50 periods if that is
 // less. Each run has steps half as long as the one before, until the harmonics hold still.
+// A stop time of 0 lets the solver choose: it makes the run longer while the wave still changes from period to period.
 FourierResult solve_fourier(const Circuit& circuit, const TransientSettings& transient, const FourierSettings& settings);
 
 // From the netlist's .four line, if it has one.
