@@ -48,7 +48,16 @@ inline constexpr double negligible_current = 1e-18;  // amperes
 // Op-amp: the output VOLTAGE follows a curve of the input voltage,
 //   V(out) = middle + half tanh(GAIN v / half),   v = V(in+) - V(in-)
 //   middle = (HIGH + LOW) / 2,   half = (HIGH - LOW) / 2
-// so it rises by GAIN volts per volt in the middle and never passes its limits.
+// so it rises by GAIN volts per volt in the middle and never passes its limits. An offset voltage VOS adds to v.
+// With a gain-bandwidth GBW the output takes time. It moves at a speed that depends on how far the input is
+// from u(y), the input that would hold the output y at rest on the curve above:
+//   dy/dt = S(2 pi GBW (v - u(y))),   S(x) = SR tanh(x / SR), or S(x) = x without a slew rate SR
+// For small signals this gives the gain GAIN / (1 + j f GAIN / GBW), and far from rest it moves at SR. At rest
+// it is the curve again, so a DC answer never depends on GBW or SR. Over one time step
+// dy/dt = rate (y - before), see Charging. For given v that leaves one equation in y, whose solution is
+// again an S-shaped curve of v. So an iteration treats a fast and a slow op-amp alike: see OpAmpCurve.
+// Output stage: a resistor ROUT whose current never passes IMAX,
+//   i = IMAX tanh(v / (ROUT IMAX)) + gmin v
 //
 // Charge. Each junction, gate-to-source and gate-to-drain pair holds a charge q(v) that depends only on
 // the voltage across it, and the current dq/dt flows between those two terminals:
@@ -69,7 +78,8 @@ public:
 
     // The voltages that the curves depend on, in netlist order: one per diode
     // (anode to cathode), two per transistor (base to emitter, base to
-    // collector, for a PNP the other way round; gate to source, gate to drain), one per op-amp (in+ to in-).
+    // collector, for a PNP the other way round; gate to source, gate to drain), one per op-amp (in+ to in-) and
+    // one per output stage (inside to outside).
     std::vector<double> voltages(const std::vector<double>& node_volts) const;
     // Where to begin when nothing is known: diodes and base-emitter junctions
     // at the knee of their curve, op-amps in the middle of theirs, MOSFETs just saturated.
@@ -81,6 +91,9 @@ public:
     std::vector<Charge> charges(const std::vector<double>& at) const;
     // Whether voltage i has any charge to go with it.
     bool stores(std::size_t i) const;
+    // Whether voltage i is the input of an op-amp that takes time, and the node of its output.
+    bool lags(std::size_t i) const { return controls_[i].kind == Curve::OpAmp && circuit_.parts[controls_[i].index].model.bandwidth > 0.0; }
+    NodeId output(std::size_t i) const { return circuit_.parts[controls_[i].index].c; }
     // Adds every capacitance at these voltages to the slopes in terms, in farads.
     void add_capacitance(const std::vector<double>& at, Terms& terms) const;
 
@@ -91,11 +104,11 @@ public:
     // explodes or an op-amp swings between its limits for ever. Returns true if
     // any was held back.
     //   turned: by voltage; whether an op-amp has already swung over. All false at first.
-    bool limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned) const;
+    bool limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned, const Terms& terms) const;
 
     std::size_t opamps() const { return static_cast<std::size_t>(std::count_if(controls_.begin(), controls_.end(), [](const Control& c) { return c.kind == Curve::OpAmp; })); }
     // Moves an op-amp to its upper (+1) or lower (-1) limit.
-    void push(std::vector<double>& at, std::size_t part, int side) const;
+    void push(std::vector<double>& at, std::size_t part, int side, const Terms& terms) const;
 
     struct Mismatch {
         bool within = false;            // every current within the tolerance
@@ -115,7 +128,9 @@ public:
 
 private:
     // An op-amp's output for an input of v volts, all the way or part of it: see Terms.
-    static double opamp_output(const Part& p, double v, const Terms& terms);
+    static double opamp_output(const Part& p, double curve, const Terms& terms);
+    // How far op-amp i is through a time step, or null at rest.
+    const Charging* lag(std::size_t i, const Terms& terms) const { return !terms.charging.empty() && lags(i) ? &terms.charging[i] : nullptr; }
 
     // The current that charges voltage i when it is v, with its slope and possible rounding.
     struct ChargingCurrent {
@@ -124,15 +139,15 @@ private:
     ChargingCurrent charging(std::size_t i, double v, const Terms& terms) const;
     Charge charge(std::size_t i, double v) const;
 
-    enum class Curve { Junction, Gate, OpAmp };
+    enum class Curve { Junction, Gate, OpAmp, Stage };
     struct Control {
         std::string part;
         std::size_t index;  // of the part
         Curve kind;
         NodeId plus, minus;
-        double scale;             // volts: N Vt for a junction, half / GAIN for an op-amp; +1 or -1 for an NMOS or PMOS
+        double scale;             // volts: N Vt for a junction, half / GAIN for an op-amp, ROUT IMAX for an output stage; +1 or -1 for an NMOS or PMOS
         double saturation = 0.0;  // the rest is for junctions: amperes
-        double knee = 0.0;        // volts; where the curve bends most. A MOSFET's threshold
+        double knee = 0.0;        // volts; where the curve bends most. A MOSFET's threshold. The middle of an op-amp's curve
         bool starts_on = false;
         double transit = 0.0;  // charge: see Model. A gate has a capacitance that never changes
         Depletion depletion{};

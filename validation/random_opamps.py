@@ -2,7 +2,8 @@
 """Tries Komvos on randomly wired op-amp circuits.
 
 Needs ngspice. The circuits follow from the seeds, so a run can be repeated.
-Usage: python3 validation/random_opamps.py [HOW_MANY]
+Usage: python3 validation/random_opamps.py [HOW_MANY] [--real]
+--real: with random gain-bandwidth, slew rate, output resistance, current limit and offset.
 Prints every circuit with a problem. Exits with 1 if an answer is wrong or a chain is
 refused. A refused tangle is only counted: Komvos said that it found no solution.
 
@@ -28,7 +29,7 @@ from make_reference import OPTIONS, ngspice_version
 from make_reference import read_raw as read_point
 from make_transient_reference import OPTIONS as TRANSIENT_OPTIONS
 from make_transient_reference import read_raw as read_waves
-from ngspice_deck import current_name, for_ngspice
+from ngspice_deck import current_name, for_ngspice, is_added
 from validate_transient import JUMP_WINDOW, NGSPICE_LIMIT, nearest
 
 KOMVOS = Path(os.environ.get("KOMVOS", Path(__file__).resolve().parent.parent / "build" / "komvos")).resolve()
@@ -50,7 +51,27 @@ def ngspice(circuit, options, command, read):
             return None
 
 
-def tangle(seed):
+def real_numbers(pick):
+    """What a real op-amp falls short of. Some are left out."""
+    out = {}
+    if pick.random() < 0.8:
+        out["GBW"] = 10 ** pick.uniform(5.5, 7)
+        if pick.random() < 0.8:
+            out["SR"] = 10 ** pick.uniform(5.3, 7.3)
+    if pick.random() < 0.8:
+        out["ROUT"] = 10 ** pick.uniform(1, 2.5)
+        if pick.random() < 0.8:
+            out["IMAX"] = 10 ** pick.uniform(-2.3, -1)
+    if pick.random() < 0.8:
+        out["VOS"] = pick.uniform(-5e-3, 5e-3)
+    return {name: float(f"{number:.4g}") for name, number in out.items()}
+
+
+def written(numbers):
+    return "".join(f" {name}={number:g}" for name, number in numbers.items())
+
+
+def tangle(seed, real=False):
     pick = random.Random(seed)
     count = pick.randint(1, 4)
     outputs, inner = [f"o{k}" for k in range(count)], [f"n{k}" for k in range(pick.randint(2, 6))]
@@ -70,14 +91,15 @@ def tangle(seed):
     amplifiers = [(f"X{k}", *pick.sample([n for n in nodes if n != "0"], 2), out) for k, out in enumerate(outputs)]
     text = "".join(f"{name} {a} {b} {'DX' if value is None else f'{value:.6g}'}\n" for name, a, b, value in parts)
     text += "".join(f"{' '.join(x)} amp\n" for x in amplifiers)
-    text += f"{MODELS}.model amp OPAMP(GAIN={gain:.6g} LOW={low} HIGH={high})\n"
-    return text, parts, amplifiers, (float(f"{gain:.6g}"), low, high)
+    text += f"{MODELS}.model amp OPAMP(GAIN={gain:.6g} LOW={low} HIGH={high}{written(numbers := real_numbers(pick) if real else {})})\n"
+    return text, parts, amplifiers, (float(f"{gain:.6g}"), low, high, numbers)
 
 
 def error_in_equations(result, parts, amplifiers, model):
     """The largest current or voltage by which the answer misses the circuit's equations."""
     v = {"0": 0.0, **result["voltages"]}
-    gain, low, high = model
+    gain, low, high, numbers = model
+    ohms, most = numbers.get("ROUT", 0.0), numbers.get("IMAX", 0.0)
     middle, half = (high + low) / 2, (high - low) / 2
     left = dict.fromkeys(v, 0.0)
     worst = 0.0
@@ -92,15 +114,19 @@ def error_in_equations(result, parts, amplifiers, model):
         left[a] += i
         left[b] -= i
     for name, plus, minus, out in amplifiers:
-        wanted = middle + half * tanh(gain * (v[plus] - v[minus]) / half)
-        worst = max(worst, abs(v[out] - wanted))
+        wanted = middle + half * tanh(gain * (v[plus] - v[minus] + numbers.get("VOS", 0.0)) / half)
+        if most:
+            drop = wanted - v[out]
+            worst = max(worst, 1e3 * abs(result["currents"][name] + most * tanh(drop / ohms / most) + 1e-12 * drop))
+        else:
+            worst = max(worst, abs(v[out] - ohms * result["currents"][name] - wanted))
         left[out] += result["currents"][name]
     del left["0"]
     return max(worst, *(1e3 * abs(i) for i in left.values()))  # 1 mA counts as 1 V
 
 
-def check_point(seed):
-    circuit, *details = tangle(seed)
+def check_point(seed, real=False):
+    circuit, *details = tangle(seed, real)
     result = komvos(circuit)
     codes = {d["code"] for d in result["diagnostics"]}
     if "unrealistic" in codes:
@@ -130,7 +156,7 @@ STAGES = {
 }
 
 
-def chain(seed):
+def chain(seed, real=False):
     pick = random.Random(seed)
     stop = 3e-3
     source = pick.choice(["SIN(0.5 1 1k)", "SIN(-0.2 0.5 2k)", "PULSE(-1 1 0.1m 0.2m 0.3m 0.2m 1m)"])
@@ -138,20 +164,32 @@ def chain(seed):
     for k in range(pick.randint(2, 4)):
         stages.append(pick.choice(list(STAGES)))
         text += STAGES[stages[-1]].format(k=k, a=f"s{k}", b=f"s{k + 1}", r=f"{10 ** pick.uniform(3, 4.3):.4g}", c=f"{10 ** pick.uniform(-8.5, -7):.4g}")
-    return f"* {', '.join(stages)}\n{text}{MODELS}.model amp OPAMP(GAIN=100k LOW=-12 HIGH=12)\n", stop
+    return f"* {', '.join(stages)}\n{text}{MODELS}.model amp OPAMP(GAIN=100k LOW=-12 HIGH=12{written(real_numbers(pick)) if real else ''})\n", stop
 
 
-def check_waves(seed):
-    circuit, stop = chain(seed)
-    result = komvos(f"{circuit}.tran 3u {stop:g}\n")
+def check_real_point(seed):
+    return check_point(seed, True)
+
+
+def check_real_waves(seed):
+    return check_waves(seed, True)
+
+
+def check_waves(seed, real=False):
+    circuit, stop = chain(seed, real)
+    # ngspice often begins real op-amps on the move, before they have come to rest. So start those at 0 V.
+    uic = " uic" if real else ""
+    result = komvos(f"{circuit}.tran 3u {stop:g}{uic}\n")
     if result["status"] == "failed":
         return "refused", f"{result['diagnostics'][0]['message']}\n{circuit}"
-    waves = ngspice(circuit, TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:g} 0 {stop / 30000:g}", read_waves)
+    waves = ngspice(circuit, TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:g} 0 {stop / (60000 if real else 30000):g}{uic}", read_waves)
     if waves is None or waves["time"][-1] < 0.999 * stop:
         return "not compared because ngspice did not finish", None
     times, worst = waves.pop("time"), (0.0, "")
     currents = {name.lower(): value for name, value in result["currents"].items()}
     for name, theirs in waves.items():
+        if is_added(name):
+            continue
         part = current_name(name)
         mine = currents[part] if part else result["voltages"][name.removeprefix("v(").removesuffix(")")]
         spread = max(theirs) - min(theirs)
@@ -166,9 +204,14 @@ def check_waves(seed):
 
 
 def main():
-    count = int(sys.argv[1]) if len(sys.argv) > 1 else 400
+    real = "--real" in sys.argv
+    numbers = [a for a in sys.argv[1:] if a != "--real"]
+    count = int(numbers[0]) if numbers else 400
     ok, summary = True, []
-    for title, check, how_many in (("DC", check_point, count), ("transient", check_waves, count // 2)):
+    checks = (("DC", check_point, count), ("transient", check_waves, count // 2))
+    if real:
+        checks = (("DC", check_real_point, count), ("transient", check_real_waves, count // 2))
+    for title, check, how_many in checks:
         with ProcessPoolExecutor(6) as pool:
             results = list(pool.map(check, range(how_many)))
         for verdict, problem in results:
@@ -177,7 +220,7 @@ def main():
                 print(f"{verdict}: {problem}")
         verdicts = [r[0] for r in results]
         summary.append(f"{how_many} {title} circuits: " + ", ".join(f"{verdicts.count(v)} {v}" for v in sorted(set(verdicts))))
-    print(f"Random op-amp circuits against ngspice {ngspice_version()}")
+    print(f"Random {'real ' if real else ''}op-amp circuits against ngspice {ngspice_version()}")
     print("\n".join(summary))
     return 0 if ok else 1
 

@@ -16,7 +16,7 @@ namespace komvos {
 
 // What each part does during one solution, as a straight line. Entries are in
 // netlist order. With v = V(a) - V(b) and i flowing from a to b:
-//   resistor, capacitor (*), current source, diode:  i = slope * (v - start) + offset
+//   resistor, capacitor (*), current source, diode, output stage:  i = slope * (v - start) + offset
 //   inductor, switch, voltage source, logic output:  v = slope * (i - start) + offset
 //   op-amp:                                 V(c) = slope * (v - start) + offset
 // (*) or the second form: see Mna.
@@ -40,13 +40,14 @@ struct TransistorLineOf {
 using TransistorLine = TransistorLineOf<double>;
 using ComplexTransistorLine = TransistorLineOf<Complex>;
 
-// How the charge q(v) of one junction or gate changes over a time step, which gives a current
+// How something that takes time, y, changes over a time step:  dy/dt = rate * (y - before).
+// For the charge q(v) of one junction or gate this gives a current
 //   i = rate * (q(v) - before)
 // Backward Euler has rate = 1 / step, and before is the charge at the start of the step. For the
 // second-order method, see Simulation::charging() in transient.cpp.
 struct Charging {
     double rate = 0.0;    // per second
-    double before = 0.0;  // coulombs
+    double before = 0.0;  // coulombs, or volts for the output of an op-amp with a GBW
 };
 
 struct Terms {
@@ -195,7 +196,7 @@ private:
 };
 
 // Parts that follow a curve, so that the circuit needs Newton's method.
-inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || is_transistor(p) || p.kind == PartKind::OpAmp; }
+inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || is_transistor(p) || p.kind == PartKind::OpAmp || p.kind == PartKind::OutputStage; }
 inline bool has_curves(const Circuit& circuit) { return std::any_of(circuit.parts.begin(), circuit.parts.end(), is_curved); }
 
 inline bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }

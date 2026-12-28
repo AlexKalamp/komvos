@@ -10,7 +10,7 @@ namespace {
 
 // Parts whose line passes through a known point close to the solution, so that
 // only the change matters and not the size of the voltages.
-bool follows_change(const Part& p) { return p.kind == PartKind::Capacitor || p.kind == PartKind::Diode; }
+bool follows_change(const Part& p) { return p.kind == PartKind::Capacitor || p.kind == PartKind::Diode || p.kind == PartKind::OutputStage; }
 
 
 }  // namespace
@@ -376,7 +376,7 @@ Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vec
         } else if (follows_change(p) && !has_branch(p)) {
             size += std::abs(terms.offset[k]);
             // A tangent touches its curve at start, away from the guess.
-            part_noise = terms.slope[k] * (volts_change + (p.kind == PartKind::Diode ? std::abs(terms.start[k]) : 0.0));
+            part_noise = terms.slope[k] * (volts_change + (p.kind == PartKind::Capacitor ? 0.0 : std::abs(terms.start[k])));
         }
         const auto [from, to] = current_path(p);
         net[from] += amperes;

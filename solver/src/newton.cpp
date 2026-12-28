@@ -87,7 +87,7 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         before = solution.volts;
 
         std::vector<double> wanted = devices_.voltages(solution.volts);
-        const bool held_back = settings_.limit_junctions && devices_.limit(at, wanted, turned);
+        const bool held_back = settings_.limit_junctions && devices_.limit(at, wanted, turned, terms);
         if (record) {
             const double gap = devices_.mismatch(mna_, solution, at, terms, settings_.device_tolerance).largest;
             record->push_back({{solution.volts.begin() + 1, solution.volts.end()}, change_now, gap, held_back, used});
@@ -170,7 +170,7 @@ bool Newton::converge(const Terms& base, const std::vector<double>& guess, const
         const std::vector<double> balanced = devices_.voltages(solution.volts);
         const auto push = [&](int side) {
             std::vector<double> pushed = balanced;
-            devices_.push(pushed, group.front(), side);
+            devices_.push(pushed, group.front(), side, base);
             return iterate(base, guess, pushed) && unstable() != group;
         };
         if (!push(+1) && !push(-1)) break;

@@ -5,7 +5,7 @@ the textbook solution of the circuit's differential equation. Currents flow
 from a part's first node to its second, as in SPICE.
 """
 
-from math import atan2, atanh, cos, exp, expm1, log, log1p, pi, sin, sqrt, tanh
+from math import asinh, atan2, atanh, cos, exp, expm1, log, log1p, pi, sin, sqrt, tanh
 
 from exact import THERMAL
 
@@ -250,6 +250,44 @@ def timer_astable(t):
             {"V1": -(i1 + vcc / 15e3 + out / 1e3), "R1": i1, "R2": i, "C1": i, "R3": out / 1e3})
 
 
+def ramp_then_flat(t, high):
+    """A PULSE that rises in 1 ns after 1 us."""
+    return high * min(max((t - 1e-6) / 1e-9, 0.0), 1.0)
+
+
+def opamp_small_step(t):
+    # A first-order lag behind the pulse: w (vin - out) = dout/dt, with a rise in 1 ns.
+    w = 2 * pi * 1e6
+    vin = 0.01 if t <= 9.001e-6 else 0.0
+    if t <= 1e-6:
+        vin = out = 0.0
+    elif t <= 1.001e-6:
+        vin = ramp_then_flat(t, 0.01)
+        out = vin + 1e7 / w * expm1(-w * (t - 1e-6))
+    else:
+        out = 0.01 + 1e7 / w * expm1(-w * 1e-9) * exp(-w * (t - 1.001e-6))
+    if t > 9.001e-6:
+        # Down again, from 9.001 us to 9.002 us.
+        s = min(t - 9.001e-6, 1e-9)
+        vin = 0.01 - 1e7 * s
+        out = vin - 1e7 / w * expm1(-w * s)
+        if t > 9.002e-6:
+            out *= exp(-w * (t - 9.002e-6))
+    return {"in": vin, "out": out}, {"V1": 0.0, "RL": out / 1e4, "X1": -out / 1e4}
+
+
+def opamp_slew_step(t):
+    # With e the distance to go, de/dt = -SR tanh(w e / SR), so sinh(w e / SR) shrinks as exp(-w t).
+    # During the 1 ns of the edge the output is a whole step behind and already climbs at SR, half of it on average.
+    w, slew = 2 * pi * 1e6, 5e5
+    vin = ramp_then_flat(t, 10.0)
+    if t <= 1.001e-6:
+        return {"in": vin, "out": 0.0}, {"V1": 0.0, "RL": 0.0, "X1": 0.0}
+    log_sinh = w * 10 / slew - log(2) - w * (t - 1.001e-6)
+    left = slew / w * (log_sinh + log(2) if log_sinh > 30 else asinh(exp(log_sinh)))
+    return {"in": vin, "out": 10 - left}, {"V1": 0.0, "RL": (10 - left) / 1e4, "X1": -(10 - left) / 1e4}
+
+
 EXACT = {
     "01-rc-charging": rc_charging,
     "02-rl-rise": rl_rise,
@@ -274,5 +312,7 @@ EXACT = {
     "52-transformer-step": transformer_step,
     "68-schmitt-oscillator": schmitt_oscillator,
     "74-555-astable": timer_astable,
+    "80-opamp-small-step": opamp_small_step,
+    "81-opamp-slew-step": opamp_slew_step,
     # 09, 10 and the other diodes and transistors have no formula here: compared with ngspice only.
 }

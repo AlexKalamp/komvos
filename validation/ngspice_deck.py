@@ -2,7 +2,8 @@
 
 Everything but op-amps and one MOSFET setting is the same in both. ngspice has no op-amp of its own, so
 each OPAMP model becomes a subcircuit holding one voltage source that follows
-the formula in solver/src/devices.hpp. The output's current is then the current
+the formula in solver/src/devices.hpp. One with a gain-bandwidth gets a capacitor too, and one with an output
+resistance or current limit what lies behind that source: see op_amp. The output's current is then the current
 of that source, with the same sign as ours: positive into the output.
 
 A MOSFET in ngspice contains a diode between body and drain. Ours does not, so
@@ -222,9 +223,7 @@ def for_ngspice(text, edge=1e-9):
     def subcircuit(match):
         numbers = {"gain": 1e6, "low": -15.0, "high": 15.0}
         numbers |= {key.lower(): value(v) for key, v in re.findall(r"(\w+)\s*=\s*(\S+)", match[2])}
-        middle, half = (numbers["high"] + numbers["low"]) / 2, (numbers["high"] - numbers["low"]) / 2
-        return (f".subckt {match[1]} p n out\n"
-                f"B1 out 0 V = {middle!r} + {half!r} * tanh({numbers['gain'] / half!r} * (V(p) - V(n)))\n.ends")
+        return op_amp(match[1], **numbers)
 
     text = re.sub(r"(?im)^(\.model\s+\w+\s+[NP]MOS\s*\([^)]*)\)", r"\1 IS=0)", text)
     charged = r"(?im)^(\.model\s+\w+\s+[NP]MOS\s*\([^)]*)\bCG([SD])\s*="
@@ -235,6 +234,31 @@ def for_ngspice(text, edge=1e-9):
     text = re.sub(r"(?im)^(L\w+)\s+(\w+)\s+(\w+)\s+(\S+)(\s+IC=\S+)?\s+RS=(\S+)", r"\1 \2 \1_added \4\5\nR\1_added \1_added \3 \6", text)
     text = re.sub(r"(?im)^(S\w+)\s+(\w+)\s+(\w+)\s+(OPEN|CLOSED)\b(.*)$", switch, text)
     return re.sub(r"(?im)^\.model\s+(\w+)\s+OPAMP\s*\(([^)]*)\)\s*$", subcircuit, text)
+
+
+def op_amp(name, gain, low, high, vos=0.0, gbw=0.0, sr=0.0, rout=0.0, imax=0.0):
+    """Our op-amp as a subcircuit. Its current is that of B1, so B1 always drives it."""
+    middle, half = (high + low) / 2, (high - low) / 2
+    u = f"(V(p) - V(n) + {vos!r})" if vos else "(V(p) - V(n))"
+    inside = "inside_added" if rout else "out"
+    lines = [f".subckt {name} p n out"]
+    if gbw:
+        # The voltage on C1 is the output. It moves until the input is the one that would hold it. Close to a limit
+        # that input grows without end, which ngspice cannot follow, so a steep straight line takes over. With
+        # it, 1 V too much at the input moves C1 1 mV past the limit, and B1 cuts that off.
+        held = (f"({half / gain!r} * atanh(min(max((V(y_added) - {middle!r}) / {half!r}, -0.999999999), 0.999999999))"
+                f" + 1e3 * (max(V(y_added) - {high!r}, 0) + min(V(y_added) - {low!r}, 0)))")
+        speed = f"{2 * math.pi * gbw!r} * ({u} - {held})"
+        if sr:
+            speed = f"{sr!r} * tanh({2 * math.pi * gbw / sr!r} * ({u} - {held}))"
+        lines += [f"B2 0 y_added I = 1e-9 * {speed}", f"C1 y_added 0 1n IC={min(max(0.0, low), high)!r}", f"B1 {inside} 0 V = min(max(V(y_added), {low!r}), {high!r})"]
+    else:
+        lines.append(f"B1 {inside} 0 V = {middle!r} + {half!r} * tanh({gain / half!r} * {u})")
+    if imax:
+        lines.append(f"B3 {inside} out I = {imax!r} * tanh(V({inside}, out) / {rout * imax!r})")
+    elif rout:
+        lines.append(f"R1 {inside} out {rout!r}")
+    return "\n".join([*lines, ".ends"])
 
 
 def switch(match):

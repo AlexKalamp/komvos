@@ -165,7 +165,7 @@ private:
 
     // .model name type(key=value key=value), where the brackets are optional.
     void read_model(std::string_view line) {
-        const std::string form = "expected '.model name D(IS=value N=value ...)', '.model name NPN(IS=value BF=value BR=value ...)', '.model name NMOS(VTO=value KP=value LAMBDA=value ...)', the same with PNP or PMOS, '.model name OPAMP(GAIN=value LOW=value HIGH=value)', or '.model name NAND(VDD=value ROUT=value TD=value)' and the same for other logic";
+        const std::string form = "expected '.model name D(IS=value N=value ...)', '.model name NPN(IS=value BF=value BR=value ...)', '.model name NMOS(VTO=value KP=value LAMBDA=value ...)', the same with PNP or PMOS, '.model name OPAMP(GAIN=value LOW=value HIGH=value ...)', or '.model name NAND(VDD=value ROUT=value TD=value)' and the same for other logic";
         const auto words = split(line);
         if (words.size() < 2 || !is_name(words[1])) return error(Code::Syntax, ".model: " + form);
         const std::string name(words[1]);
@@ -229,7 +229,10 @@ private:
             : mosfet ? std::vector<Parameter>{{"VTO", &v.threshold, Allowed::Any}, {"KP", &v.transconductance, Allowed::Positive},
                                               {"LAMBDA", &v.modulation, Allowed::NotNegative},
                                               {"CGS", &v.gate_source, Allowed::NotNegative}, {"CGD", &v.gate_drain, Allowed::NotNegative}}
-                     : std::vector<Parameter>{{"GAIN", &v.gain, Allowed::Positive}, {"LOW", &v.low, Allowed::Any}, {"HIGH", &v.high, Allowed::Any}};
+                     : std::vector<Parameter>{{"GAIN", &v.gain, Allowed::Positive}, {"LOW", &v.low, Allowed::Any}, {"HIGH", &v.high, Allowed::Any},
+                                              {"GBW", &v.bandwidth, Allowed::Positive}, {"SR", &v.slew, Allowed::Positive},
+                                              {"ROUT", &model.resistance, Allowed::NotNegative}, {"IMAX", &v.most_current, Allowed::Positive},
+                                              {"VOS", &v.offset, Allowed::Any}};
         if (tokens.size() % 3 != 0) return error(Code::Syntax, "model " + name + ": " + form);
         for (std::size_t i = 3; i < tokens.size(); i += 3) {
             if (tokens[i + 1] != "=") return error(Code::Syntax, "model " + name + ": " + form);
@@ -250,6 +253,8 @@ private:
         }
         if (opamp && !(model.values.low < model.values.high))
             error(Code::InvalidValue, "model " + name + ": LOW must be below HIGH; left out, they are -15 and 15");
+        if (v.slew > 0.0 && v.bandwidth == 0.0) error(Code::InvalidValue, "model " + name + ": SR needs GBW, the gain-bandwidth, as well");
+        if (v.most_current > 0.0 && model.resistance == 0.0) error(Code::InvalidValue, "model " + name + ": IMAX needs ROUT, the output resistance, as well");
     }
 
     // After the last line, because a model may come after the parts that use it.
@@ -398,14 +403,21 @@ private:
     void add_series_resistance() {
         Circuit& circuit = result_.circuit;
         for (const auto& [index, ohms] : series_) {
+            // Behind the cathode of a diode, the second end of a coil or the output of an op-amp.
+            Part& part = circuit.parts[index];
+            NodeId& end = part.kind == PartKind::OpAmp ? part.c : part.b;
             Part resistor;
-            resistor.name = circuit.parts[index].name + ".rs";
-            resistor.line = circuit.parts[index].line;
+            resistor.name = part.name + ".rs";
+            resistor.line = part.line;
             resistor.value = ohms;
             resistor.a = circuit.nodes.size();
-            resistor.b = circuit.parts[index].b;
+            resistor.b = end;
+            if (part.model.most_current > 0.0) {
+                resistor.kind = PartKind::OutputStage;
+                resistor.model.most_current = part.model.most_current;
+            }
             circuit.nodes.push_back(resistor.name);
-            circuit.parts[index].b = resistor.a;
+            end = resistor.a;
             circuit.parts.push_back(std::move(resistor));
         }
     }

@@ -211,6 +211,46 @@ def negative_resistance():
     return {"in": D(1), "a": a, "n": n, "out": out}, {"V1": -(1 - a) / 1000, "X1": (a + n - 2 * out) / 1000}
 
 
+def tanh(x):
+    fall = (-2 * abs(x)).exp()
+    size = (1 - fall) / (1 + fall)
+    return size if x > 0 else -size
+
+
+def opamp_offset():
+    model = {"gain": "2e5", "low": -14, "high": 14}
+    out = opamp(root(lambda d: opamp(d, **model) - 101 * (D("0.012") - d), -1, 1), **model)
+    return {"in": D("0.01"), "n": out / 101, "out": out}, {"V1": D(0), "X1": -out / 101000}
+
+
+def opamp_output_resistance():
+    out = opamp(D(1), gain="1e5", low=-12, high=12) * 3 / 4
+    return {"in": D(1), "out": out}, {"V1": D(0), "X1": -out / 300}
+
+
+def opamp_overloaded():
+    # The op-amp cannot reach its -10 V, so its inside is at the lower limit and pulls 20 mA at most.
+    def missing(out):
+        v = opamp((-out - 10) / 11, gain="2e5", low=-14, high=14) - out
+        return -(D("0.02") * tanh(v / D("1.5")) + D("1e-12") * v) + out / 100 + (out - 1) / 11000
+
+    out = root(missing, -9, 0)
+    n = (10 + out) / 11
+    return {"in": D(1), "n": n, "out": out}, {"V1": -(1 - n) / 1000, "X1": -out / 100 + (n - out) / 10000}
+
+
+def opamp_drives_led():
+    def current(out):
+        v = D(10) - out
+        return D("0.025") * tanh(v / D("2.5")) + D("1e-12") * v
+
+    def led(v):
+        return D("1e-18") * ((v / (D("1.9") * THERMAL)).exp() - 1) + D("1e-12") * v
+
+    out = root(lambda v: led(v) - current(v), 0, 5)
+    return {"in": D(3), "ref": D(2), "out": out}, {"V1": D(0), "V2": D(0), "X1": -current(out)}
+
+
 def nmos(vgs, vds, vto, kp, modulation=0):
     """The square law: current into the drain, with the 1e-12 S leak from drain to source."""
     if vds < 0:
@@ -405,4 +445,8 @@ EXACT = {
     "67-transformer-dc": transformer_dc,
     # 11-resistor-grid, 31-instrumentation-amplifier, 45, 48, 49 and the NPN and PNP transistors have no formula here: compared with
     # ngspice only. Tests in solver/tests check the transistor equations.
+    "71-opamp-offset": opamp_offset,
+    "72-opamp-output-resistance": opamp_output_resistance,
+    "73-opamp-overloaded": opamp_overloaded,
+    "74-opamp-drives-led": opamp_drives_led,
 }

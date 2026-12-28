@@ -114,7 +114,13 @@ std::vector<Complex> SmallSignal::slopes(double frequency, bool capacitor_branch
             case PartKind::Capacitor: out.push_back(capacitor_branches ? Complex(0.0, -1.0 / (w * p.value)) : Complex(0.0, w * p.value)); break;
             case PartKind::Inductor: out.emplace_back(0.0, w * p.value); break;
             case PartKind::Diode: out.emplace_back(curve_slopes_[k], w * diode_capacitances_[k]); break;
-            case PartKind::OpAmp: out.emplace_back(curve_slopes_[k]); break;
+            case PartKind::OpAmp: {
+                // Its output lags behind: see Devices.
+                const double lag = p.model.bandwidth > 0.0 ? frequency / p.model.bandwidth : 0.0;
+                out.push_back(curve_slopes_[k] / Complex(1.0, curve_slopes_[k] * lag));
+                break;
+            }
+            case PartKind::OutputStage: out.emplace_back(curve_slopes_[k]); break;
             default: out.emplace_back(0.0);
         }
     }

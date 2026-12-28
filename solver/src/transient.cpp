@@ -25,13 +25,15 @@ namespace {
 //   capacitor:  dv/dt = i / C        inductor:  di/dt = v / L
 // so one description serves for both. Coils on one core share theirs: v = L di/dt with a matrix L, see
 // CoilGroup. A junction or MOSFET gate that holds charge
-// remembers that charge, whose rate of change is simply its current: dq/dt = i.
+// remembers that charge, whose rate of change is simply its current: dq/dt = i. An op-amp with a
+// gain-bandwidth remembers its output voltage: see Devices.
 struct Memory {
-    std::size_t part;     // index in Circuit::parts; for a charge, of its voltage in Devices
-    double value;         // farads or henries; 1 for a charge
-    enum Kind { Capacitor, Inductor, Charge } kind;
+    std::size_t part;     // index in Circuit::parts; for a charge or output, of its voltage in Devices
+    double value;         // farads or henries; 1 for a charge or output
+    enum Kind { Capacitor, Inductor, Charge, Output } kind;
     double state = 0.0;   // volts, amperes or coulombs
     double rate = 0.0;    // change per second
+    bool in_devices() const { return kind == Charge || kind == Output; }
 };
 
 struct Point {
@@ -81,7 +83,14 @@ public:
         // Charge follows the voltage, so without a starting value it is that of 0 V: none.
         for (std::size_t i = 0; i < newton_.devices().size(); ++i)
             if (newton_.devices().stores(i)) memories_.push_back({i, 1.0, Memory::Charge});
-        if (std::any_of(memories_.begin(), memories_.end(), [](const Memory& m) { return m.kind == Memory::Charge; }))
+        // An output starts at 0 V too, or as near to it as its limits allow.
+        std::size_t control = 0;
+        for (const Part& p : circuit.parts) {
+            if (!is_curved(p)) continue;
+            if (newton_.devices().lags(control)) memories_.push_back({control, 1.0, Memory::Output, std::clamp(0.0, p.model.low, p.model.high)});
+            control += is_transistor(p) ? 2 : 1;
+        }
+        if (std::any_of(memories_.begin(), memories_.end(), [](const Memory& m) { return m.in_devices(); }))
             terms_.charging.resize(newton_.devices().size());
         // Known before the first step, and needed there: a sine starts at zero.
         for (const Part& p : circuit.parts)
@@ -255,7 +264,7 @@ private:
 
     // A junction's charge can settle in picoseconds, while the step is a microsecond. The
     // trapezoidal method then makes its current swing from + to - at every step for ever. So where
-    // capacitors use that method, charges use BDF2 (Gear's second-order method), under which such a swing dies out.
+    // capacitors use that method, charges and the outputs of op-amps use BDF2 (Gear's second-order method), under which such a swing dies out.
     // It puts a parabola through the last two charges and the new one, and takes its slope at the
     // new time. With r = h / previous step:
     //   h dq/dt = (1 + 2r) / (1 + r) q' - (1 + r) q + r^2 / (1 + r) q_previous
@@ -282,7 +291,7 @@ private:
         const bool trapezoidal = method == Method::Trapezoidal;
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Memory& m = memories_[i];
-            if (m.kind == Memory::Charge) {
+            if (m.in_devices()) {
                 terms_.charging[m.part] = charging(i, h, method);
                 continue;
             }
@@ -391,7 +400,7 @@ private:
         next_.rates.clear();
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Memory& m = memories_[i];
-            if (m.kind == Memory::Charge) {
+            if (m.in_devices()) {
                 const Charging& c = terms_.charging[m.part];
                 next_.rates.push_back(c.rate * (next_.states[i] - c.before));
                 continue;
@@ -410,7 +419,7 @@ private:
 
     // Where the memory of a capacitor or coil is.
     std::size_t memory_of(std::size_t part) const {
-        const auto it = std::find_if(memories_.begin(), memories_.end(), [&](const Memory& m) { return m.kind != Memory::Charge && m.part == part; });
+        const auto it = std::find_if(memories_.begin(), memories_.end(), [&](const Memory& m) { return !m.in_devices() && m.part == part; });
         return static_cast<std::size_t>(it - memories_.begin());
     }
 
@@ -423,6 +432,10 @@ private:
         for (const Memory& m : memories_) {
             if (m.kind == Memory::Charge) {
                 next_.states.push_back(charges_[m.part].coulombs);
+                continue;
+            }
+            if (m.kind == Memory::Output) {
+                next_.states.push_back(solution_.volts[newton_.devices().output(m.part)]);
                 continue;
             }
             const Part& p = circuit_.parts[m.part];
@@ -716,15 +729,17 @@ private:
                 error = h * h * h / 6.0 * std::abs(second_difference(p1.time, p1.rates[i], last.time, last.rates[i], next_.time, next_.rates[i]));
             }
             // See TransientSettings::step_tolerance.
-            if (memories_[i].kind == Memory::Charge) {
+            if (memories_[i].in_devices()) {
                 if (method == Method::Trapezoidal && history_.size() >= 2) {
                     const double r = h / (last.time - history_[history_.size() - 2].time);
                     error *= 2.0 * (1.0 + r) * (1.0 + r) / (r * (1.0 + 2.0 * r));
                 }
+            }
+            if (memories_[i].kind == Memory::Charge) {
                 worst = std::max(worst, error / charge_allowance(i));
                 continue;
             }
-            const bool capacitor = memories_[i].kind == Memory::Capacitor;
+            const bool capacitor = memories_[i].kind != Memory::Inductor;  // or an output: volts
             const double floor = 1e-4 * (capacitor ? largest_voltage_ : largest_current_);
             const double size = std::max({peaks_[i], std::abs(next_.states[i]), floor});
             worst = std::max(worst, error / (tolerance * size + (capacitor ? 1e-9 : 1e-12)));
@@ -847,7 +862,7 @@ private:
             if (memories_[i].kind == Memory::Charge) shared += jumps[i];
         for (std::size_t i = 0; i < memories_.size(); ++i) {
             const Memory& m = memories_[i];
-            if (m.kind == Memory::Charge) continue;  // too small to matter
+            if (m.in_devices()) continue;  // too small to matter, or unable to jump
             const bool capacitor = m.kind == Memory::Capacitor;
             const double size = std::max(peaks_.empty() ? std::abs(m.state) : peaks_[i], 1e-3 * (capacitor ? largest_voltage_ : largest_current_));
             const double dust = capacitor ? dust_scale : 1e-9;

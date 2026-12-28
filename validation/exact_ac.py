@@ -361,6 +361,50 @@ def switched_filter(f):
             {"V1": -i, "R1": i, "C1": y1 * out, "S1": y2 * out, "C2": y2 * out, "S2": y3 * out, "C3": y3 * out})
 
 
+def open_loop(f, gain, gbw):
+    """An op-amp whose gain falls from GAIN, along gbw / f."""
+    return gain / (1 + 1j * f * gain / gbw)
+
+
+def opamp_bandwidth(f):
+    a = open_loop(f, 2e5, 1e6)
+    out = a / (1 + a / 100)
+    return {"in": 1, "n": out / 100, "out": out}, {"V1": 0, "R1": out / 1e5, "R2": -out / 1e5, "X1": -out / 1e5}
+
+
+def real_integrator(f):
+    a, y = open_loop(f, 1e5, 1e6), 2j * pi * f * 1e-9
+    n = 1e-4 / (1e-4 + y * (1 + a))
+    i = (1 - n) / 1e4
+    return {"in": 1, "n": n, "out": -a * n}, {"V1": -i, "R1": i, "C1": i, "X1": i}
+
+
+def sallen_key_slow(f):
+    s, a0 = 2j * pi * f, open_loop(f, 2e5, 1e6)
+    # From p = 1 backwards. inside = a0 (p - out), and (inside - out) / 75 + (a - out) s C1 = 0.
+    p, i2 = 1, s * 225e-12
+    a = p + 1e4 * i2
+    c = s * 450e-12
+    out = (a0 * p / 75 + a * c) / ((1 + a0) / 75 + c)
+    ic = (a - out) * c
+    i1 = i2 + ic
+    vin = a + 1e4 * i1
+    return scaled(1 / vin, {"in": vin, "a": a, "p": p, "out": out}, {"V1": -i1, "R1": i1, "R2": i2, "C1": ic, "C2": i2, "X1": ic})
+
+
+def capacitive_load(f):
+    s, a = 2j * pi * f, open_loop(f, 2e5, 3e6)
+    out = a / (1 + a + 125 * s * 10e-9)
+    return {"in": 1, "out": out}, {"V1": 0, "C1": out * s * 10e-9, "X1": -out * s * 10e-9}
+
+
+def output_impedance(f):
+    a = open_loop(f, 2e5, 1e6)
+    # 1 A into the output: (out + a out / 2) / 75 + out / 20 kohm = 1.
+    out = 1 / ((1 + a / 2) / 75 + 1 / 2e4)
+    return {"n": out / 2, "out": out}, {"I1": 1, "R1": -out / 2e4, "R2": out / 2e4, "X1": 1 - out / 2e4}
+
+
 EXACT = {
     "01-rc-low-pass": rc_low_pass,
     "02-rc-high-pass": rc_high_pass,
@@ -392,4 +436,9 @@ EXACT = {
     "39-zener-ripple": zener_ripple,
     "41-diode-as-capacitor": diode_as_capacitor,
     "42-switched-filter": switched_filter,
+    "44-opamp-bandwidth": opamp_bandwidth,
+    "45-real-integrator": real_integrator,
+    "46-sallen-key-slow-opamp": sallen_key_slow,
+    "47-opamp-capacitive-load": capacitive_load,
+    "48-opamp-output-impedance": output_impedance,
 }

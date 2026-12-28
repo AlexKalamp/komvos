@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <utility>
 
 namespace komvos {
@@ -88,26 +89,117 @@ Charge depletion(const Depletion& d, double v) {
 double middle(const Model& m) { return m.high / 2.0 + m.low / 2.0; }
 double half(const Model& m) { return m.high / 2.0 - m.low / 2.0; }
 
-double opamp(const Model& m, double v) { return middle(m) + half(m) * std::tanh(m.gain * v / half(m)); }
-
 // How fast tanh rises. It reaches zero far from the middle.
 double tanh_slope(double x) {
     const double c = std::cosh(x);
     return 1.0 / c / c;
 }
 
-// An op-amp's tangents are of little use far from where they touch: steep in
-// the middle, and flat at the limits. All voltages here are in units of the scale,
-// and outputs run from -1 to 1. Returns true if it changed `wanted`.
-bool limit_opamp(double at, double& wanted, char& turned) {
-    if (std::abs(wanted - at) <= 0.1) return false;
-    const double output = std::tanh(at) + (wanted - at) * tanh_slope(at);  // where the tangent leads
-    if (std::abs(output) < 1.0) {
+// A curve that rises from "low" to "high" and is steepest in the middle.
+struct Bounded {
+    double low, high;
+    double center;  // the input for the output half way
+    double scale;   // the input that would take a straight line from there to a limit
+};
+
+// An op-amp's output y as a curve of its input v, in volts: at rest, or at the end of a time step. See Devices.
+class OpAmpCurve {
+public:
+    OpAmpCurve(const Model& m, const Charging* lag)
+        : middle_(middle(m)), half_(half(m)), gain_(m.gain), offset_(m.offset), speed_(2.0 * std::numbers::pi * m.bandwidth), slew_(m.slew) {
+        if (lag && lag->rate > 0.0) lag_ = *lag;
+    }
+
+    double output(double v) const { return middle_ + half_ * std::tanh(bend(v + offset_)); }
+
+    double slope(double v) const {
+        const double x = bend(v + offset_), at_rest = gain_ * tanh_slope(x);
+        if (lag_.rate == 0.0) return at_rest;
+        // 1 / slope = 1 / (slope at rest) + 1 / (slope of a step too short to come near it)
+        const double pull = speed_ * (v + offset_ - half_ / gain_ * x);
+        const double quick = speed_ / lag_.rate * (slew_ > 0.0 ? tanh_slope(pull / slew_) : 1.0);
+        return at_rest > 0.0 && quick > 0.0 ? 1.0 / (1.0 / at_rest + 1.0 / quick) : 0.0;
+    }
+
+    // The input that gives this output, which must lie between the limits of range().
+    double input(double y) const {
+        const double at_rest = half_ / gain_ * inverse((y - middle_) / half_) - offset_;
+        if (lag_.rate == 0.0) return at_rest;
+        const double wanted = lag_.rate * (y - lag_.before);
+        return at_rest + (slew_ > 0.0 ? slew_ * inverse(wanted / slew_) : wanted) / speed_;
+    }
+
+    // Empty if rounding leaves nothing between the limits.
+    std::optional<Bounded> range() const {
+        if (lag_.rate == 0.0) return Bounded{middle_ - half_, middle_ + half_, -offset_, half_ / gain_};
+        const double reach = slew_ > 0.0 ? slew_ / lag_.rate : INFINITY;
+        const double low = std::max(middle_ - half_, lag_.before - reach), high = std::min(middle_ + half_, lag_.before + reach);
+        if (!(low < high)) return std::nullopt;
+        const double center = input(low / 2.0 + high / 2.0), steepest = slope(center);
+        if (!(steepest > 0.0) || !std::isfinite(center)) return std::nullopt;
+        return Bounded{low, high, center, (high - low) / 2.0 / steepest};
+    }
+
+private:
+    // Rounding can bring an output between the limits to one of them, where atanh is infinite.
+    static double inverse(double share) { return std::atanh(std::clamp(share, -1.0 + 1e-16, 1.0 - 1e-16)); }
+
+    // x, where the output is middle + half tanh(x), for an input u that includes the offset.
+    double bend(double u) const {
+        const double at_rest = gain_ * u / half_;
+        if (lag_.rate == 0.0) return at_rest;
+        // The output that x stands for, less the one that its speed leads to. It rises with x.
+        const auto missing = [&](double x) {
+            const double pull = speed_ * (u - half_ / gain_ * x);
+            return middle_ + half_ * std::tanh(x) - lag_.before - (slew_ > 0.0 ? slew_ * std::tanh(pull / slew_) : pull) / lag_.rate;
+        };
+        // Between where the output was and where it would rest. Beyond +-20 the output is at its limit to
+        // the last digit. If "before" is itself beyond a limit, because it looks ahead, search outside.
+        const double was = std::clamp(std::atanh(std::clamp((lag_.before - middle_) / half_, -1.0, 1.0)), -20.0, 20.0);
+        double low = std::min(was, at_rest), high = std::max(was, at_rest);
+        for (double step = 1.0; missing(low) > 0.0; step *= 4.0) {
+            if (step > 1e300) return low;
+            low -= step;
+        }
+        for (double step = 1.0; missing(high) < 0.0; step *= 4.0) {
+            if (step > 1e300) return high;
+            high += step;
+        }
+        // Newton's method, or half the interval where that does not get on.
+        double x = std::clamp(0.0, low, high), last = high - low;
+        for (int i = 0; i < 200; ++i) {
+            const double value = missing(x);
+            if (value == 0.0) return x;
+            (value > 0.0 ? high : low) = x;
+            const double pull = speed_ * (u - half_ / gain_ * x);
+            const double rise = half_ * tanh_slope(x) + speed_ * half_ / gain_ / lag_.rate * (slew_ > 0.0 ? tanh_slope(pull / slew_) : 1.0);
+            double next = x - value / rise;
+            if (!(next > low && next < high) || std::abs(next - x) > last / 2.0) next = low / 2.0 + high / 2.0;
+            last = std::abs(next - x);
+            if (next == x || last <= 1e-16 * std::abs(x)) return next;
+            x = next;
+        }
+        return x;
+    }
+
+    double middle_, half_, gain_, offset_, speed_, slew_;
+    Charging lag_;  // rate 0 at rest
+};
+
+// The tangents of such a curve are of little use far from where they touch: steep in
+// the middle, and flat at the limits. Returns true if it changed `wanted`.
+//   output:    of the curve at `at`, and the slope there
+//   input_for: the inverse of the curve
+template <class Inverse>
+bool limit_bounded(const Bounded& curve, double at, double& wanted, char& turned, double output, double slope, Inverse&& input_for) {
+    if (std::abs(wanted - at) <= 0.1 * curve.scale) return false;
+    const double leads_to = output + (wanted - at) * slope;
+    if (leads_to > curve.low && leads_to < curve.high) {
         // Go to where the CURVE has this output, as for a junction.
-        wanted = std::atanh(output);
+        wanted = input_for(leads_to);
         return true;
     }
-    if ((wanted > 0.0) == (output > 0.0)) return false;  // at that limit, or beyond it
+    if ((wanted > curve.center) == (leads_to > curve.low / 2.0 + curve.high / 2.0)) return false;  // at that limit, or beyond it
     // At one limit, but the circuit answers with an input for the other. With
     // positive feedback it stays there. With negative feedback it would come
     // back again, and then the answer lies between.
@@ -115,8 +207,13 @@ bool limit_opamp(double at, double& wanted, char& turned) {
         turned = true;
         return false;
     }
-    wanted = 0.0;
+    wanted = curve.center;
     return true;
+}
+
+DiodeCurrent output_stage(const Part& p, double v) {
+    const double x = v / (p.value * p.model.most_current);
+    return {p.model.most_current * std::tanh(x) + junction_gmin * v, tanh_slope(x) / p.value + junction_gmin};
 }
 
 // How far the gate is above the threshold. Below it a tangent is flat and says
@@ -155,7 +252,9 @@ Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
             controls_.push_back({p.name, k, Curve::Gate, p.b, p.c, sign, 0.0, p.model.threshold, true, 0.0, {p.model.gate_source}});
             controls_.push_back({p.name, k, Curve::Gate, p.b, p.a, sign, 0.0, p.model.threshold, false, 0.0, {p.model.gate_drain}});
         } else if (p.kind == PartKind::OpAmp) {
-            controls_.push_back({p.name, k, Curve::OpAmp, p.a, p.b, half(p.model) / p.model.gain});
+            controls_.push_back({p.name, k, Curve::OpAmp, p.a, p.b, half(p.model) / p.model.gain, 0.0, -p.model.offset});
+        } else if (p.kind == PartKind::OutputStage) {
+            controls_.push_back({p.name, k, Curve::Stage, p.a, p.b, p.value * p.model.most_current});
         }
     }
 }
@@ -178,7 +277,7 @@ std::vector<std::string> Devices::overdriven(const std::vector<double>& node_vol
 
 std::vector<double> Devices::starting_point() const {
     std::vector<double> out;
-    for (const Control& j : controls_) out.push_back(j.kind == Curve::Gate ? j.knee + (j.starts_on ? 0.5 * j.scale : 0.0) : j.starts_on ? j.knee : 0.0);
+    for (const Control& j : controls_) out.push_back(j.kind == Curve::Gate ? j.knee + (j.starts_on ? 0.5 * j.scale : 0.0) : j.starts_on || j.kind == Curve::OpAmp ? j.knee : 0.0);
     return out;
 }
 
@@ -188,6 +287,8 @@ std::vector<double> Devices::conducting(double amperes) const {
         if (j.kind == Curve::Gate) {
             const double above = std::sqrt(2.0 * amperes / circuit_.parts[j.index].model.transconductance);
             out.push_back(j.knee + (j.starts_on ? above * j.scale : 0.0));
+        } else if (j.kind == Curve::OpAmp) {
+            out.push_back(j.knee);
         } else {
             out.push_back(j.starts_on ? j.scale * std::log1p(amperes / j.saturation) : 0.0);
         }
@@ -237,8 +338,7 @@ void Devices::add_capacitance(const std::vector<double>& at, Terms& terms) const
     }
 }
 
-double Devices::opamp_output(const Part& p, double v, const Terms& terms) {
-    const double curve = opamp(p.model, v);
+double Devices::opamp_output(const Part& p, double curve, const Terms& terms) {
     if (terms.opamp_share == 1.0 || p.c == ground) return curve;
     return terms.opamp_share * curve + (1.0 - terms.opamp_share) * terms.shunt_to[p.c - 1];
 }
@@ -283,15 +383,22 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
             if (p.kind == PartKind::Pnp) t = {-t.vbe, -t.vbc, -t.collector, -t.base, t.collector_vbe, t.collector_vbc, t.base_vbe, t.base_vbc};
             terms.transistors.push_back(t);
         } else if (p.kind == PartKind::OpAmp) {
-            const double v = at[j++];
-            terms.slope[k] = terms.opamp_share * p.model.gain * tanh_slope(p.model.gain * v / half(p.model));  // volts per volt
+            const double v = at[j];
+            const OpAmpCurve curve(p.model, lag(j++, terms));
+            terms.slope[k] = terms.opamp_share * curve.slope(v);  // volts per volt
             terms.start[k] = v;
-            terms.offset[k] = opamp_output(p, v, terms);
+            terms.offset[k] = opamp_output(p, curve.output(v), terms);
+        } else if (p.kind == PartKind::OutputStage) {
+            const double v = at[j++];
+            const DiodeCurrent through = output_stage(p, v);
+            terms.slope[k] = through.slope;
+            terms.start[k] = v;
+            terms.offset[k] = through.amperes;
         }
     }
 }
 
-bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned) const {
+bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned, const Terms& terms) const {
     bool held_back = false;
     for (std::size_t i = 0; i < controls_.size(); ++i) {
         const Control& j = controls_[i];
@@ -303,10 +410,15 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, 
             continue;
         }
         if (j.kind == Curve::OpAmp) {
-            double x = wanted[i] / j.scale;
-            if (!limit_opamp(at[i] / j.scale, x, turned[i])) continue;
-            wanted[i] = x * j.scale;
-            held_back = true;
+            const OpAmpCurve curve(circuit_.parts[j.index].model, lag(i, terms));
+            if (const auto range = curve.range())
+                held_back |= limit_bounded(*range, at[i], wanted[i], turned[i], curve.output(at[i]), curve.slope(at[i]), [&](double y) { return curve.input(y); });
+            continue;
+        }
+        if (j.kind == Curve::Stage) {
+            // In units of its limit.
+            const double x = at[i] / j.scale;
+            held_back |= limit_bounded({-1.0, 1.0, 0.0, j.scale}, at[i], wanted[i], turned[i], std::tanh(x), tanh_slope(x) / j.scale, [&](double y) { return j.scale * std::atanh(y); });
             continue;
         }
         if (limit_junction(at[i], wanted[i], j.knee, j.scale)) held_back = true;
@@ -320,9 +432,12 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, 
     return held_back;
 }
 
-void Devices::push(std::vector<double>& at, std::size_t part, int side) const {
-    for (std::size_t i = 0; i < controls_.size(); ++i)
-        if (controls_[i].index == part) at[i] = 100.0 * side * controls_[i].scale;  // where the curve is flat
+void Devices::push(std::vector<double>& at, std::size_t part, int side, const Terms& terms) const {
+    for (std::size_t i = 0; i < controls_.size(); ++i) {
+        if (controls_[i].index != part) continue;
+        // Where the curve is flat.
+        if (const auto range = OpAmpCurve(circuit_.parts[part].model, lag(i, terms)).range()) at[i] = range->center + 100.0 * side * range->scale;
+    }
 }
 
 Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, const std::vector<double>& at,
@@ -352,6 +467,9 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j]);
             const ChargingCurrent c = charging(j++, v, terms);
             compare(diode(p.model, v).amperes + c.amperes, solution.amperes[first], terms.slope[k] * size + p.model.saturation + c.rounding, p.a, p.b);
+        } else if (p.kind == PartKind::OutputStage) {
+            const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j++]);
+            compare(output_stage(p, volts[p.a] - volts[p.b]).amperes, solution.amperes[first], terms.slope[k] * size, p.a, p.b);
         } else if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[q++];
             const double sign = mirror(p), vbe = sign * (volts[p.b] - volts[p.c]), vbc = sign * (volts[p.b] - volts[p.a]);
@@ -366,7 +484,7 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             compare(sign * (still.base + be.amperes + bc.amperes), solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation + be.rounding + bc.rounding, p.b, p.c);
         } else if (p.kind == PartKind::OpAmp) {
             // In volts, at the output. See Mna for the equation and its scale.
-            const double real = opamp_output(p, volts[p.a] - volts[p.b], terms), missing = real - volts[p.c];
+            const double real = opamp_output(p, OpAmpCurve(p.model, lag(j, terms)).output(volts[p.a] - volts[p.b]), terms), missing = real - volts[p.c];
             const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j++]);
             const double rounding = terms.slope[k] * size + std::abs(p.model.low) + std::abs(p.model.high);
             if (!(std::abs(missing) <= tolerance * std::abs(real) + 16.0 * epsilon * rounding)) out.within = false;

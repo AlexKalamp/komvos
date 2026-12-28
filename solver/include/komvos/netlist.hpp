@@ -11,7 +11,7 @@
 
 namespace komvos {
 
-enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch, LogicOutput };
+enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch, LogicOutput, OutputStage };
 
 // Index into Circuit::nodes. Ground is always node 0.
 using NodeId = std::size_t;
@@ -41,6 +41,11 @@ struct Model {
     double gain = 1e6;           // GAIN, in volts per volt; op-amps only, as are the output's limits:
     double low = -15.0;          // LOW, in volts
     double high = 15.0;          // HIGH, in volts
+    // What a real op-amp falls short of. 0 means ideal. See Devices.
+    double offset = 0.0;         // VOS, in volts, added to V(in+) - V(in-)
+    double bandwidth = 0.0;      // GBW, in hertz: gain times bandwidth
+    double slew = 0.0;           // SR, in volts per second; only with GBW
+    double most_current = 0.0;   // IMAX, in amperes either way; belongs to the OutputStage, which has ROUT ohms
     // MOSFETs only. The threshold is negative for an ordinary PMOS, as in SPICE.
     double threshold = 0.0;           // VTO, in volts
     double transconductance = 2e-5;   // KP, in amperes per volt squared
@@ -73,13 +78,15 @@ struct Model {
 // returns through ground: no supply pins are drawn.
 // The output of a logic chip has a = the output, b = ground: a voltage, high or low, behind a small
 // resistance. Its current is positive INTO the output too. The parser adds it: see Chip.
+// An output stage is what lies between an op-amp's inner voltage and its output, if its current has a
+// limit: a resistor at first, of "value" ohms, that never carries more than so many amperes. The parser adds it too.
 struct Part {
     PartKind kind = PartKind::Resistor;
     std::string name;
     NodeId a = ground;   // first node in the netlist ("+" for a voltage source)
     NodeId b = ground;   // second node ("-" for a voltage source)
     NodeId c = ground;   // transistors and op-amps only
-    double value = 0.0;  // ohm, farad or henry; resistors, capacitors, inductors, switches and logic outputs only
+    double value = 0.0;  // ohm, farad or henry; resistors, capacitors, inductors, switches, logic outputs and output stages only
     // Switches only: a switch is a resistor of "value" ohms that may change to another once, at this time in
     // a transient analysis. DC and AC take the starting position.
     std::optional<double> flips_at;  // seconds
@@ -171,7 +178,7 @@ struct Circuit {
     std::vector<Chip> chips;
 };
 
-// The series resistance of a diode or coil D1 is a resistor "D1.rs" behind a node of the same name. Names
+// The series resistance of a diode or coil D1, or the output resistance of an op-amp, is a part "D1.rs" behind a node of the same name. Names
 // in a netlist cannot have a dot, so this tells what the user did not draw. It is left out of results. The parts
 // inside a 555 timer are called "U1.top" and so on. A logic output "U1.q" is a pin that the user did draw.
 inline bool is_internal(const std::string& name) { return name.find('.') != name.npos; }
@@ -274,7 +281,7 @@ struct ParseResult {
 //   .model name NPN(IS=amperes BF=number BR=number TF=seconds TR=seconds
 //                   CJE=farads VJE=volts MJE=number CJC=farads VJC=volts MJC=number), or PNP
 //   .model name NMOS(VTO=volts KP=amperes/volt^2 LAMBDA=1/volts CGS=farads CGD=farads), or PMOS
-//   .model name OPAMP(GAIN=number LOW=volts HIGH=volts)
+//   .model name OPAMP(GAIN=number LOW=volts HIGH=volts GBW=hertz SR=volts/second ROUT=ohms IMAX=amperes VOS=volts)
 //   .model name NOT(VDD=volts ROUT=ohms TD=seconds)  Uname a q
 //   and likewise SCHMITT                             Uname a q
 //                AND, OR, NAND, NOR, XOR             Uname a b q

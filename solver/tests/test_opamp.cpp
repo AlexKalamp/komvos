@@ -127,7 +127,7 @@ TEST_CASE("op-amp lines: every mistake is reported clearly") {
     CHECK_THAT(first_error(circuit + ".model A OPAMP(GAIN=-5)\n"), ContainsSubstring("GAIN must be greater than zero"));
     CHECK_THAT(first_error(circuit + ".model A OPAMP(LOW=5 HIGH=5)\n"), ContainsSubstring("LOW must be below HIGH"));
     CHECK_THAT(first_error(circuit + ".model A OPAMP(HIGH=-20)\n"), ContainsSubstring("LOW must be below HIGH"));
-    CHECK_THAT(first_error(circuit + ".model A OPAMP(GBW=1meg)\n"), ContainsSubstring("only GAIN, LOW and HIGH are"));
+    CHECK_THAT(first_error(circuit + ".model A OPAMP(CMRR=1meg)\n"), ContainsSubstring("only GAIN, LOW, HIGH, GBW, SR, ROUT, IMAX and VOS are"));
     CHECK_THAT(first_error("V1 in 0 1\nX1 in out A\n.model A OPAMP\n"), ContainsSubstring("X1 in+ in- out model"));
 }
 

@@ -76,7 +76,7 @@ def run(circuit, version):
     commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / (SMALL_STEPS | LARGE_STEPS).get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{options}\n.control\n{commands}\n.endc\n.end\n")
-        done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=200)
         raw = Path(folder, "out.raw")
         if not raw.exists():
             raise RuntimeError(f"ngspice failed on {circuit.name}:\n{done.stdout}{done.stderr}")

@@ -20,6 +20,9 @@ HERE = Path(__file__).resolve().parent
 # default. Make it stop far later, so that its own error is small next to the
 # 0.1% allowed. Linear circuits are not affected.
 OPTIONS = ".options reltol=1e-9 abstol=1e-15 vntol=1e-12"
+# Where ngspice begins to look. Without it, it swings between the op-amp's limits and gives up. The answer has to
+# satisfy its equations just the same.
+HINTS = {"71-opamp-offset": "\n.nodeset v(out)=1.212 v(n)=12m"}
 
 
 def ngspice_version():
@@ -43,7 +46,7 @@ def run(circuit, version):
     with tempfile.TemporaryDirectory() as folder:
         # ngspice takes the first line as a title, so add one, and replace
         # ".end" with commands that save the answer at full precision.
-        body = for_ngspice(re.sub(r"(?im)^\.end\s*$", "", text))
+        body = for_ngspice(re.sub(r"(?im)^\.end\s*$", "", text)) + HINTS.get(circuit.stem, "")
         deck = Path(folder, "deck.cir")
         deck.write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\nset filetype=ascii\nop\nwrite out.raw\nquit\n.endc\n.end\n")
         done = subprocess.run(["ngspice", "-n", "-b", deck.name], cwd=folder, capture_output=True, text=True, timeout=30)
