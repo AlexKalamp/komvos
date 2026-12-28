@@ -560,8 +560,8 @@ export class Readings {
 
   part(part: Part): PartReading | undefined {
     if (part.kind === "T" || part.kind === "K") return this.#twoPart(part);
-    if (part.kind === "U") {
-      const [red, black] = pins(part).map((p) => this.nets.at.get(key(p)) ?? "") as [string, string];
+    if (part.kind === "U" || part.kind === "N") {
+      const [red, black = "0"] = pins(part).map((p) => this.nets.at.get(key(p)) ?? "") as [string, string?];
       const volts = this.between(red, black);
       if (typeof volts === "object") return { volts: volts.size, amperes: 0, flow: [0, 0], phase: { volts: volts.degrees, amperes: 0 } };
       return volts === undefined ? undefined : { volts, amperes: 0, flow: [0, 0] };

@@ -23,7 +23,7 @@ export function tidyValue(text: string): string {
 }
 
 export const UNITS: Record<Kind, string> =
-  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", O: "", U: "V", A: "A", G: "",
+  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", O: "", U: "V", A: "A", G: "", N: "",
     NOT: "V", SCHMITT: "V", AND: "V", OR: "V", NAND: "V", NOR: "V", XOR: "V", DFF: "V", JKFF: "V", COUNTER: "V", TIMER: "Ω" };
 
 /** How a source changes with time, or the position of a switch. */
@@ -44,6 +44,8 @@ export interface Field {
   readonly above?: "zero" | "or-zero";
   /** Largest value allowed, if there is a limit. */
   readonly most?: number;
+  /** Holds a name instead of a number. */
+  readonly name?: boolean;
 }
 
 /** What a part's value is made of. Several values are kept together as one text, just as in the netlist. */
@@ -134,6 +136,7 @@ export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
     { label: "Output resistance", unit: "Ω", above: "zero" }, { label: "Delay", unit: "s", above: "zero" }];
   switch (kind) {
     case "G": case "O": case "U": case "A": return [];
+    case "N": return [{ label: "Name", unit: "", name: true }];
     case "R": return [{ label: "Resistance", unit, above: "zero" }];
     case "C": return [{ label: "Capacitance", unit, above: "zero" }, { label: "Starting voltage", unit: "V", optional: START }];
     case "L": return [{ label: "Inductance", unit, above: "zero" }, { label: "Starting current", unit: "A", optional: START }];
@@ -217,7 +220,12 @@ export function joinSpec(kind: Kind, { shape, texts }: Spec): string {
   return texts[0]!;
 }
 
+/** Explains why a net cannot have this name. The solver reads any word, but a few signs mean something in a netlist. */
+export const nameProblem = (text: string): string | undefined =>
+  text === "" ? "Give it a name, such as OUT." : /^[A-Za-z0-9_+-]{1,12}$/.test(text) ? undefined : "Use up to 12 letters, digits, or _ + -.";
+
 export function fieldProblem(field: Field, text: string): string | undefined {
+  if (field.name) return nameProblem(text);
   if (text === "" && field.optional) return undefined;
   const value = parseValue(text);
   if (value === undefined) return "Use a number such as 100, 4.7k, 10m or 1meg.";

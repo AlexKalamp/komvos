@@ -8,7 +8,7 @@ import { type Trace, levelAt, thinTurns } from "../waves";
 import { svg } from "./draw";
 
 export interface Row {
-  /** Whatever drives the signal: "U1 Q0", or "V1" for a source. */
+  /** The name on its label, or whatever drives the signal: "U1 Q0", or "V1" for a source. */
   readonly label: string;
   /** Its name on the drawing. */
   readonly net: string;
@@ -38,7 +38,7 @@ export function timingRows(d: Drawing, nets: Nets): Row[] {
       const { net, loose } = at[i]!;
       if (p.logic !== "out" || (loose && p.name === "nq") || seen.has(net)) return;
       seen.add(net);
-      driven.push({ label: several ? `${part.name} ${p.name === "nq" ? "not Q" : p.label}` : part.name, net, pin: `${part.name}.${p.name}` });
+      driven.push({ label: nets.named.has(net) ? net : several ? `${part.name} ${p.name === "nq" ? "not Q" : p.label}` : part.name, net, pin: `${part.name}.${p.name}` });
     });
   }
   for (const { part, chip, at } of chips)
@@ -48,7 +48,7 @@ export function timingRows(d: Drawing, nets: Nets): Row[] {
       if (p.logic !== "in" || loose || seen.has(net) || (part.kind === "TIMER" && (p.name === "thr" || at[1]!.net === at[5]!.net && p.name === "trig"))) return;
       seen.add(net);
       const source = d.parts.find((q) => (q.kind === "V" || q.kind === "S") && pins(q).some((point) => nets.at.get(key(point)) === net));
-      read.push({ label: source?.name ?? net, net, pin: `${part.name}.${p.name}` });
+      read.push({ label: nets.named.has(net) ? net : source?.name ?? net, net, pin: `${part.name}.${p.name}` });
     });
   return [...read, ...driven];
 }

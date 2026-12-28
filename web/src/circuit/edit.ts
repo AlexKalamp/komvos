@@ -28,6 +28,7 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   U: { value: "", rot: 1 }, // red lead at the top
   A: { value: "", rot: 0 },
   G: { value: "", rot: 0 },
+  N: { value: "NET1", rot: 3 }, // standing on its wire
   // About a 74HC chip at 5 V, and a common 555.
   ...Object.fromEntries(CHIP_KINDS.map((kind) => [kind, { value: "VDD=5 ROUT=50 TD=10n", rot: 0 }])) as Record<(typeof CHIP_KINDS)[number], { value: string; rot: number }>,
   TIMER: { value: "ROUT=10 TD=100n", rot: 0 },
@@ -41,6 +42,14 @@ export function nextName(d: Drawing, kind: Kind): string {
   return `${letter}${n}`;
 }
 
+/** A name that no label has yet: a new label must not join anything by accident. */
+export function nextNet(d: Drawing): string {
+  const used = new Set(d.parts.filter((p) => p.kind === "N").map((p) => p.value.toUpperCase()));
+  let n = 1;
+  while (used.has(`NET${n}`)) ++n;
+  return `NET${n}`;
+}
+
 /** Two parts on the same spot would hide each other. */
 export function isFree(d: Drawing, part: Part): boolean {
   return !d.parts.some((p) => p.name !== part.name && p.x === part.x && p.y === part.y && p.kind !== "G" && part.kind !== "G");
@@ -48,7 +57,7 @@ export function isFree(d: Drawing, part: Part): boolean {
 
 /** A part dropped onto a wire goes into it, instead of being shorted by it.
  *  joined: whether two pins, by index, are meant to be joined. */
-function insertIntoWires(wires: readonly Wire[], part: Part, joined = (_a: number, _b: number) => false): Wire[] {
+export function insertIntoWires(wires: readonly Wire[], part: Part, joined = (_a: number, _b: number) => false): Wire[] {
   return wires.flatMap((w): Wire[] => {
     const [a, b] = pins(part).filter((p) => onWire(p, w));
     if (!a || !b || joined(...[a, b].map((p) => pins(part).findIndex((q) => same(p, q))) as [number, number])) return [w];
@@ -77,6 +86,19 @@ export function addWires(d: Drawing, wires: readonly Wire[]): Drawing {
   return normalise({ ...d, wires: [...d.wires, ...wires] });
 }
 
+/** Takes away stubs that a move has left: wires that now end nowhere, and did not before. Nothing is connected through them.
+ *  open: the points where wires may end. */
+export function trimStubs(d: Drawing, open: ReadonlySet<string>): Drawing {
+  for (let now = d; ; ) {
+    const met = meetings(now), stub = (p: Point) => met.get(key(p))!.wires === 1 && met.get(key(p))!.pins === 0 && !open.has(key(p));
+    const wires = now.wires.filter((w) => !ends(w).some(stub));
+    if (wires.length === now.wires.length) return now;
+    now = normalise({ ...now, wires });
+  }
+}
+/** Where wires end with nothing there. */
+export const openEnds = (d: Drawing): Point[] => [...meetings(d)].filter(([, met]) => met.wires === 1 && met.pins === 0).map(([k]) => k.split(",").map(Number) as unknown as Point);
+
 /** Moves or turns a part. Whatever was connected to its pins stays connected. */
 export function replacePart(d: Drawing, next: Part): Drawing {
   const old = d.parts.find((p) => p.name === next.name);
@@ -90,9 +112,12 @@ export function replacePart(d: Drawing, next: Part): Drawing {
   // wires behind with that part and gets a new wire of its own.
   const moves = new Map<string, Point>();
   const stubs: [Point, Point][] = [];
+  // A label in the middle of a wire leaves the wire where it is, and may slide along it.
+  const passing = next.kind === "N" && d.wires.flatMap(ends).filter((p) => same(p, oldPins[0]!)).length > 1;
+  const stays = passing && d.wires.some((w) => onWire(newPins[0]!, w) && nets.get(key(ends(w)[0])) === nets.get(key(oldPins[0]!)));
   oldPins.forEach((p, i) => {
-    if (same(p, newPins[i]!)) return;
-    if (otherPins.has(key(p))) stubs.push([p, newPins[i]!]);
+    if (same(p, newPins[i]!) || stays) return;
+    if (passing || otherPins.has(key(p))) stubs.push([p, newPins[i]!]);
     else moves.set(key(p), newPins[i]!);
   });
   const isMoved = (w: Wire) => ends(w).some((p) => moves.has(key(p)));
@@ -111,7 +136,7 @@ export function replacePart(d: Drawing, next: Part): Drawing {
   }
   for (const [from, to] of stubs) join(from, to, from[0] !== to[0]);
   const before = oldPins.map((p) => nets.get(key(p)));
-  return normalise({ ...work, wires: insertIntoWires(work.wires, next, (a, b) => before[a] === before[b] || next.kind === "U" || next.kind === "O") });
+  return trimStubs(normalise({ ...work, wires: insertIntoWires(work.wires, next, (a, b) => before[a] === before[b] || next.kind === "U" || next.kind === "O") }), new Set(openEnds(d).map(key)));
 }
 
 /** The wire at an index together with its continuation round plain corners. */
