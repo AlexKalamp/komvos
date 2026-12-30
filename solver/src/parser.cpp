@@ -58,25 +58,8 @@ std::string quoted(std::string_view s) { return "'" + std::string(s) + "'"; }
 class Parser {
 public:
     ParseResult run(std::string_view text) {
-        bool ended = false;
-        while (!text.empty()) {
-            const std::size_t end = std::min(text.find('\n'), text.size());
-            std::string_view line = text.substr(0, end);
-            text.remove_prefix(std::min(end + 1, text.size()));
-            ++line_;
-
-            line = line.substr(0, line.find(';'));
-            const auto tokens = split(line);
-            if (tokens.empty() || tokens[0].front() == '*') continue;
-            if (ended) {
-                error(Code::Syntax, "text after .end would be ignored: move it above .end or remove it");
-                break;
-            }
-            if (tokens[0].front() == '.')
-                ended = read_command(tokens, line);
-            else
-                read_part(tokens, line);
-        }
+        read_structure(text);
+        read_content(circuits_.front());
         if (result_.circuit.parts.empty() && wanted_chips_.empty() && result_.errors.empty()) {
             line_ = 0;
             error(Code::EmptyCircuit, "the circuit has no parts");
@@ -89,6 +72,7 @@ public:
         attach_couplings();
         attach_sweeps();
         attach_changes();
+        attach_controls();
         add_series_resistance();
         add_chips();
         std::stable_sort(result_.errors.begin(), result_.errors.end(),
@@ -97,6 +81,151 @@ public:
     }
 
 private:
+    struct Line {
+        std::string_view text;  // without its comment
+        int number;
+    };
+    // What a netlist consists of: the circuit itself and its subcircuits.
+    struct Definition {
+        std::string name;
+        std::vector<std::string> pins;
+        std::vector<Line> lines;
+        std::size_t outer = 0;  // the one it was written in, as an index in circuits_
+        bool read = false;      // whether its models are
+        int line = 0;
+    };
+    // Where the lines being read end up. A subcircuit is read again for each part that uses it.
+    struct Place {
+        std::size_t definition = 0;
+        std::string prefix;  // of the names of parts and nodes, such as "X1."
+        std::map<std::string, NodeId> nodes{{"0", ground}, {"gnd", ground}};
+    };
+
+    // Sorts the lines by the subcircuit they belong to.
+    void read_structure(std::string_view text) {
+        circuits_.emplace_back();
+        std::vector<std::size_t> open{0};
+        bool ended = false;
+        while (!text.empty()) {
+            const std::size_t end = std::min(text.find('\n'), text.size());
+            std::string_view line = text.substr(0, end);
+            text.remove_prefix(std::min(end + 1, text.size()));
+            ++line_;
+            line = line.substr(0, line.find(';'));
+            const auto tokens = split(line);
+            if (tokens.empty() || tokens[0].front() == '*') continue;
+            if (ended) {
+                error(Code::Syntax, "text after .end would be ignored: move it above .end or remove it");
+                break;
+            }
+            const std::string command = lower(tokens[0]);
+            if (command == ".subckt") {
+                circuits_.push_back({tokens.size() > 1 ? std::string(tokens[1]) : "", {}, {}, open.back(), false, line_});
+                open.push_back(circuits_.size() - 1);
+                read_pins(tokens);
+            } else if (command == ".ends") {
+                if (open.size() == 1) error(Code::Syntax, ".ends without a .subckt before it");
+                else if (tokens.size() > 1 && lower(tokens[1]) != lower(circuits_[open.back()].name))
+                    error(Code::Syntax, ".ends " + std::string(tokens[1]) + ": the subcircuit that ends here is " + circuits_[open.back()].name);
+                if (open.size() > 1) open.pop_back();
+            } else if (command == ".end" && tokens.size() == 1) {
+                ended = true;
+            } else {
+                circuits_[open.back()].lines.push_back({line, line_});
+            }
+        }
+        for (std::size_t i = 1; i < open.size(); ++i) {
+            line_ = circuits_[open[i]].line;
+            error(Code::Syntax, "subcircuit " + circuits_[open[i]].name + " has no .ends line");
+        }
+    }
+
+    void read_pins(const std::vector<std::string_view>& tokens) {
+        Definition& d = circuits_.back();
+        if (tokens.size() < 3 || !is_name(tokens[1])) return error(Code::Syntax, "expected '.subckt name pin pin ...', as in .subckt FILTER in out");
+        for (std::size_t i = 1; i + 1 < circuits_.size(); ++i)
+            if (circuits_[i].outer == d.outer && lower(circuits_[i].name) == lower(d.name))
+                return error(Code::DuplicateName, "subcircuit " + d.name + " is already defined on line " + std::to_string(circuits_[i].line));
+        for (std::size_t i = 2; i < tokens.size(); ++i) {
+            if (!is_name(tokens[i]) || lower(tokens[i]) == "0" || lower(tokens[i]) == "gnd")
+                return error(Code::Syntax, "subcircuit " + d.name + ": " + quoted(tokens[i]) + " is not a valid pin name: use letters, digits or '_', and not 0 or gnd, which is ground everywhere");
+            if (std::any_of(d.pins.begin(), d.pins.end(), [&](const std::string& pin) { return lower(pin) == lower(tokens[i]); }))
+                return error(Code::Syntax, "subcircuit " + d.name + " has the pin " + std::string(tokens[i]) + " twice");
+            d.pins.emplace_back(tokens[i]);
+        }
+    }
+
+    // Into the place at hand.
+    void read_content(Definition& d) {
+        const bool inside = place_.definition != 0, first = !std::exchange(d.read, true);
+        for (const Line& l : d.lines) {
+            line_ = l.number;
+            const auto tokens = split(l.text);
+            if (tokens[0].front() != '.') read_part(tokens, l.text);
+            else if (!inside) read_command(tokens, l.text);
+            else if (lower(tokens[0]) != ".model") error(Code::Unsupported, quoted(tokens[0]) + " cannot be used inside a subcircuit: only .model and .subckt can");
+            else if (first) read_model(l.text);
+            if (full_) return;
+        }
+    }
+
+    // The nearest subcircuit of this name, from the one being read outwards. 0 for none.
+    std::size_t find_circuit(std::string_view name) const {
+        for (std::size_t scope = place_.definition;; scope = circuits_[scope].outer) {
+            for (std::size_t i = 1; i < circuits_.size(); ++i)
+                if (circuits_[i].outer == scope && lower(circuits_[i].name) == lower(name)) return i;
+            if (scope == 0) return 0;
+        }
+    }
+
+    // X1 a b NAME: everything in the subcircuit once more, under names that begin with "X1.".
+    void read_call(const std::string& name, const std::vector<std::string_view>& tokens, std::size_t index) {
+        const Definition& d = circuits_[index];
+        const std::size_t given = tokens.size() - 2;
+        if (given != d.pins.size()) {
+            std::string pins;
+            for (const std::string& pin : d.pins) pins += (pins.empty() ? "" : " ") + pin;
+            return error(Code::Syntax, name + ": " + d.name + " has " + std::to_string(d.pins.size()) + (d.pins.size() == 1 ? " pin (" : " pins (") + pins + "), and " +
+                                       std::to_string(given) + (given == 1 ? " node is given" : " nodes are given"), {name});
+        }
+        for (const std::size_t open : calls_)
+            if (open == index) return error(Code::InvalidValue, name + ": subcircuit " + d.name + " contains itself, so it would never end", {name});
+        Place inner{index, name + ".", {{"0", ground}, {"gnd", ground}}};
+        for (std::size_t i = 0; i < given; ++i) {
+            if (!is_name(tokens[i + 1])) return error(Code::Syntax, name + ": " + quoted(tokens[i + 1]) + " is not a valid node name: use letters, digits or '_'", {name});
+            NodeId at = node(tokens[i + 1]);
+            if (calls_.empty()) {  // drawn by the user, who wants to know its currents
+                Part pin;
+                pin.kind = PartKind::Pin;
+                pin.name = inner.prefix + d.pins[i];
+                pin.a = at;
+                pin.b = at = result_.circuit.nodes.size();
+                pin.line = line_;
+                result_.circuit.nodes.push_back(pin.name);
+                result_.circuit.parts.push_back(std::move(pin));
+            }
+            inner.nodes[lower(d.pins[i])] = at;
+        }
+        const int line = line_;
+        std::swap(place_, inner);
+        calls_.push_back(index);
+        read_content(circuits_[index]);
+        calls_.pop_back();
+        std::swap(place_, inner);
+        line_ = line;
+    }
+
+    // A subcircuit of two of the next, which has two of the next, and so on.
+    bool too_large() {
+        constexpr std::size_t most = 20'000;
+        if (result_.circuit.parts.size() < most) return false;
+        if (!std::exchange(full_, true)) {
+            result_.errors.clear();
+            error(Code::TooLarge, "the circuit has more than " + std::to_string(most) + " parts, counting those in its subcircuits");
+        }
+        return true;
+    }
+
     struct Sweep {  // or .change
         std::string command;
         std::vector<std::string_view> words;  // what follows it
@@ -108,30 +237,22 @@ private:
         result_.errors.push_back({Severity::Error, code, std::move(message), line_, std::move(parts), {}});
     }
 
-    // Returns true for ".end".
-    bool read_command(const std::vector<std::string_view>& tokens, std::string_view line) {
+    void read_command(const std::vector<std::string_view>& tokens, std::string_view line) {
         const std::string command = lower(tokens[0]);
-        if (tokens.size() == 1 && command == ".end") return true;
-        if (tokens.size() == 1 && command == ".op") return false;
-        if (command == ".tran") {
-            read_tran(tokens);
-            return false;
-        }
-        if (command == ".ac") {
-            read_ac(tokens);
-            return false;
-        }
+        if (tokens.size() == 1 && command == ".op") return;
+        if (command == ".tran") return read_tran(tokens);
+        if (command == ".ac") return read_ac(tokens);
         if (command == ".dc" || command == ".step" || command == ".mc") {
             const auto same = [&](const Sweep& s) { return s.command == command || (s.command != ".dc" && command != ".dc"); };
             if (std::any_of(sweeps_.begin(), sweeps_.end(), same))
                 error(Code::Syntax, command == ".dc" ? "use one .dc line only; .step repeats it for other values" : "use one .step or .mc line only");
             else
                 sweeps_.push_back({command, {tokens.begin() + 1, tokens.end()}, line_});
-            return false;
+            return;
         }
         if (command == ".change") {
             changes_.push_back({command, {tokens.begin() + 1, tokens.end()}, line_, line});
-            return false;
+            return;
         }
         if (command == ".four") {
             if (four_line_ != 0) error(Code::Syntax, "use one .four line only");
@@ -140,14 +261,10 @@ private:
             if (tokens.size() != 2) error(Code::Syntax, "expected '.four frequency', as in .four 1k");
             else if (!frequency || !(*frequency > 0.0)) error(Code::InvalidValue, ".four: the frequency must be greater than zero, as in .four 1k");
             else result_.four = *frequency;
-            return false;
+            return;
         }
-        if (command == ".model") {
-            read_model(line);
-            return false;
-        }
-        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .four, .ac, .dc, .step, .mc, .change, .op and .end are");
-        return false;
+        if (command == ".model") return read_model(line);
+        error(Code::Unsupported, quoted(tokens[0]) + " is not supported: only .model, .tran, .four, .ac, .dc, .step, .mc, .change, .subckt, .ends, .op and .end are");
     }
 
     void read_tran(const std::vector<std::string_view>& tokens) {
@@ -182,7 +299,7 @@ private:
         const auto words = split(line);
         if (words.size() < 2 || !is_name(words[1])) return error(Code::Syntax, ".model: " + form);
         const std::string name(words[1]);
-        const auto [it, added] = models_.emplace(lower(name), NamedModel{});
+        const auto [it, added] = models_.emplace(std::pair(place_.definition, lower(name)), NamedModel{});
         if (!added) return error(Code::DuplicateName, "model " + name + " is already defined on line " + std::to_string(it->second.line));
         NamedModel& model = it->second;
         model.line = line_;
@@ -218,7 +335,7 @@ private:
             v.saturation = 1e-16;
             v.junction = v.collector_junction = {0.0, 0.75, 0.33};
         }
-        enum class Allowed { Positive, NotNegative, Any, Grading };
+        enum class Allowed { Positive, NotNegative, Any, Grading, Corner };
         struct Parameter {
             const char* key;
             double* target;
@@ -231,9 +348,19 @@ private:
                                            {"RS", &model.resistance, Allowed::NotNegative}, {"BV", &v.breakdown, Allowed::Positive},
                                            {"IBV", &v.breakdown_current, Allowed::Positive},
                                            {"TT", &v.transit, Allowed::NotNegative}, {"CJO", &v.junction.capacitance, Allowed::NotNegative},
-                                           {"VJ", &v.junction.potential, Allowed::Positive}, {"M", &v.junction.grading, Allowed::Grading}}
+                                           {"VJ", &v.junction.potential, Allowed::Positive}, {"M", &v.junction.grading, Allowed::Grading},
+                                           {"FC", &v.junction.corner, Allowed::Corner}}
             : transistor ? std::vector<Parameter>{{"IS", &v.saturation, Allowed::Positive}, {"BF", &v.forward_gain, Allowed::Positive},
                                                   {"BR", &v.reverse_gain, Allowed::Positive},
+                                                  {"NF", &v.forward_emission, Allowed::Positive}, {"NR", &v.reverse_emission, Allowed::Positive},
+                                                  {"VAF", &v.forward_early, Allowed::NotNegative}, {"VAR", &v.reverse_early, Allowed::NotNegative},
+                                                  {"IKF", &v.forward_knee, Allowed::NotNegative}, {"IKR", &v.reverse_knee, Allowed::NotNegative},
+                                                  {"ISE", &v.emitter_leak, Allowed::NotNegative}, {"NE", &v.emitter_leak_emission, Allowed::Positive},
+                                                  {"ISC", &v.collector_leak, Allowed::NotNegative}, {"NC", &v.collector_leak_emission, Allowed::Positive},
+                                                  {"RB", &model.base_resistance, Allowed::NotNegative}, {"RC", &model.collector_resistance, Allowed::NotNegative},
+                                                  {"RE", &model.emitter_resistance, Allowed::NotNegative},
+                                                  {"XTF", &v.transit_growth, Allowed::NotNegative}, {"VTF", &v.transit_voltage, Allowed::NotNegative},
+                                                  {"ITF", &v.transit_current, Allowed::NotNegative}, {"FC", &v.junction.corner, Allowed::Corner},
                                                   {"TF", &v.transit, Allowed::NotNegative}, {"TR", &v.reverse_transit, Allowed::NotNegative},
                                                   {"CJE", &v.junction.capacitance, Allowed::NotNegative},
                                                   {"VJE", &v.junction.potential, Allowed::Positive}, {"MJE", &v.junction.grading, Allowed::Grading},
@@ -262,20 +389,46 @@ private:
             if (wanted->allowed == Allowed::Positive && (*value <= 0.0 || !std::isfinite(1.0 / *value))) return refuse(" must be greater than zero");
             if (wanted->allowed == Allowed::NotNegative && *value < 0.0) return refuse(" cannot be negative");
             if (wanted->allowed == Allowed::Grading && !(*value >= 0.0 && *value <= 0.9)) return refuse(" must be from 0 to 0.9");
+            if (wanted->allowed == Allowed::Corner && !(*value >= 0.0 && *value <= 0.95)) return refuse(" must be from 0 to 0.95");
             *wanted->target = *value;
         }
+        v.collector_junction.corner = v.junction.corner;
         if (opamp && !(model.values.low < model.values.high))
             error(Code::InvalidValue, "model " + name + ": LOW must be below HIGH; left out, they are -15 and 15");
         if (v.slew > 0.0 && v.bandwidth == 0.0) error(Code::InvalidValue, "model " + name + ": SR needs GBW, the gain-bandwidth, as well");
         if (v.most_current > 0.0 && model.resistance == 0.0) error(Code::InvalidValue, "model " + name + ": IMAX needs ROUT, the output resistance, as well");
     }
 
+    // After the last line, because the source may come after the part that follows it.
+    void attach_controls() {
+        auto& parts = result_.circuit.parts;
+        for (const auto& [index, source] : wanted_controls_) {
+            line_ = parts[index].line;
+            const auto it = std::find_if(parts.begin(), parts.end(), [&](const Part& p) { return lower(p.name) == lower(source); });
+            if (it != parts.end() && it->kind == PartKind::VoltageSource) {
+                parts[index].control = static_cast<std::size_t>(it - parts.begin());
+                continue;
+            }
+            const std::string name = parts[index].name;
+            if (it != parts.end()) error(Code::UnknownPart, name + ": it can only follow the current through a voltage source, not " + it->name + "; put a source of 0 V in series and use that", {name});
+            else if (part_lines_.count(lower(source)) == 0) error(Code::UnknownPart, name + ": there is no voltage source " + quoted(source), {name});
+        }
+    }
+
+    // As for a subcircuit: the nearest one.
+    auto find_model(const std::string& name, std::size_t scope) const {
+        for (;; scope = circuits_[scope].outer) {
+            const auto it = models_.find({scope, lower(name)});
+            if (it != models_.end() || scope == 0) return it;
+        }
+    }
+
     // After the last line, because a model may come after the parts that use it.
     void attach_models() {
-        for (const auto& [index, model] : wanted_models_) {
+        for (const auto& [index, model, scope] : wanted_models_) {
             Part& part = result_.circuit.parts[index];
             const char* wanted = part.kind == PartKind::Diode ? "a diode (D)" : is_bipolar(part) ? "a transistor (NPN or PNP)" : part.kind == PartKind::OpAmp ? "an op-amp (OPAMP)" : "a MOSFET (NMOS or PMOS)";
-            const auto it = models_.find(lower(model));
+            const auto it = find_model(model, scope);
             line_ = part.line;
             // Only the model says which kind of MOSFET or bipolar transistor this is.
             if (is_mosfet(part) && it != models_.end() && it->second.kind == PartKind::Pmos) part.kind = PartKind::Pmos;
@@ -287,7 +440,11 @@ private:
                       {part.name});
             else {
                 part.model = it->second.values;
-                if (it->second.resistance > 0.0) series_.push_back({index, it->second.resistance});
+                const NamedModel& m = it->second;
+                if (m.resistance > 0.0) series_.push_back({index, m.resistance});
+                if (m.base_resistance > 0.0) series_.push_back({index, m.base_resistance, 'b'});
+                if (m.collector_resistance > 0.0) series_.push_back({index, m.collector_resistance, 'c'});
+                if (m.emitter_resistance > 0.0) series_.push_back({index, m.emitter_resistance, 'e'});
             }
         }
     }
@@ -326,7 +483,7 @@ private:
     void add_chips() {
         for (const WantedChip& w : wanted_chips_) {
             line_ = w.line;
-            const auto it = models_.find(lower(w.model));
+            const auto it = models_.find({0, lower(w.model)});
             if (it == models_.end()) {
                 error(Code::UnknownModel, w.name + ": there is no .model line for " + quoted(w.model), {w.name});
                 continue;
@@ -415,12 +572,12 @@ private:
     // Puts a resistor inside each part that has one. New parts go last, so that indices stay valid.
     void add_series_resistance() {
         Circuit& circuit = result_.circuit;
-        for (const auto& [index, ohms] : series_) {
-            // Behind the cathode of a diode, the second end of a coil or the output of an op-amp.
+        for (const auto& [index, ohms, terminal] : series_) {
+            // Behind the cathode of a diode, the second end of a coil, the output of an op-amp or a terminal of a transistor.
             Part& part = circuit.parts[index];
-            NodeId& end = part.kind == PartKind::OpAmp ? part.c : part.b;
+            NodeId& end = part.kind == PartKind::OpAmp || terminal == 'e' ? part.c : terminal == 'c' ? part.a : part.b;
             Part resistor;
-            resistor.name = part.name + ".rs";
+            resistor.name = part.name + ".r" + terminal;
             resistor.line = part.line;
             resistor.value = ohms;
             resistor.a = circuit.nodes.size();
@@ -615,7 +772,7 @@ private:
         if (!(*strength > 0.0 && *strength < 1.0))
             return error(Code::InvalidValue, name + ": the coupling must be above 0 and below 1; a good transformer has about 0.99", {name});
         if (lower(tokens[1]) == lower(tokens[2])) return error(Code::InvalidValue, name + ": a coil cannot be coupled to itself", {name});
-        wanted_couplings_.push_back({name, std::string(tokens[1]), std::string(tokens[2]), *strength, line_});
+        wanted_couplings_.push_back({name, place_.prefix + std::string(tokens[1]), place_.prefix + std::string(tokens[2]), *strength, line_});
     }
 
     // What follows the nodes of a switch.
@@ -665,9 +822,10 @@ private:
     }
 
     void read_part(const std::vector<std::string_view>& tokens, std::string_view line) {
-        const std::string name(tokens[0]);
+        std::string name(tokens[0]);
+        const char letter = lower(name).front();
         Part part;
-        switch (lower(name).front()) {
+        switch (letter) {
             case 'r': part.kind = PartKind::Resistor; break;
             case 'c': part.kind = PartKind::Capacitor; break;
             case 'l': part.kind = PartKind::Inductor; break;
@@ -678,18 +836,27 @@ private:
             case 'm': part.kind = PartKind::Nmos; break;  // or PMOS: see attach_models
             case 'x': part.kind = PartKind::OpAmp; break;
             case 's': part.kind = PartKind::Switch; break;
+            case 'e': part.kind = PartKind::VoltageByVoltage; break;
+            case 'f': part.kind = PartKind::CurrentByCurrent; break;
+            case 'g': part.kind = PartKind::CurrentByVoltage; break;
+            case 'h': part.kind = PartKind::VoltageByCurrent; break;
             case 'k': break;  // a coupling: see below
             case 'u': break;  // a logic chip, likewise
             default:
-                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M, X, S, U or K");
+                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M, X, S, U, K, E, F, G or H");
         }
         if (name.size() < 2 || !is_name(name))
             return error(Code::Syntax, quoted(name) + " is not a valid part name: use a letter for the type, then "
                                        "letters, digits or '_', as in R1");
+        if (too_large()) return;
+        name = place_.prefix + name;
         if (const auto [it, added] = part_lines_.emplace(lower(name), line_); !added)
             return error(Code::DuplicateName, name + " is already used on line " + std::to_string(it->second), {name});
-        if (lower(name).front() == 'k') return read_coupling(name, tokens);
-        if (lower(name).front() == 'u') return read_chip(name, tokens);
+        if (letter == 'k') return read_coupling(name, tokens);
+        if (letter == 'u' && !place_.prefix.empty()) return error(Code::Unsupported, name + ": logic chips cannot be used inside a subcircuit", {name});
+        if (letter == 'u') return read_chip(name, tokens);
+        if (letter == 'x' && tokens.size() > 1)
+            if (const std::size_t index = find_circuit(tokens.back())) return read_call(name, tokens, index);
 
         const bool source = part.kind == PartKind::VoltageSource || part.kind == PartKind::CurrentSource;
         const bool stores = part.kind == PartKind::Capacitor || part.kind == PartKind::Inductor;
@@ -699,10 +866,15 @@ private:
                                  : transistor ? name + " collector base emitter model"
                                  : mosfet     ? name + " drain gate source [body] model"
                                  : opamp      ? name + " in+ in- out model"
+                                 : follows_voltage(part) ? name + " node node node node gain"
+                                 : follows_current(part) ? name + " node node source gain"
                                  : flips      ? name + " node node OPEN|CLOSED [AT=seconds]"
                                  : coil       ? name + " node node value [IC=value] [RS=value]"
                                               : name + " node node " + (source ? "[DC] value [AC amplitude [degrees]]" : stores ? "value [IC=value]" : "value");
-        const std::size_t nodes = transistor || opamp || mosfet ? 3 : 2;
+        const std::size_t nodes = follows_voltage(part) ? 4 : transistor || opamp || mosfet ? 3 : 2;
+        // Anything else that begins with X is meant to be a subcircuit.
+        if (opamp && tokens.size() > 1 && tokens.size() != nodes + 2 && find_model(std::string(tokens.back()), place_.definition) == models_.end())
+            return error(Code::Syntax, name + ": there is no .subckt line for " + quoted(tokens.back()) + "; for an op-amp write '" + form + "'", {name});
         if (tokens.size() < nodes + 2) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
         for (std::size_t i = 1; i <= nodes; ++i)
             if (!is_name(tokens[i]))
@@ -718,7 +890,13 @@ private:
             };
             if (with_body && !same_node(tokens[3], tokens[4]))
                 return error(Code::Unsupported, name + ": the body must be joined to the source, so write the same node for both", {name});
-            wanted_models_.push_back({result_.circuit.parts.size(), std::string(tokens.back())});
+            wanted_models_.push_back({result_.circuit.parts.size(), std::string(tokens.back()), place_.definition});
+        } else if (is_controlled(part)) {
+            if (tokens.size() != (follows_voltage(part) ? 6u : 5u)) return error(Code::Syntax, name + ": expected '" + form + "'", {name});
+            const auto value = parse_value(tokens.back());
+            if (!value) return bad_value(name, tokens.back());
+            part.value = *value;
+            if (follows_current(part)) wanted_controls_.push_back({result_.circuit.parts.size(), place_.prefix + std::string(tokens[3])});
         } else if (flips) {
             if (!read_switch(name, tokens, part)) return;
         } else if (source) {
@@ -760,7 +938,8 @@ private:
         part.name = name;
         part.a = node(tokens[1]);
         part.b = node(tokens[2]);
-        if (nodes == 3) part.c = node(tokens[3]);
+        if (nodes >= 3) part.c = node(tokens[3]);
+        if (nodes == 4) part.d = node(tokens[4]);
         part.line = line_;
         result_.circuit.parts.push_back(std::move(part));
     }
@@ -855,29 +1034,39 @@ private:
 
     NodeId node(std::string_view name) {
         auto& nodes = result_.circuit.nodes;
-        const auto [it, added] = node_ids_.emplace(lower(name), nodes.size());
-        if (added) nodes.emplace_back(name);
+        const auto [it, added] = place_.nodes.emplace(lower(name), nodes.size());
+        if (added) nodes.push_back(place_.prefix + std::string(name));
         return it->second;
     }
 
     ParseResult result_;
-    std::map<std::string, NodeId> node_ids_{{"0", ground}, {"gnd", ground}};
+    std::vector<Definition> circuits_;  // the first is the circuit itself
+    Place place_;
+    std::vector<std::size_t> calls_;    // the subcircuits being read, from the outside in
+    bool full_ = false;
     std::map<std::string, int> part_lines_;
     struct NamedModel {
         std::optional<PartKind> kind;  // empty if its line has an error of its own, or if it is a chip
         const ChipType* chip = nullptr;
         Model values;
         double resistance = 0.0;  // RS of a diode or ROUT of a chip, in ohms
+        double base_resistance = 0.0, collector_resistance = 0.0, emitter_resistance = 0.0;  // likewise RB, RC and RE
         double supply = 5.0;      // VDD of a chip, in volts
         double delay = 10e-9;     // TD of a chip, in seconds
         int line = 0;
     };
-    std::map<std::string, NamedModel> models_;
+    std::map<std::pair<std::size_t, std::string>, NamedModel> models_;  // by the subcircuit they are in, and name
     struct WantedModel {
         std::size_t part;  // index in Circuit::parts
         std::string model;
+        std::size_t scope;  // the subcircuit it is used in
     };
     std::vector<WantedModel> wanted_models_;
+    struct WantedControl {
+        std::size_t part;  // index in Circuit::parts
+        std::string source;
+    };
+    std::vector<WantedControl> wanted_controls_;
     struct WantedChip {
         std::string name;
         std::vector<NodeId> pins;
@@ -894,6 +1083,7 @@ private:
     struct Series {
         std::size_t part;  // index in Circuit::parts
         double ohms;
+        char terminal = 's';  // 'b', 'c' or 'e' of a transistor
     };
     std::vector<Series> series_;
     std::vector<Sweep> sweeps_, changes_;

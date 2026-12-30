@@ -1,0 +1,177 @@
+// Manufacturers' model files. See import.hpp.
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+#include <string>
+
+#include "komvos/dc.hpp"
+#include "komvos/import.hpp"
+#include "komvos/netlist.hpp"
+
+using namespace komvos;
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::WithinRel;
+
+namespace {
+
+ImportedModel only(const std::string& text) {
+    const auto all = read_models(text);
+    REQUIRE(all.models.size() == 1);
+    return all.models[0];
+}
+std::string joined(const std::vector<std::string>& lines) {
+    std::string out;
+    for (const auto& l : lines) out += l + "\n";
+    return out;
+}
+double current(const std::string& netlist, const std::string& part) {
+    const auto r = solve_dc(netlist);
+    for (const auto& d : r.diagnostics) UNSCOPED_INFO(d.message);
+    UNSCOPED_INFO(netlist);
+    REQUIRE(r.status != Status::Failed);
+    for (const auto& c : r.currents)
+        if (c.part == part) return c.amperes;
+    FAIL("no current " << part);
+    return 0;
+}
+
+}  // namespace
+
+TEST_CASE("a diode line becomes a part", "[import]") {
+    const auto m = only("* A comment\n.MODEL D1N-X/2 D (IS = 2.5E-9, RS=.5 N=1.75\n+ TT=6N CJO=4PF VJ=.6 M=.33 BV=100 IBV=5UA\n+ EG=1.11 XTI=3 KF=0 AF=1)\n");
+    CHECK(m.problem == "");
+    CHECK(m.name == "D1N_X_2");
+    CHECK(m.kind == ImportedKind::Diode);
+    CHECK(m.pins == std::vector<std::string>{"a", "k"});
+    CHECK(m.missing.empty());
+    CHECK_THAT(joined(m.unused), ContainsSubstring("EG") && ContainsSubstring("XTI") && !ContainsSubstring("KF"));
+    // The same as our own diode with the same numbers.
+    const std::string rest = "V1 in 0 5\nR1 in a 100\n";
+    CHECK_THAT(current(rest + "X1 a 0 " + m.name + "\n" + m.netlist, "V1"), WithinRel(current(rest + "D1 a 0 M\n.model M D(IS=2.5n RS=0.5 N=1.75 TT=6n CJO=4p VJ=0.6 M=0.33 BV=100 IBV=5u)", "V1"), 1e-12));
+}
+
+TEST_CASE("transistor lines, with other names for the same numbers", "[import]") {
+    const auto all = read_models(".model N1 NPN IS=1F BF=200 VA=80 IK=.1 PE=.7 ME=.3 CJE=5P\n.model P1 PNP(IS=2F VAF=30 VB=9)");
+    REQUIRE(all.models.size() == 2);
+    CHECK(all.models[0].kind == ImportedKind::Npn);
+    CHECK(all.models[0].pins == std::vector<std::string>{"c", "b", "e"});
+    CHECK(all.models[0].problem == "");
+    CHECK_THAT(all.models[0].netlist, ContainsSubstring("VAF=80") && ContainsSubstring("IKF=0.1") && ContainsSubstring("VJE=0.7") && ContainsSubstring("MJE=0.3"));
+    CHECK(all.models[1].kind == ImportedKind::Pnp);
+    CHECK_THAT(all.models[1].netlist, ContainsSubstring("VAR=9"));
+}
+
+TEST_CASE("what is missing is said, unless it changes nothing", "[import]") {
+    const auto m = only(".model Q NPN(IS=1f RB=100 RBM=10 IRB=1m CJS=2p PTF=25 CJC=1p XCJC=0.6 XTB=1.5 KF=1f VCEO=45 MFG=ACME)");
+    CHECK(m.problem == "");
+    const std::string missing = joined(m.missing);
+    for (const char* name : {"RBM", "IRB", "CJS", "PTF", "XCJC"}) CHECK_THAT(missing, ContainsSubstring(name));
+    for (const char* name : {"XTB", "KF", "VCEO", "MFG"}) CHECK_THAT(missing, !ContainsSubstring(name));
+    const auto none = only(".model Q NPN(IS=1f RB=100 RBM=100 IRB=0 CJS=0 PTF=0 XCJC=1 VAF=0)");
+    CHECK(none.missing.empty());
+    // A setting that nobody has heard of may matter.
+    CHECK_THAT(joined(only(".model D D(IS=1f WHAT=3)").missing), ContainsSubstring("WHAT"));
+    // Numbers measured at another temperature are not those at ours, 27 degrees.
+    CHECK_THAT(joined(only(".model D D(IS=1f TNOM=25)").missing), ContainsSubstring("TNOM"));
+    CHECK(only(".model D D(IS=1f TNOM=27)").missing.empty());
+    CHECK_THAT(joined(only(".model D D(IS=1f IKF=10m ISR=1n NR=2)").missing), ContainsSubstring("IKF") && ContainsSubstring("ISR"));
+}
+
+TEST_CASE("a MOSFET line gets its body diode and resistances", "[import]") {
+    const auto m = only(".model FET NMOS(LEVEL=1 VTO=2 KP=0.1 LAMBDA=0.01 RD=1 RS=0.5 IS=1p CBD=50p PB=0.7 MJ=0.4 CGSO=1u CGDO=0.1u TOX=0)");
+    CHECK(m.problem == "");
+    CHECK(m.kind == ImportedKind::Nmos);
+    CHECK(m.pins == std::vector<std::string>{"d", "g", "s"});
+    // Without a size SPICE takes 100 um for the length and the width.
+    CHECK_THAT(m.netlist, ContainsSubstring("CGS=1e-10") && ContainsSubstring("CGD=1e-11"));
+    // Backwards the diode conducts.
+    CHECK(current("V1 d 0 -1\nX1 d 0 0 FET\n" + m.netlist, "X1.s") > 0.1);
+    // And forwards, KP / 2 (vgs - VTO)^2 with 0.5 ohms at the source.
+    const double i = current("V1 d 0 10\nV2 g 0 4\nX1 d g 0 FET\n" + m.netlist, "X1.d"), over = 2 - 0.5 * i;
+    CHECK_THAT(i, WithinRel(0.05 * over * over * (1 + 0.01 * (10 - 1.5 * i)), 1e-6));
+}
+
+TEST_CASE("the size of a MOSFET inside a circuit scales it", "[import]") {
+    const auto m = only(".subckt F d g s\nM1 d g s s MM L=2u W=1000u\n.model MM PMOS(VTO=-1 KP=10u CGSO=1n IS=0)\n.ends");
+    CHECK(m.problem == "");
+    CHECK_THAT(m.netlist, ContainsSubstring("KP=0.005") && ContainsSubstring("CGS=1e-12"));
+}
+
+TEST_CASE("a small circuit, with linear sources written as POLY", "[import]") {
+    const std::string file = ".SUBCKT AMP$X 1 2 PARTIAL 99\n* inside\nE1 5 0 POLY(2) (1,0) (2,0) 0.5 2 -3\nR1 5 PARTIAL 1K\n"
+                             "V8 1 6 DC 0\nV9 2 7 0\nR6 6 0 1K\nR7 7 0 1K\nF1 0 99 POLY(2) V8 V9 1M 2 3\nG1 0 99 POLY(1) 1 2 0 1M\nH1 9 0 POLY(1) V8 0 1K\nR9 9 0 1K\n.ENDS AMP$X\n";
+    const auto m = only(file);
+    CHECK(m.problem == "");
+    CHECK(m.name == "AMP_X");
+    CHECK(m.pins == std::vector<std::string>{"1", "2", "PARTIAL", "99"});
+    const std::string netlist = "V1 a 0 4\nV2 b 0 1\nX1 a b c d AMP_X\nR1 c 0 1K\nR2 d 0 1K\n" + m.netlist;
+    // 0.5 + 2 * 4 - 3 * 1 = 5.5 V behind 1k, and 1 mA + 2 * 4 mA + 3 * 1 mA + 1 mS * 3 V = 15 mA.
+    CHECK_THAT(current(netlist, "R1"), WithinRel(2.75e-3, 1e-9));
+    CHECK_THAT(current(netlist, "R2"), WithinRel(15e-3, 1e-9));
+}
+
+TEST_CASE("what cannot be read is refused, with the reason", "[import]") {
+    const auto problem = [](const std::string& inside) { return only(".subckt S a b\n" + inside + "\n.ends").problem; };
+    CHECK_THAT(problem("E1 a b VALUE={V(a)*2}"), ContainsSubstring("E1") && ContainsSubstring("formula"));
+    CHECK_THAT(problem("E1 a b POLY(1) a b 0 1 2"), ContainsSubstring("not linear"));
+    CHECK_THAT(problem("B1 a b I=V(a)"), ContainsSubstring("formula"));
+    CHECK_THAT(problem("J1 a b b JX\n.model JX NJF"), ContainsSubstring("J1") && ContainsSubstring("JFET"));
+    CHECK_THAT(problem("S1 a b a b SX\n.model SX VSWITCH"), ContainsSubstring("S1"));
+    CHECK_THAT(problem("R1 a b {R}"), ContainsSubstring("R1"));
+    CHECK_THAT(problem("M1 a b b 0 MM\n.model MM NMOS"), ContainsSubstring("body"));
+    CHECK_THAT(problem("D1 a b MISSING"), ContainsSubstring("MISSING"));
+    CHECK_THAT(problem("X1 a b MISSING"), ContainsSubstring("MISSING"));
+    CHECK_THAT(problem("X1 a b S"), ContainsSubstring("itself"));
+    CHECK_THAT(only(".subckt S a b PARAMS: R=1k\nR1 a b {R}\n.ends").problem, ContainsSubstring("PARAMS"));
+    CHECK_THAT(only(".model M NMOS(LEVEL=3 VTO=1)").problem, ContainsSubstring("level 3"));
+    CHECK_THAT(only(".model M VDMOS(Vto=1)").problem, ContainsSubstring("VDMOS"));
+    CHECK_THAT(only(".model D D(IS=lots)").problem, ContainsSubstring("IS"));
+    CHECK_THAT(only(".subckt S a b\nR1 a b 1").problem, ContainsSubstring(".ends"));
+}
+
+TEST_CASE("a part without its circuit is no reason to refuse the others", "[import]") {
+    const auto all = read_models(".model A D(IS=1f)\n.model B NJF(VTO=1)\n.model R1 RES(R=1)\n.subckt C x y\nD1 x y A\n.ends");
+    REQUIRE(all.models.size() == 3);
+    CHECK(all.models[0].problem == "");
+    CHECK(all.models[1].problem != "");
+    CHECK(all.models[2].problem == "");
+    // Each stands on its own: C brings A along.
+    CHECK(current("V1 a 0 0.7\nX1 a 0 C\n" + all.models[2].netlist, "X1.x") > 0);
+}
+
+TEST_CASE("circuits inside circuits come along", "[import]") {
+    const auto all = read_models(".subckt OUT a b\nXA a m IN-1\nXB m b IN-1\n.ends\n.subckt IN-1 a b\nR1 a b 1k\n.ends");
+    REQUIRE(all.models.size() == 2);
+    CHECK(all.models[0].problem == "");
+    CHECK_THAT(current("V1 a 0 2\nX1 a 0 OUT\n" + all.models[0].netlist, "X1.a"), WithinRel(1e-3, 1e-9));
+}
+
+TEST_CASE("resistors with a model of their own", "[import]") {
+    const auto m = only(".subckt S a b\nR1 a m RMOD 2k\nR2 m b 1k TC=1m,2u\n.model RMOD RES(R=1.5 TC1=1m)\n.ends");
+    CHECK(m.problem == "");
+    CHECK_THAT(current("V1 a 0 4\nX1 a 0 S\n" + m.netlist, "X1.a"), WithinRel(1e-3, 1e-9));
+    CHECK_THAT(joined(m.unused), ContainsSubstring("temperature"));
+}
+
+TEST_CASE("strange files do no harm", "[import]") {
+    CHECK(read_models("").models.empty());
+    CHECK(read_models("hello, this is a letter\nwith two lines").models.empty());
+    CHECK(read_models(std::string("\0\1\2.model\0", 11)).models.empty());
+    CHECK_THAT(read_models("<html><body>").note, ContainsSubstring("no models"));
+    CHECK_THAT(read_models(std::string(3'000'000, 'x')).note, ContainsSubstring("large"));
+    CHECK(read_models(".model").models.empty());
+    CHECK(read_models("+ + +\n.subckt\n.ends\n.ends\n.model X").models.size() <= 2);
+    // Windows line ends, tabs and a mark at the start.
+    CHECK(only("\xEF\xBB\xBF.MODEL\tA\tD(IS=1f\r\n+\tN=2)\r\n").problem == "");
+    // Two parts whose names look the same to us.
+    const auto twins = read_models(".model A-1 D(IS=1f)\n.model A+1 D(IS=2f)");
+    REQUIRE(twins.models.size() == 2);
+    CHECK(twins.models[0].name != twins.models[1].name);
+}
+
+TEST_CASE("a copyright note stays with the model", "[import]") {
+    const std::string note = "* Copyright (c) 2001 Acme Semiconductor\n";
+    CHECK_THAT(only(note + ".model A D(IS=1f)").notice, ContainsSubstring("Acme"));
+    CHECK(only("* Nothing of note\n.model A D(IS=1f)").notice == "");
+}

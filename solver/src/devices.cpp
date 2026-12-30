@@ -14,11 +14,76 @@ struct TransistorCurrents {
     double collector, base;
 };
 
-TransistorCurrents transistor(const Model& m, double vbe, double vbc) {
-    const double f = m.saturation * std::expm1(vbe / thermal_voltage);
-    const double r = m.saturation * std::expm1(vbc / thermal_voltage);
-    return {f - r - r / m.reverse_gain - junction_gmin * vbc,
-            f / m.forward_gain + r / m.reverse_gain + junction_gmin * (vbe + vbc)};
+// A quantity that depends on both junction voltages, with its two slopes.
+struct Sloped {
+    double value = 0.0, vbe = 0.0, vbc = 0.0;
+};
+
+// The current through a junction. Its slope goes to the voltage it belongs to.
+struct JunctionCurrent {
+    double amperes, slope;
+};
+JunctionCurrent junction(double saturation, double scale, double v) {
+    if (saturation == 0.0) return {0.0, 0.0};
+    return {saturation * std::expm1(v / scale), saturation / scale * std::exp(v / scale)};
+}
+
+// What a transistor's currents and charge are made of: see Devices.
+struct Bipolar {
+    JunctionCurrent f, r;
+    Sloped base_charge{1.0, 0.0, 0.0};  // qb
+
+    Bipolar(const Model& m, double vbe, double vbc)
+        : f(junction(m.saturation, m.forward_emission * thermal_voltage, vbe)), r(junction(m.saturation, m.reverse_emission * thermal_voltage, vbc)) {
+        const auto inverse = [](double x) { return x > 0.0 ? 1.0 / x : 0.0; };
+        const double by_vaf = inverse(m.forward_early), by_var = inverse(m.reverse_early), by_ikf = inverse(m.forward_knee), by_ikr = inverse(m.reverse_knee);
+        if (by_vaf == 0.0 && by_var == 0.0 && by_ikf == 0.0 && by_ikr == 0.0) return;
+        // Beyond VAF or VAR forwards the formula has no meaning, and only a guess on the way to a solution gets there.
+        const double left = 1.0 - vbc * by_vaf - vbe * by_var, q1 = 1.0 / std::max(left, 1e-2);
+        const double q1_vbe = left > 1e-2 ? q1 * q1 * by_var : 0.0, q1_vbc = left > 1e-2 ? q1 * q1 * by_vaf : 0.0;
+        const double root = std::sqrt(std::max(0.0, 1.0 + 4.0 * (f.amperes * by_ikf + r.amperes * by_ikr)));
+        const double half_sum = (1.0 + root) / 2.0, by_root = root > 0.0 ? q1 / root : 0.0;
+        base_charge = {q1 * half_sum, q1_vbe * half_sum + by_root * f.slope * by_ikf, q1_vbc * half_sum + by_root * r.slope * by_ikr};
+    }
+};
+
+struct TransistorCurve {
+    Sloped collector, base;  // without charge
+};
+
+TransistorCurve transistor(const Model& m, double vbe, double vbc) {
+    const Bipolar b(m, vbe, vbc);
+    const JunctionCurrent lost_e = junction(m.emitter_leak, m.emitter_leak_emission * thermal_voltage, vbe);
+    const JunctionCurrent lost_c = junction(m.collector_leak, m.collector_leak_emission * thermal_voltage, vbc);
+    const auto [qb, qb_vbe, qb_vbc] = b.base_charge;
+    const double across = (b.f.amperes - b.r.amperes) / qb;
+    const double back = b.r.amperes / m.reverse_gain + lost_c.amperes + junction_gmin * vbc;
+    const double back_slope = b.r.slope / m.reverse_gain + lost_c.slope + junction_gmin;
+    return {{across - back, (b.f.slope - across * qb_vbe) / qb, (-b.r.slope - across * qb_vbc) / qb - back_slope},
+            {b.f.amperes / m.forward_gain + lost_e.amperes + junction_gmin * vbe + back, b.f.slope / m.forward_gain + lost_e.slope + junction_gmin, back_slope}};
+}
+
+// The charge that crosses the base, in coulombs. Backwards there is next to none, and SPICE leaves out what makes it grow.
+Sloped crossing(const Model& m, double vbe, double vbc) {
+    const Bipolar b(m, vbe, vbc);
+    const double f = b.f.amperes;
+    if (vbe <= 0.0) return {m.transit * f, m.transit * b.f.slope, 0.0};
+    double growth = m.transit_growth, by_vbe = 0.0, by_vbc = 0.0;
+    if (growth > 0.0) {
+        if (m.transit_voltage > 0.0) {
+            growth *= std::exp(vbc / (1.44 * m.transit_voltage));
+            by_vbc = 1.0 / (1.44 * m.transit_voltage);
+        }
+        if (m.transit_current > 0.0) {
+            const double share = f / (f + m.transit_current);
+            by_vbe = growth * 2.0 * share * (1.0 - share) / (f + m.transit_current) * b.f.slope;
+            growth *= share * share;
+        }
+        by_vbc *= growth;
+    }
+    const auto [qb, qb_vbe, qb_vbc] = b.base_charge;
+    const double q = f * (1.0 + growth) / qb;
+    return {m.transit * q, m.transit * (b.f.slope * (1.0 + growth) + f * by_vbe - q * qb_vbe) / qb, m.transit * (f * by_vbc - q * qb_vbc) / qb};
 }
 
 struct DiodeCurrent {
@@ -74,7 +139,7 @@ DrainCurrent mosfet(const Part& p, double vgs, double vgd) {
 
 // The area under C(v) from 0 to v. See Depletion.
 Charge depletion(const Depletion& d, double v) {
-    const double m = d.grading, corner = d.potential / 2.0;
+    const double m = d.grading, corner = d.potential * d.corner;
     if (d.capacitance == 0.0) return {};
     // With x = 1 - v / VJ:  q = CJO VJ (1 - x^(1 - M)) / (1 - M). Written this way it is exact near 0 V.
     const auto area = [&](double log_x) { return -d.capacitance * d.potential * std::expm1((1.0 - m) * log_x) / (1.0 - m); };
@@ -82,8 +147,8 @@ Charge depletion(const Depletion& d, double v) {
         const double log_x = std::log1p(-v / d.potential);
         return {area(log_x), d.capacitance * std::exp(-m * log_x)};
     }
-    const double at_corner = d.capacitance * std::pow(0.5, -m), rise = m * at_corner / corner, over = v - corner;
-    return {area(std::log(0.5)) + over * (at_corner + rise * over / 2.0), at_corner + rise * over};
+    const double at_corner = d.capacitance * std::pow(1.0 - d.corner, -m), rise = m * at_corner / (d.potential - corner), over = v - corner;
+    return {area(std::log1p(-d.corner)) + over * (at_corner + rise * over / 2.0), at_corner + rise * over};
 }
 
 double middle(const Model& m) { return m.high / 2.0 + m.low / 2.0; }
@@ -245,8 +310,8 @@ Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
         } else if (is_bipolar(p)) {
             const auto [be, eb] = p.kind == PartKind::Pnp ? std::pair(p.c, p.b) : std::pair(p.b, p.c);
             const auto [bc, cb] = p.kind == PartKind::Pnp ? std::pair(p.a, p.b) : std::pair(p.b, p.a);
-            add(k, be, eb, p.model.saturation, thermal_voltage, true, p.model.transit, p.model.junction);
-            add(k, bc, cb, p.model.saturation, thermal_voltage, false, p.model.reverse_transit, p.model.collector_junction);
+            add(k, be, eb, p.model.saturation, p.model.forward_emission * thermal_voltage, true, p.model.transit, p.model.junction);
+            add(k, bc, cb, p.model.saturation, p.model.reverse_emission * thermal_voltage, false, p.model.reverse_transit, p.model.collector_junction);
         } else if (is_mosfet(p)) {
             const double sign = p.kind == PartKind::Pmos ? -1.0 : 1.0;
             controls_.push_back({p.name, k, Curve::Gate, p.b, p.c, sign, 0.0, p.model.threshold, true, 0.0, {p.model.gate_source}});
@@ -298,12 +363,20 @@ std::vector<double> Devices::conducting(double amperes) const {
 
 bool Devices::stores(std::size_t i) const { return controls_[i].transit > 0.0 || controls_[i].depletion.capacitance > 0.0; }
 
-Charge Devices::charge(std::size_t i, double v) const {
+Charge Devices::charge(std::size_t i, double v, double other) const {
     const Control& j = controls_[i];
     if (!stores(i)) return {};
     if (j.kind == Curve::Gate) return {j.depletion.capacitance * v, j.depletion.capacitance, j.depletion.capacitance};
     Charge out = depletion(j.depletion, v);
     out.fixed = out.farads;
+    if (const Part& p = circuit_.parts[j.index]; is_bipolar(p) && j.starts_on) {
+        if (j.transit == 0.0) return out;
+        const Sloped q = crossing(p.model, v, other);
+        out.coulombs += q.value;
+        out.farads += q.vbe;
+        out.across = q.vbc;
+        return out;
+    }
     out.coulombs += j.transit * j.saturation * std::expm1(v / j.scale);
     out.farads += j.transit * j.saturation / j.scale * std::exp(v / j.scale);
     return out;
@@ -311,27 +384,28 @@ Charge Devices::charge(std::size_t i, double v) const {
 
 std::vector<Charge> Devices::charges(const std::vector<double>& at) const {
     std::vector<Charge> out;
-    for (std::size_t i = 0; i < at.size(); ++i) out.push_back(charge(i, at[i]));
+    for (std::size_t i = 0; i < at.size(); ++i) out.push_back(charge(i, at[i], i + 1 < at.size() ? at[i + 1] : 0.0));
     return out;
 }
 
-Devices::ChargingCurrent Devices::charging(std::size_t i, double v, const Terms& terms) const {
+Devices::ChargingCurrent Devices::charging(std::size_t i, double v, double other, const Terms& terms) const {
     if (terms.charging.empty() || !stores(i)) return {};
     const Charging& c = terms.charging[i];
-    const Charge q = charge(i, v);
-    return {c.rate * (q.coulombs - c.before), c.rate * q.farads, c.rate * (std::abs(q.coulombs) + std::abs(c.before))};
+    const Charge q = charge(i, v, other);
+    return {c.rate * (q.coulombs - c.before), c.rate * q.farads, c.rate * q.across, c.rate * (std::abs(q.coulombs) + std::abs(c.before))};
 }
 
 void Devices::add_capacitance(const std::vector<double>& at, Terms& terms) const {
     std::size_t j = 0, q = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
-        if (p.kind == PartKind::Diode) terms.slope[k] += charge(j, at[j]).farads;
+        if (p.kind == PartKind::Diode) terms.slope[k] += charge(j, at[j], 0.0).farads;
         if (is_transistor(p)) {
             TransistorLine& t = terms.transistors[q++];
-            const double be = charge(j, at[j]).farads, bc = charge(j + 1, at[j + 1]).farads;
+            const Charge emitter = charge(j, at[j], at[j + 1]);
+            const double be = emitter.farads, bc = charge(j + 1, at[j + 1], 0.0).farads;
             t.base_vbe += be;
-            t.base_vbc += bc;
+            t.base_vbc += bc + emitter.across;
             t.collector_vbc -= bc;
         }
         j += is_transistor(p) ? 2 : is_curved(p) ? 1 : 0;
@@ -350,15 +424,14 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
         const Part& p = circuit_.parts[k];
         if (p.kind == PartKind::Diode) {
             const double v = at[j];
-            const ChargingCurrent q = charging(j++, v, terms);
+            const ChargingCurrent q = charging(j++, v, 0.0, terms);
             const DiodeCurrent still = diode(p.model, v);
             terms.slope[k] = still.slope + q.slope;
             terms.start[k] = v;
             terms.offset[k] = still.amperes + q.amperes;
         } else if (is_transistor(p)) {
-            const Model& m = p.model;
             const double vbe = at[j], vbc = at[j + 1];
-            const ChargingCurrent be = charging(j, vbe, terms), bc = charging(j + 1, vbc, terms);
+            const ChargingCurrent be = charging(j, vbe, vbc, terms), bc = charging(j + 1, vbc, 0.0, terms);
             j += 2;
             TransistorLine t{vbe, vbc, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
             if (is_mosfet(p)) {
@@ -367,16 +440,13 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
                 t.collector_vbe = by_vgs;
                 t.collector_vbc = by_vgd;
             } else {
-                const double f = m.saturation / thermal_voltage * std::exp(vbe / thermal_voltage);  // dF / dvbe
-                const double r = m.saturation / thermal_voltage * std::exp(vbc / thermal_voltage);  // dR / dvbc
-                const auto [collector, base] = transistor(m, vbe, vbc);
-                t = {vbe, vbc, collector, base, f, -r - r / m.reverse_gain - junction_gmin,
-                     f / m.forward_gain + junction_gmin, r / m.reverse_gain + junction_gmin};
+                const auto [collector, base] = transistor(p.model, vbe, vbc);
+                t = {vbe, vbc, collector.value, base.value, collector.vbe, collector.vbc, base.vbe, base.vbc};
             }
             // Charge comes in through the base or gate, and pushes as much out at the other side.
             t.base += be.amperes + bc.amperes;
             t.base_vbe += be.slope;
-            t.base_vbc += bc.slope;
+            t.base_vbc += bc.slope + be.across;
             t.collector -= bc.amperes;
             t.collector_vbc -= bc.slope;
             // Turning the sign of voltages and currents leaves the slopes as they are.
@@ -465,7 +535,7 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
         if (p.kind == PartKind::Diode) {
             const double v = volts[p.a] - volts[p.b];
             const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j]);
-            const ChargingCurrent c = charging(j++, v, terms);
+            const ChargingCurrent c = charging(j++, v, 0.0, terms);
             compare(diode(p.model, v).amperes + c.amperes, solution.amperes[first], terms.slope[k] * size + p.model.saturation + c.rounding, p.a, p.b);
         } else if (p.kind == PartKind::OutputStage) {
             const double size = std::abs(volts[p.a]) + std::abs(volts[p.b]) + std::abs(at[j++]);
@@ -473,15 +543,19 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
         } else if (is_transistor(p)) {
             const TransistorLine& t = terms.transistors[q++];
             const double sign = mirror(p), vbe = sign * (volts[p.b] - volts[p.c]), vbc = sign * (volts[p.b] - volts[p.a]);
-            const ChargingCurrent be = charging(j, vbe, terms), bc = charging(j + 1, vbc, terms);
-            const TransistorCurrents still = is_mosfet(p) ? TransistorCurrents{mosfet(p, vbe, vbc).amperes, 0.0} : transistor(p.model, vbe, vbc);
+            const ChargingCurrent be = charging(j, vbe, vbc, terms), bc = charging(j + 1, vbc, 0.0, terms);
+            const TransistorCurrents still = [&]() -> TransistorCurrents {
+                if (is_mosfet(p)) return {mosfet(p, vbe, vbc).amperes, 0.0};
+                const TransistorCurve curve = transistor(p.model, vbe, vbc);
+                return {curve.collector.value, curve.base.value};
+            }();
             const double threshold = is_mosfet(p) ? std::abs(p.model.threshold) : 0.0;
             const double e = threshold + std::abs(volts[p.b]) + std::abs(volts[p.c]) + std::abs(at[j]);
             const double c = threshold + std::abs(volts[p.b]) + std::abs(volts[p.a]) + std::abs(at[j + 1]);
             j += 2;
-            const double saturation = is_mosfet(p) ? 0.0 : p.model.saturation * (1.0 + 1.0 / p.model.reverse_gain);
+            const double saturation = is_mosfet(p) ? 0.0 : p.model.saturation * (1.0 + 1.0 / p.model.reverse_gain) + p.model.emitter_leak + p.model.collector_leak;
             compare(sign * (still.collector - bc.amperes), solution.amperes[first], std::abs(t.collector_vbe) * e + std::abs(t.collector_vbc) * c + saturation + bc.rounding, p.a, p.c);
-            compare(sign * (still.base + be.amperes + bc.amperes), solution.amperes[first + 1], t.base_vbe * e + t.base_vbc * c + saturation + be.rounding + bc.rounding, p.b, p.c);
+            compare(sign * (still.base + be.amperes + bc.amperes), solution.amperes[first + 1], std::abs(t.base_vbe) * e + std::abs(t.base_vbc) * c + saturation + be.rounding + bc.rounding, p.b, p.c);
         } else if (p.kind == PartKind::OpAmp) {
             // In volts, at the output. See Mna for the equation and its scale.
             const double real = opamp_output(p, OpAmpCurve(p.model, lag(j, terms)).output(volts[p.a] - volts[p.b]), terms), missing = real - volts[p.c];

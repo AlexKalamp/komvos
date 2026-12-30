@@ -134,7 +134,7 @@ Terms Mna::dc_terms() const {
     Terms terms;
     terms.mutual.assign(circuit_.couplings.size(), 0.0);
     for (const Part& p : circuit_.parts) {
-        terms.slope.push_back(p.kind == PartKind::Resistor ? 1.0 / p.value : p.kind == PartKind::Switch || p.kind == PartKind::LogicOutput ? p.value : 0.0);
+        terms.slope.push_back(p.kind == PartKind::Resistor ? 1.0 / p.value : p.kind == PartKind::Switch || p.kind == PartKind::LogicOutput || is_controlled(p) ? p.value : 0.0);
         terms.start.push_back(0.0);
         terms.offset.push_back(is_driven(p) ? value_at(p.waveform, 0.0) : 0.0);
     }
@@ -173,6 +173,15 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<
             }
             if (p.a != ground) add_entry(k, row, p.a - 1, -slope[k] * scale);
             if (p.b != ground) add_entry(k, row, p.b - 1, slope[k] * scale);
+        } else if (p.kind == PartKind::CurrentByVoltage) {
+            add(p.a, p.c, slope[k]);
+            add(p.a, p.d, -slope[k]);
+            add(p.b, p.c, -slope[k]);
+            add(p.b, p.d, slope[k]);
+        } else if (p.kind == PartKind::CurrentByCurrent) {
+            const std::size_t followed = branch_row_[p.control];
+            if (p.a != ground) add_entry(k, p.a - 1, followed, slope[k]);
+            if (p.b != ground) add_entry(k, p.b - 1, followed, -slope[k]);
         } else if (has_branch(p)) {
             // The current leaves a and enters b.
             const std::size_t row = branch_row_[k];
@@ -185,7 +194,13 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<
                 add_entry(k, p.b - 1, row, T(-1.0));
                 add_entry(k, row, p.b - 1, T(-scale));
             }
-            add_entry(k, row, row, -slope[k] * scale);
+            // On its own current, or on what it follows.
+            if (p.kind == PartKind::VoltageByVoltage) {
+                if (p.c != ground) add_entry(k, row, p.c - 1, -slope[k] * scale);
+                if (p.d != ground) add_entry(k, row, p.d - 1, slope[k] * scale);
+            } else {
+                add_entry(k, row, p.kind == PartKind::VoltageByCurrent ? branch_row_[p.control] : row, -slope[k] * scale);
+            }
         } else if (p.kind != PartKind::CurrentSource) {
             // Current leaving a is slope * (Va - Vb); leaving b, the opposite.
             add(p.a, p.a, slope[k]);
@@ -258,9 +273,14 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
             b.size[row] = (std::abs(slope * v) + std::abs(rise) + std::abs(volts(p.c))) * row_scale(slope);
             leaving = guess[row];
             size = std::abs(leaving);
+        } else if (p.kind == PartKind::CurrentByVoltage || p.kind == PartKind::CurrentByCurrent) {
+            leaving = p.kind == PartKind::CurrentByVoltage ? slope * (volts(p.c) - volts(p.d)) : slope * guess[branch_row_[p.control]];
+            size = std::abs(leaving);
         } else if (has_branch(p)) {
             const std::size_t row = branch_row_[k];
-            const double i = guess[row], drop = slope * (i - terms.start[k]);
+            const double i = guess[row];
+            const double drop = p.kind == PartKind::VoltageByVoltage ? slope * (volts(p.c) - volts(p.d))
+                                : p.kind == PartKind::VoltageByCurrent ? slope * guess[branch_row_[p.control]] : slope * (i - terms.start[k]);
             b.values[row] = (terms.offset[k] - (v - drop)) * row_scale(slope);
             const bool subtracted = p.a != ground && p.b != ground;
             b.size[row] = ((subtracted ? std::abs(v) : 0.0) + std::abs(drop)) * row_scale(slope);
@@ -319,6 +339,12 @@ Solution Mna::unpack(const std::vector<double>& guess, const std::vector<double>
             amperes = (s.volts[p.a] - s.volts[p.b]) / p.value;
             const double size = std::abs(s.volts[p.a]) + std::abs(s.volts[p.b]);
             s.line_rounding = std::max(s.line_rounding, size / p.value * epsilon);
+        } else if (p.kind == PartKind::CurrentByVoltage) {
+            amperes = p.value * (s.volts[p.c] - s.volts[p.d]);
+            s.line_rounding = std::max(s.line_rounding, std::abs(p.value) * (std::abs(s.volts[p.c]) + std::abs(s.volts[p.d])) * epsilon);
+        } else if (p.kind == PartKind::CurrentByCurrent) {
+            amperes = p.value * (guess[branch_row_[p.control]] + change[branch_row_[p.control]]);
+            s.line_rounding = std::max(s.line_rounding, std::abs(amperes) * epsilon);
         } else if (follows_change(p)) {
             // From the change itself, not from the new voltages.
             const double before = in(guess, p.a) - in(guess, p.b) - terms.start[k];
@@ -373,6 +399,11 @@ Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vec
         if (p.kind == PartKind::Resistor) {
             size = terms.slope[k] * (std::abs(solution.volts[p.a]) + std::abs(solution.volts[p.b]));
             part_noise = terms.slope[k] * peak_voltage;
+        } else if (p.kind == PartKind::CurrentByVoltage) {
+            size = std::abs(p.value) * (std::abs(solution.volts[p.c]) + std::abs(solution.volts[p.d]));
+            part_noise = std::abs(p.value) * peak_voltage;
+        } else if (p.kind == PartKind::CurrentByCurrent) {
+            part_noise = std::abs(p.value) * peak_current;
         } else if (follows_change(p) && !has_branch(p)) {
             size += std::abs(terms.offset[k]);
             // A tangent touches its curve at start, away from the guess.

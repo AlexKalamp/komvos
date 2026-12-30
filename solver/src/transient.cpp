@@ -878,7 +878,7 @@ private:
             // Straight across a source or an op-amp's output is different: it simply takes that voltage.
             const bool across_source = std::any_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& s) {
                 const auto [from, to] = current_path(s);
-                return (s.kind == PartKind::VoltageSource || s.kind == PartKind::OpAmp) &&
+                return (s.kind == PartKind::VoltageSource || s.kind == PartKind::OpAmp || s.kind == PartKind::VoltageByVoltage || s.kind == PartKind::VoltageByCurrent) &&
                        ((from == p.a && to == p.b) || (from == p.b && to == p.a));
             });
             if (capacitor && across_source) continue;

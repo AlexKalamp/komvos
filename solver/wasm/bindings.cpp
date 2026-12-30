@@ -51,6 +51,11 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::Switch: return "switch";
         case komvos::PartKind::LogicOutput: return "logic-output";
         case komvos::PartKind::OutputStage: return "output-stage";
+        case komvos::PartKind::VoltageByVoltage: return "voltage-by-voltage";
+        case komvos::PartKind::CurrentByVoltage: return "current-by-voltage";
+        case komvos::PartKind::CurrentByCurrent: return "current-by-current";
+        case komvos::PartKind::VoltageByCurrent: return "voltage-by-current";
+        case komvos::PartKind::Pin: return "pin";
     }
     return "?";
 }

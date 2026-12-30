@@ -19,6 +19,7 @@ namespace komvos {
 //   resistor, capacitor (*), current source, diode, output stage:  i = slope * (v - start) + offset
 //   inductor, switch, voltage source, logic output:  v = slope * (i - start) + offset
 //   op-amp:                                 V(c) = slope * (v - start) + offset
+//   controlled source: its gain as slope, times what it follows; start and offset are 0
 // (*) or the second form: see Mna.
 // start is where a capacitor or inductor was at the previous time. It is kept
 // apart from offset because a short time step makes slope huge: v and start are
@@ -78,7 +79,8 @@ struct Solution {
 };
 
 // Modified Nodal Analysis: A x = b. The unknowns x are the voltage of every
-// node but ground, then the current of every voltage source, inductor, switch, logic output and op-amp output.
+// node but ground, then the current of every voltage source, inductor, switch, logic output, op-amp output,
+// controlled voltage and pin of a subcircuit.
 //   Node row:    sum of currents leaving the node through its parts = 0, with
 //                the known part of each current moved to b.
 //   Branch row:  V(a) - V(b) - slope * (i - start) = offset, divided by |slope|
@@ -180,7 +182,8 @@ private:
     void stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<T>& mutual, bool scaled, Add&& add) const;
 
     bool has_branch(const Part& p) const {
-        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::Switch || p.kind == PartKind::LogicOutput || p.kind == PartKind::OpAmp || (capacitor_branches_ && p.kind == PartKind::Capacitor);
+        return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::Switch || p.kind == PartKind::LogicOutput || p.kind == PartKind::OpAmp ||
+               p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::VoltageByCurrent || p.kind == PartKind::Pin || (capacitor_branches_ && p.kind == PartKind::Capacitor);
     }
 
     const Circuit& circuit_;

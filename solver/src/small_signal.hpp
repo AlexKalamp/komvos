@@ -62,7 +62,7 @@ private:
     std::optional<ComplexFactors> plain_lu_, branches_lu_;
     std::vector<TransistorLine> lines_;       // of the transistors, at the DC solution
     std::vector<double> diode_capacitances_;  // by part
-    std::vector<double> gate_capacitances_;   // two per transistor: base-emitter and base-collector, or gate-source and gate-drain
+    std::vector<double> gate_capacitances_;   // three per transistor: base-emitter and base-collector, or gate-source and gate-drain, and Charge::across
     std::vector<double> curve_slopes_;  // by part, for diodes and op-amps; empty for a linear circuit
 };
 
