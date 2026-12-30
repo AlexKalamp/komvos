@@ -1,0 +1,9 @@
+* The power MOSFET from a file switches a load, with the plateau of its gate
+.include ../models/power-mos.spi
+V1 vcc 0 24
+V2 in 0 PULSE(0 10 0.2u 20n 20n 2u 6u)
+R1 in g 47
+R2 vcc d 12
+X1 d g 0 kpm3055
+.tran 5n 4u
+.end

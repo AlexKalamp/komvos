@@ -1,0 +1,9 @@
+* Two controlled currents turn a capacitor into a coil, which rings with C2
+V1 in 0 PULSE(0 1 10u 1u 1u 1m 2m)
+R1 in a 1k
+G1 a 0 b 0 1m
+G2 0 b a 0 1m
+C1 b 0 100n
+C2 a 0 10n
+.tran 1u 1m
+.end

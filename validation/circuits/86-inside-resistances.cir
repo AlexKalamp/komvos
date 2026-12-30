@@ -1,0 +1,9 @@
+* Resistances inside the transistor take part of every voltage
+V1 vcc 0 12
+V2 in 0 3
+R1 in b 470
+R2 vcc c 47
+Q1 c b e QX
+R3 e 0 4.7
+.model QX NPN(IS=20f BF=100 RB=15 RC=0.8 RE=0.3)
+.end

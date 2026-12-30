@@ -1,0 +1,10 @@
+* A junction whose capacitance stops growing early, and one where it goes on for long
+V1 in 0 PULSE(-3 0.7 10n 10n 10n 100n 250n)
+R1 in a 1k
+D1 a 0 EARLY
+R2 in b 1k
+D2 b 0 LATE
+.model EARLY D(IS=1f CJO=10p VJ=0.8 M=0.45 FC=0.1)
+.model LATE D(IS=1f CJO=10p VJ=0.8 M=0.45 FC=0.9)
+.tran 0.5n 250n
+.end

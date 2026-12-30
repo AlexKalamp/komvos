@@ -1,0 +1,7 @@
+* The diode from a file rectifies 1 MHz, late and with a little reverse current
+.include ../models/small-signal.lib
+V1 in 0 SIN(0 5 1meg)
+X1 in out KSW41
+R1 out 0 1k
+.tran 2n 3u
+.end

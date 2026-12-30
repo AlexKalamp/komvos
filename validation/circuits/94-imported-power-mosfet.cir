@@ -1,0 +1,8 @@
+* A power MOSFET that is a small circuit in its file
+.include ../models/power-mos.spi
+V1 vcc 0 24
+V2 in 0 10
+R1 in g 100
+R2 vcc d 6
+X1 d g 0 kpm3055
+.end

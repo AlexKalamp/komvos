@@ -1,0 +1,15 @@
+* Circuits inside circuits, with a controlled source that looks at a source of its own
+V1 in 0 2
+X1 in out OUTER
+R1 out 0 1k
+.subckt OUTER a b
+X1 a m INNER
+X2 m b INNER
+.subckt INNER p q
+V1 p s 0
+R1 s 0 1k
+F1 0 q V1 1.5
+R2 q 0 2k
+.ends
+.ends OUTER
+.end

@@ -1,0 +1,8 @@
+* Three pins are declared and two are given
+V1 a 0 1
+X1 a 0 THREE
+.subckt THREE p q r
+R1 p q 1k
+R2 q r 1k
+.ends
+.end

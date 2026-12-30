@@ -1,0 +1,9 @@
+* A PNP close to saturation, where the charge of both junctions counts
+V1 vcc 0 5
+V2 in 0 4.2 AC 1
+R1 in b 1k
+R2 c 0 1k
+Q1 c b vcc QX
+.model QX PNP(IS=1.4f BF=180 VAF=18.7 VAR=12 IKF=80m IKR=30m BR=5 RB=10 RC=2.5 CJC=9.7p MJC=0.57 CJE=8p MJE=0.37 TR=34n TF=180p XTF=6 VTF=4 ITF=40m)
+.ac dec 10 10k 1g
+.end

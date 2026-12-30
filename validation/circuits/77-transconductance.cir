@@ -1,0 +1,7 @@
+* A current that follows a voltage, and changes that voltage in turn
+V1 in 0 3
+R1 in g 10k
+R2 g 0 22k
+G1 d g g 0 2m
+R3 d 0 1.5k
+.end

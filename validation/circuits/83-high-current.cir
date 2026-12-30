@@ -1,0 +1,7 @@
+* Far above IKF the gain falls
+V1 vcc 0 5
+V2 b 0 0.9
+R1 vcc c 10
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=200 IKF=20m)
+.end

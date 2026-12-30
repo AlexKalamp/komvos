@@ -1,0 +1,8 @@
+* Deep in saturation, where everything about the collector junction counts
+V1 vcc 0 12
+V2 in 0 5
+R1 in b 1k
+R2 vcc c 220
+Q1 c b 0 QX
+.model QX NPN(IS=20f BF=180 BR=4 IKF=150m IKR=40m ISC=3p NC=1.6 VAF=60 VAR=9)
+.end

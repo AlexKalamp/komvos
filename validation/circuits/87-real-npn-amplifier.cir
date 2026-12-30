@@ -1,0 +1,9 @@
+* A common-emitter stage with every setting at once
+V1 vcc 0 12
+R1 vcc b 47k
+R2 b 0 10k
+R3 vcc c 2.2k
+R4 e 0 470
+Q1 c b e QX
+.model QX NPN(IS=6.7f BF=416 NF=1.01 VAF=74 IKF=66m ISE=6.7f NE=1.26 BR=0.74 NR=1.02 VAR=20 IKR=100m ISC=1f NC=2 RB=10 RC=1 RE=0.2 FC=0.6)
+.end

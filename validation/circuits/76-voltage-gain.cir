@@ -1,0 +1,8 @@
+* A source that follows the voltage between two nodes that are both off the ground, and turns it over
+V1 in 0 6
+R1 in a 1k
+R2 a b 2k
+R3 b 0 3k
+E1 out 0 a b -4.5
+R4 out 0 1k
+.end

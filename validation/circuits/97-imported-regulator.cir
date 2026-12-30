@@ -1,0 +1,6 @@
+* A regulator whose file holds circuits inside circuits
+.include ../models/regulator.lib
+V1 in 0 9
+X1 in out 0 KREG_5
+R1 out 0 100
+.end

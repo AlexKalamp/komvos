@@ -1,0 +1,14 @@
+* All four kinds, each driven by the one before, and the last feeds the first
+V1 in 0 1
+R1 in a 1k
+E1 b 0 a 0 3
+R2 b c 1k
+V2 c 0 0
+F1 0 d V2 2
+R3 d 0 500
+G1 0 e d 0 1m
+R4 e f 2k
+V3 f 0 0
+H1 g 0 V3 300
+R5 g a 2k
+.end

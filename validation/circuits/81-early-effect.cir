@@ -1,0 +1,6 @@
+* The collector current still rises a little with its voltage
+V1 b 0 0.65
+V2 c 0 10
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=150 VAF=50)
+.end

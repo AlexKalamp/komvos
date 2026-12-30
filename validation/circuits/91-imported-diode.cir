@@ -1,0 +1,6 @@
+* A diode from a model file
+.include ../models/small-signal.lib
+V1 in 0 5
+R1 in a 330
+X1 a 0 KSW41
+.end

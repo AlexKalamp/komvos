@@ -1,0 +1,8 @@
+* A circuit that contains itself has no end
+V1 a 0 1
+X1 a 0 LOOP
+.subckt LOOP p q
+R1 p q 1k
+X1 p q LOOP
+.ends
+.end

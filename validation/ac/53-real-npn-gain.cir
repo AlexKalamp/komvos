@@ -1,0 +1,10 @@
+* A common-emitter stage at high current, with every setting for charge
+V1 vcc 0 12
+V2 in 0 0.95 AC 1
+R1 in b 100
+R2 vcc c 100
+Q1 c b e QX
+R3 e 0 2.2
+.model QX NPN(IS=6.7f BF=416 VAF=74 IKF=66m ISE=6.7f NE=1.26 BR=0.74 RB=10 RC=1 RE=0.2 CJC=3.6p MJC=0.31 CJE=4.5p MJE=0.26 TR=240n TF=300p XTF=2 VTF=4 ITF=0.4)
+.ac dec 10 10k 3g
+.end

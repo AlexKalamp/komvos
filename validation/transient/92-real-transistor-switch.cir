@@ -1,0 +1,9 @@
+* A transistor with every setting for charge, switched into saturation and out
+V1 vcc 0 10
+V2 in 0 PULSE(0 5 50n 2n 2n 300n 1u)
+R1 in b 1k
+R2 vcc c 470
+Q1 c b 0 QX
+.model QX NPN(IS=6.7f BF=416 VAF=74 IKF=66m ISE=6.7f NE=1.26 BR=0.74 RB=10 RC=1 CJC=3.6p MJC=0.31 CJE=4.5p MJE=0.26 TR=240n TF=300p XTF=2 VTF=4 ITF=0.4 FC=0.5)
+.tran 1n 1u
+.end

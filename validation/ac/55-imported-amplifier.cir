@@ -1,0 +1,13 @@
+* An amplifier with the transistor from a file
+.include ../models/small-signal.lib
+V1 vcc 0 12
+V2 in 0 AC 1
+C1 in b 1u
+R1 vcc b 47k
+R2 b 0 10k
+R3 vcc c 4.7k
+R4 e 0 1k
+C2 e 0 10u
+X1 c b e K3904_N
+.ac dec 10 10 300meg
+.end

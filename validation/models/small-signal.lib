@@ -1,0 +1,11 @@
+* Small parts in the style of a manufacturer's library. The numbers are made up.
+*SRC=KSW41;DI_KSW41;Diodes;Si;  100V  0.200A  4.00ns
+.MODEL KSW41 D ( IS=5.20n RS=0.580 BV=100 IBV=5.00u
++ CJO=2.1p  M=0.330 N=1.75 TT=5.76n VJ=0.62 FC=0.5 EG=1.11 XTI=3 )
+.model K3904-N  NPN(Is=6.1f Xti=3 Eg=1.11 Vaf=71 Bf=380 Ne=1.28 Ise=6.1f Ikf=62m
++               Xtb=1.5 Br=.75 Nc=2 Isc=0 Ikr=0 Rc=1.1 Cjc=3.5p Mjc=.31 Vjc=.75
++               Fc=.5 Cje=4.4p Mje=.26 Vje=.75 Tr=240n Tf=310p Itf=.4 Vtf=4 Xtf=2 Rb=11)
+.model K3906-P  PNP(Is=1.4f Xti=3 Eg=1.11 Vaf=19 Bf=175 Ne=1.5 Ise=0 Ikf=81m
++ Xtb=1.5 Br=4.8 Nc=2 Isc=0 Ikr=0 Rc=2.4 Cjc=9.6p Mjc=.57 Vjc=.75 Fc=.5 Cje=8p Mje=.37
++ Vje=.75 Tr=33n Tf=180p Itf=.4 Vtf=4 Xtf=6 Rb=10)
+.MODEL KM7000 NMOS LEVEL=1 VTO=2.05 KP=0.11 LAMBDA=0.008 RD=1.1 RS=0.4 L=1u W=1u CGSO=2.1E-5 CGDO=4.0E-6 CBD=35P PB=0.8 MJ=0.5 IS=1E-13
