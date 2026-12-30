@@ -615,8 +615,18 @@ export function makeSteps(e: Equations, wanted: Mode, netlist: string, frequency
       const turn = mirror ? -1 : 1, bf = symbol("β", "F"), br = symbol("β", "R"), IS = symbol("I", "S");
       const [be, bc] = [exponential(pair("E")), exponential(pair("C"))], out = (t: string) => row(...(mirror ? [sign("−")] : []), symbol("I", `${t},${part}`));
       heat();
-      lines.push({ label: part, sides: [out("C"), sum([plus(row(IS, brackets(sum([plus(be), minus(bc)])))), minus(row(fraction(IS, br), less1(bc)))])] });
+      // The Early effect and the gain that falls divide the current that crosses the base by its charge.
+      const early = number("VAF"), knee = number("IKF"), qB = symbol("q", "B"), VAF = symbol("V", "AF"), IKF = symbol("I", "KF");
+      const across = brackets(sum([plus(be), minus(bc)]));
+      lines.push({ label: part, sides: [out("C"), sum([plus(early > 0 || knee > 0 ? row(fraction(IS, qB), across) : row(IS, across)), minus(row(fraction(IS, br), less1(bc)))])] });
       lines.push({ label: part, sides: [out("B"), sum([plus(row(fraction(IS, bf), less1(be))), plus(row(fraction(IS, br), less1(bc)))])] });
+      if (early > 0 || knee > 0) {
+        const tilt = sum([plus(one), minus(fraction(pair("C"), VAF))]);
+        const crowd = sum([plus(one), plus(power(brackets(sum([plus(one), plus(row(fraction(row(amount(4), IS), IKF), less1(be)))])), fraction(one, amount(2))))]);
+        lines.push({ label: part, sides: [qB, knee === 0 ? fraction(one, tilt) : fraction(crowd, early > 0 ? row(amount(2), brackets(tilt)) : amount(2))] });
+        if (early > 0) say(VAF, early, "V");
+        if (knee > 0) say(IKF, knee, "A");
+      }
       say(IS, number("IS"), "A"); say(bf, number("BF")); say(br, number("BR"));
       say(pair("E"), turn * rise(b, em), "V"); say(pair("C"), turn * rise(b, c), "V");
     }

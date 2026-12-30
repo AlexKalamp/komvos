@@ -2,6 +2,7 @@
 // that the two always agree.
 import { isChip } from "./chips";
 import type { Kind } from "./drawing";
+import { readPlaced } from "./imported";
 
 /** Powers of ten. */
 const SCALES: Record<string, number> = {
@@ -24,7 +25,7 @@ export function tidyValue(text: string): string {
 }
 
 export const UNITS: Record<Kind, string> =
-  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", O: "", U: "V", A: "A", G: "", N: "",
+  { R: "Ω", C: "F", L: "H", V: "V", I: "A", D: "A", Z: "V", E: "A", Q: "A", B: "A", M: "V", P: "V", X: "V", S: "", K: "Ω", T: "", O: "", U: "V", A: "A", G: "", N: "", SUB: "",
     NOT: "V", SCHMITT: "V", AND: "V", OR: "V", NAND: "V", NOR: "V", XOR: "V", DFF: "V", JKFF: "V", COUNTER: "V", TIMER: "Ω" };
 
 /** How a source changes with time, or the position of a switch. */
@@ -61,7 +62,7 @@ export interface Spec {
 interface Names { readonly always: readonly string[]; readonly optional?: readonly string[]; readonly charge?: readonly string[] }
 
 const JUNCTION = ["TT", "CJO", "VJ", "M"];
-const BIPOLAR: Names = { always: ["IS", "BF", "BR"], charge: ["TF", "TR", "CJE", "CJC"] };
+const BIPOLAR: Names = { always: ["IS", "BF", "BR"], optional: ["VAF", "IKF"], charge: ["TF", "TR", "CJE", "CJC"] };
 const MOSFET: Names = { always: ["VTO", "KP", "LAMBDA"], charge: ["CGS", "CGD"] };
 const CHIP: Names = { always: ["VDD", "ROUT", "TD"] };
 const NAMED: Partial<Record<Kind, Names>> = {
@@ -139,7 +140,7 @@ export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
   if (isChip(kind)) return [...(kind === "TIMER" ? [] : [{ label: "Supply voltage", unit: "V", above: "zero" } as const]),
     { label: "Output resistance", unit: "Ω", above: "zero" }, { label: "Delay", unit: "s", above: "zero" }];
   switch (kind) {
-    case "G": case "O": case "U": case "A": return [];
+    case "G": case "O": case "U": case "A": case "SUB": return [];
     case "N": return [{ label: "Name", unit: "", name: true }];
     case "R": return [{ label: "Resistance", unit, above: "zero" }];
     case "C": return [{ label: "Capacitance", unit, above: "zero" }, { label: "Starting voltage", unit: "V", optional: START }];
@@ -154,6 +155,8 @@ export function fieldsOf(kind: Kind, shape: Shape): readonly Field[] {
       { label: "Resistance of the first coil", unit: "Ω", above: "or-zero", optional: "Of its wire. The second coil gets this divided by the square of the turns ratio. Empty means none." }];
     case "Q": case "B": return [{ label: "Saturation current", unit, above: "zero" }, { label: "Forward gain", unit: "", above: "zero" },
       { label: "Reverse gain", unit: "", above: "zero" },
+      { label: "Early voltage", folded: true, unit: "V", above: "or-zero", empty: "no effect", optional: "How flat its curves are: the collector current still rises a little with the voltage across it, and less so with a higher number. Empty means not at all." },
+      { label: "Gain falls above", folded: true, unit: "A", above: "or-zero", empty: "never", optional: "Around this collector current its gain has dropped to roughly two thirds. Empty means it never drops." },
       { label: "Transit time", folded: true, unit: "s", above: "or-zero", optional: "Limits how fast it can amplify. Empty means no limit." },
       { label: "Storage time", folded: true, unit: "s", above: "or-zero", optional: "How slowly it leaves saturation (the reverse transit time). Empty means no delay." },
       { label: "Base-emitter capacitance", folded: true, unit: "F", above: "or-zero", optional: CAPACITANCE },
@@ -247,6 +250,7 @@ export function fieldProblem(field: Field, text: string): string | undefined {
 /** Explains why a value cannot be used, or returns undefined if it can. */
 export function valueProblem(kind: Kind, text: string): string | undefined {
   if (!hasValue(kind)) return text === "" ? undefined : "This part takes no value.";
+  if (kind === "SUB") return readPlaced(text) ? undefined : "This does not say which model and pins it uses.";
   const spec = splitSpec(kind, text);
   const fields = fieldsOf(kind, spec?.shape ?? "dc");
   if (!spec || spec.texts.length !== fields.length) return "This value is not complete.";

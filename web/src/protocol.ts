@@ -1,7 +1,7 @@
 // Messages between the page and the solver's Web Worker.
-import type { AcResult, DcResult, DcSweepResult, Equations, FourierResult, Runs, TransientResult } from "./wasm/komvos.mjs";
+import type { AcResult, DcResult, DcSweepResult, Equations, FourierResult, ImportedModels, Runs, TransientResult } from "./wasm/komvos.mjs";
 
-export type { AcResult, DcResult, DcSweepResult, Equations, FourierResult, Runs, TransientResult };
+export type { AcResult, DcResult, DcSweepResult, Equations, FourierResult, ImportedModels, Runs, TransientResult };
 export interface Job {
   readonly netlist: string;
   /** stop: seconds, or 0 to let the solver choose. Without this or ac, DC. */
@@ -26,9 +26,10 @@ export const isAc = (r: Result | DcSweepResult): r is AcResult => "frequencies" 
 
 /** explain: return the equations of one run instead, at this time, frequency or value of a DC sweep. */
 export interface Place { readonly at: number; readonly run: number }
-export type Request = { id: number; job: Job; explain?: Place };
+/** models: the text of a model file to read, instead of a circuit to solve. */
+export type Request = { id: number } & ({ job: Job; explain?: Place } | { models: string });
 /** done: how many runs of a sweep are solved so far. */
-export type Response = { id: number; result: Result | Equations } | { id: number; error: string } | { id: number; done: number; of: number };
+export type Response = { id: number; result: Result | Equations | ImportedModels } | { id: number; error: string } | { id: number; done: number; of: number };
 
 /** To the worker of a live run. A run is started, then asked to go on again and again. */
 export type LiveRequest = { id: number } & (

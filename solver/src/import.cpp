@@ -419,16 +419,26 @@ private:
     // From what is inside, for files that follow the usual order of pins.
     void guess(ImportedModel& out, const Block& block) const {
         std::set<std::string> types;
-        for (const Words& p : block.parts)
+        std::size_t transistors = 0;
+        bool nested = false;
+        for (const Words& p : block.parts) {
+            nested = nested || upper(p.front()).front() == 'X';
             for (const auto& word : p)
-                if (const RawModel* m = find_model(word, static_cast<std::size_t>(&block - file_.blocks.data()))) types.insert(m->type);
+                if (const RawModel* m = find_model(word, static_cast<std::size_t>(&block - file_.blocks.data()))) {
+                    if (m->type != "D") ++transistors;
+                    types.insert(m->type);
+                }
+        }
         const std::size_t pins = block.pins.size();
         if (pins == 2 && types == std::set<std::string>{"D"}) out.kind = ImportedKind::Diode;
-        if (pins == 3 && types.contains("NPN")) out.kind = ImportedKind::Npn;
-        if (pins == 3 && !types.contains("NPN") && types.contains("PNP")) out.kind = ImportedKind::Pnp;
-        if (pins == 3 && types.contains("NMOS")) out.kind = ImportedKind::Nmos;
-        if (pins == 3 && !types.contains("NMOS") && types.contains("PMOS")) out.kind = ImportedKind::Pmos;
         if (pins == 5 && (types.contains("NPN") || types.contains("PNP") || types.contains("NMOS") || types.contains("PMOS"))) out.kind = ImportedKind::OpAmp;
+        types.erase("D");
+        // Regulators and references have three pins too, but more inside. Two bipolar ones make a Darlington pair.
+        if (pins != 3 || nested || types.size() != 1) return;
+        if (types.contains("NPN") && transistors <= 2) out.kind = ImportedKind::Npn;
+        if (types.contains("PNP") && transistors <= 2) out.kind = ImportedKind::Pnp;
+        if (types.contains("NMOS")) out.kind = ImportedKind::Nmos;
+        if (types.contains("PMOS")) out.kind = ImportedKind::Pmos;
     }
 
     // The nearest one with this name, from this block outwards.
@@ -449,6 +459,7 @@ private:
     std::string circuit(const std::string& name, std::size_t index, Words* pins) {
         const Block& block = file_.blocks[index];
         if (std::find(open_.begin(), open_.end(), index) != open_.end()) throw Refused(block.name + " contains itself");
+        if (open_.size() >= most_levels) throw Refused("it has more than " + std::to_string(most_levels) + " circuits inside each other");
         if (!block.problem.empty()) throw Refused(open_.empty() ? block.problem : block.name + ": " + block.problem);
         if (block.pins.empty()) throw Refused(block.name + " has no pins");
         open_.push_back(index);

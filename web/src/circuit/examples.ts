@@ -1,5 +1,6 @@
 // Example drawings. Each is one of the circuits in validation/, and a test
 // checks that the drawing and the validated netlist give the same currents.
+import type { Model } from "./imported";
 import { type Analysis, DC, type Drawing, type Kind, type Part, type Wire } from "./drawing";
 import { NO_SPECTRUM } from "./spectrum";
 import { NO_SWEEP, type SweepSettings } from "./sweep";
@@ -11,6 +12,48 @@ const part = (name: string, x: number, y: number, rot = 0, value = ""): Part =>
 const as = (kind: Kind, ...rest: Parameters<typeof part>): Part => ({ ...part(...rest), kind });
 const pmos = (...rest: Parameters<typeof part>): Part => as("P", ...rest);
 
+/** As the importer rewrites validation/models/bipolar-opamp.sub, whose numbers are made up. A test compares the two. */
+const KOP741: Model = { name: "KOP741", missing: [], notice: "", netlist: `.subckt KOP741 1 2 3 4 5
+c1 11 12 8.5e-12
+c2 6 7 3e-11
+dc 5 53 dx
+de 54 5 dx
+dlp 90 91 dx
+dln 92 90 dx
+dp 4 3 dx
+egnd 99 egnd_sum 3 0 0.5
+egnd_2 egnd_sum 0 4 0 0.5
+fb 7 99 vb 10610000
+fb_2 7 99 vc -10000000
+fb_3 7 99 ve 10000000
+fb_4 7 99 vlp 10000000
+fb_5 7 99 vln -10000000
+ga 6 0 11 12 0.0001885
+gcm 0 6 10 99 5.96e-09
+iee 10 4 1.516e-05
+hlim 90 0 vlim 1000
+q1 11 2 13 qx
+q2 12 1 14 qx
+r2 6 9 100000
+rc1 3 11 5305
+rc2 3 12 5305
+re1 13 10 1836
+re2 14 10 1836
+ree 10 99 13190000
+ro1 8 5 50
+ro2 7 99 100
+rp 3 4 18160
+vb 9 0 0
+vc 3 53 1
+ve 54 4 1
+vlim 7 8 0
+vlp 91 0 40
+vln 0 92 40
+.model dx D(IS=8e-16 N=1 RS=1)
+.model qx NPN(IS=8e-16 BF=93.75 BR=1)
+.ends
+` };
+
 export interface Example {
   /** File in validation/, without ".cir". */
   readonly source: string;
@@ -21,6 +64,8 @@ export interface Example {
 
 const example = (source: string, title: string, parts: Part[], wires: Wire[], stop?: string, start: "zero" | "steady" = "zero"): Example =>
   ({ source, drawing: { title, parts, wires, analysis: stop === undefined ? DC : { ...DC, type: "transient", stop, start } } });
+
+const withModel = (model: Model, { drawing, ...rest }: Example): Example => ({ ...rest, drawing: { ...drawing, models: [model] } });
 
 /** The same drawing as an AC sweep between two frequencies. */
 const sweep = ({ source, drawing }: Example, from: string, to: string): Example =>
@@ -398,6 +443,11 @@ export const EXAMPLES: readonly Example[] = [
       part("R3", 22, 11, 1, "1k"), part("G1", 14, 16)],
     [[0, 0, 15, 0], [0, 0, 0, 6], [4, 0, 4, 2], [13, 0, 13, 4], [15, 0, 15, 4], [4, 6, 10, 6], [4, 10, 10, 10], [9, 8, 9, 10], [9, 8, 10, 8], [18, 8, 22, 8], [22, 8, 22, 9],
       [0, 10, 0, 15], [4, 14, 4, 15], [14, 12, 14, 15], [14, 15, 14, 16], [22, 13, 22, 15], [0, 15, 22, 15]], "1m"),
+  withModel(KOP741, example("transient/97-imported-opamp-slews", "From a model file: an op-amp that cannot keep up",
+    [part("V1", -2, 12, 1, "15"), part("V3", 4, 12, 1, "PULSE(-5 5 10u 0.1u 0.1u 60u 200u)"), as("SUB", "X1", 14, 8, 0, "KOP741 OPAMP5 1,2,3,4,5"), part("V2", 14, 13, 1, "-15"),
+      part("R1", 20, 12, 1, "2k"), part("C1", 24, 12, 1, "100p"), part("G1", 14, 16)],
+    [[-2, 4, -2, 10], [-2, 4, 14, 4], [14, 4, 14, 6], [4, 9, 4, 10], [4, 9, 12, 9], [14, 10, 14, 11], [10, 7, 12, 7], [10, 2, 10, 7], [10, 2, 18, 2], [18, 2, 18, 8], [16, 8, 24, 8], [20, 8, 20, 10],
+      [24, 8, 24, 10], [-2, 14, -2, 15], [4, 14, 4, 15], [-2, 15, 24, 15], [20, 14, 20, 15], [24, 14, 24, 15], [14, 15, 14, 16]], "150u", "steady")),
   { live: true, ...example("live/17-two-switches-one-lamp", "Live: two switches for one lamp",
     [part("V1", 0, 9, 1, "5"), part("S1", 4, 0, 0, "OPEN"), part("R1", 8, 2, 1, "10k"), part("S2", 4, 7, 0, "OPEN"), part("R2", 8, 9, 1, "10k"), as("XOR", "U1", 16, 3, 0, GATE),
       part("R3", 22, 3, 0, "220"), as("E", "D1", 26, 6, 1, "IS=1e-18 N=1.8 RS=4"), part("G1", 13, 12), part("G2", 8, 4)],

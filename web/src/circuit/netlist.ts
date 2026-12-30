@@ -1,6 +1,7 @@
 // Turns a drawing into the netlist the solver reads.
 import { CHIPS, isChip } from "./chips";
 import { type Drawing, type Kind, type Part, type Point, ends, isMosfet, key, pins } from "./drawing";
+import { modelOf, modelsInUse, pinsOf, readPlaced } from "./imported";
 import { coils, halves, hasModel } from "./value";
 
 export interface Nets {
@@ -112,24 +113,30 @@ export function chipNets(d: Drawing, part: Part, nets: Nets, loose = looseNets(d
 /** The part on the drawing that a name in the solver's answer belongs to. A potentiometer
  *  and a transformer have several names in the netlist, and a series resistance and an ammeter their own. */
 export const drawnPart = (name: string): string =>
-  name.replace(/\.rs$/, "").replace(/^(RP\w+)_[12]$/, "$1").replace(/^L(T\w+)_[12]$/, "$1").replace(/^K(T\w+)$/, "$1").replace(/^V(AM\w+)$/, "$1").replace(/^(U\w+)\.\w+$/, "$1");
+  name.replace(/\.rs$/, "").replace(/^(RP\w+)_[12]$/, "$1").replace(/^L(T\w+)_[12]$/, "$1").replace(/^K(T\w+)$/, "$1").replace(/^V(AM\w+)$/, "$1").replace(/^([UX]\w+)\..+$/, "$1");
 
 /** The same inside a message. */
 export const drawnParts = (message: string): string =>
   message.replace(/\bPOT\((RP\w+)_1,\1_2\)/g, "$1").replace(/\bL(T\w+)_([12])\b/g, (_, name: string, coil: string) => `${name} (${coil === "1" ? "first" : "second"} coil)`)
     .replace(/\b(RP\w+)_[12]\b/g, "$1").replace(/\bK(T\w+)\b/g, "$1").replace(/\bV(AM\w+)\b/g, "$1").replace(/\b([DLX]\w+)\.rs\b/g, "$1")
-    .replace(/\b(U\w+)\.(?:top|middle|bottom|up|down|discharge|third)\b/g, "$1");
+    .replace(/\b(U\w+)\.(?:top|middle|bottom|up|down|discharge|third)\b/g, "$1").replace(/\b(X\w+)\.[A-Za-z_][\w.]*/g, "$1");
 
 /** extra: lines to add before ".end". */
 export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string[] = []): string {
   const loose = looseNets(d, nets);
   // Diodes, transistors, op-amps and chips keep their numbers in a model line. Those with the
   // same numbers share one.
-  const models = new Map<string, string>();
+  const models = new Map<string, string>(), imported = modelsInUse(d);
+  const taken = new Set(imported.map((m) => m.name.toUpperCase()));
   const model = (part: Part): string => {
     const [name, type] = isChip(part.kind) ? [part.kind, part.kind] : MODEL_NAMES[part.kind]!;
     const text = `${type}(${part.value})`;
-    if (!models.has(text)) models.set(text, `${name}${models.size + 1}`);
+    if (!models.has(text)) {
+      let n = models.size + 1;
+      while (taken.has(`${name}${n}`)) ++n;
+      taken.add(`${name}${n}`);
+      models.set(text, `${name}${n}`);
+    }
     return models.get(text)!;
   };
   const lines = d.parts.filter((p) => p.kind !== "G" && !onlyWatches(p.kind)).flatMap((part) => {
@@ -143,11 +150,16 @@ export function toNetlist(d: Drawing, nets = findNets(d), extra: readonly string
       const coil = (i: 0 | 1) => `L${part.name}_${i + 1} ${nodes[2 * i]} ${nodes[2 * i + 1]} ${inductance[i]}${resistance[i] > 0 ? ` RS=${resistance[i]}` : ""}`;
       return [coil(0), coil(1), `K${part.name} L${part.name}_1 L${part.name}_2 ${coupling}`];
     }
+    if (part.kind === "SUB") {
+      const placed = readPlaced(part.value)!, known = modelOf(d, part);
+      return [[part.name, ...(known ? pinsOf(known).map((pin) => nodes[placed.pins.indexOf(pin)]) : nodes), known?.name ?? placed.model].join(" ")];
+    }
     // An ideal ammeter is a source of 0 V, whose current the solver works out.
     if (part.kind === "A") return [`V${part.name} ${nodes.join(" ")} 0`];
     if (isMosfet(part.kind)) nodes.push(nodes[2]); // the body, which is joined to the source
     return [part.name, ...nodes, hasModel(part.kind) ? model(part) : part.value].join(" ");
   });
   for (const [text, name] of models) lines.push(`.model ${name} ${text}`);
+  for (const { netlist } of imported) lines.push(netlist.trimEnd());
   return [...lines, ...extra, ".end", ""].join("\n");
 }

@@ -235,3 +235,38 @@ TEST_CASE("damaged files are read or refused, but never do harm", "[import]") {
     }
     CHECK(accepted > 1000);
 }
+
+TEST_CASE("A circuit is shown as a transistor only if it is one", "[import]") {
+    const auto kind = [](const std::string& inside, const char* pins = "1 2 3") {
+        const auto all = read_models(std::string(".subckt PART ") + pins + "\n" + inside +
+                                     "\n.ends\n.model N NPN(IS=1f)\n.model P PNP(IS=1f)\n.model MN NMOS(VTO=1)\n.model MP PMOS(VTO=-1)\n.model D D(IS=1f)\n.subckt OTHER a b c\nR1 a b 1\nR2 b c 1\n.ends\n");
+        return all.models.at(0).kind;
+    };
+    CHECK(kind("Q1 1 2 3 N") == ImportedKind::Npn);
+    CHECK(kind("Q1 1 2 4 N\nQ2 1 4 3 N") == ImportedKind::Npn);  // a Darlington pair
+    CHECK(kind("Q1 1 2 3 P\nD1 3 1 D") == ImportedKind::Pnp);
+    CHECK(kind("M1 1 2 3 3 MN\nD1 3 1 D") == ImportedKind::Nmos);
+    CHECK(kind("M1 1 2 3 3 MP") == ImportedKind::Pmos);
+    CHECK(kind("Q1 1 4 3 N\nX1 4 1 3 OTHER\nR1 2 3 1k") == ImportedKind::Circuit);     // a regulator
+    CHECK(kind("Q1 1 2 3 N\nQ2 1 4 3 N\nQ3 4 4 2 N") == ImportedKind::Circuit);         // a reference
+    CHECK(kind("M1 1 2 4 4 MN\nQ1 3 4 1 P") == ImportedKind::Circuit);                   // an IGBT
+    CHECK(kind("Q1 1 2 5 N\nQ2 4 3 5 N\nR1 5 4 1", "1 2 3 4 5") == ImportedKind::OpAmp);
+}
+
+TEST_CASE("Circuits inside each other are read down to a limit", "[import]") {
+    const auto tower = [](std::size_t levels) {
+        std::string text = ".subckt L1 a b\nR1 a b 1k\n.ends\n";
+        for (std::size_t i = 2; i <= levels; ++i) text += ".subckt L" + std::to_string(i) + " a b\nX1 a b L" + std::to_string(i - 1) + "\n.ends\n";
+        return text;
+    };
+    const auto deepest = read_models(tower(most_levels)).models.back();
+    CHECK(deepest.problem == "");
+    const std::string use = "V1 n 0 5\nX1 n 0 L" + std::to_string(most_levels);
+    CHECK_THAT(current(use + "\n" + tower(most_levels), "V1"), WithinRel(-5e-3, 1e-9));
+    CHECK_THAT(current(use + "\n" + deepest.netlist, "V1"), WithinRel(-5e-3, 1e-9));
+    CHECK_THAT(read_models(tower(most_levels + 1)).models.back().problem, ContainsSubstring("inside each other"));
+    CHECK_THAT(read_models(tower(3000)).models.back().problem, ContainsSubstring("inside each other"));
+    const auto refused = solve_dc("V1 n 0 5\nX1 n 0 L3000\n" + tower(3000));
+    CHECK(refused.status == Status::Failed);
+    CHECK_THAT(refused.diagnostics.at(0).message, ContainsSubstring("inside each other"));
+}

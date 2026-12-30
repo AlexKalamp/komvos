@@ -29,6 +29,7 @@ export const DEFAULTS: Record<Kind, { value: string; rot: number }> = {
   A: { value: "", rot: 0 },
   G: { value: "", rot: 0 },
   N: { value: "NET1", rot: 3 }, // standing on its wire
+  SUB: { value: "", rot: 0 }, // depends on the model
   // About a 74HC chip at 5 V, and a common 555.
   ...Object.fromEntries(CHIP_KINDS.map((kind) => [kind, { value: "VDD=5 ROUT=50 TD=10n", rot: 0 }])) as Record<(typeof CHIP_KINDS)[number], { value: string; rot: number }>,
   TIMER: { value: "ROUT=10 TD=100n", rot: 0 },

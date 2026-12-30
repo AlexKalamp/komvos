@@ -35,6 +35,9 @@ target_include_directories(komvos_solver PUBLIC include)
 target_link_libraries(komvos_solver PRIVATE komvos_options)
 
 if(EMSCRIPTEN)
+  # The importer refuses a model with an exception, which Emscripten turns into a crash unless asked not to.
+  target_compile_options(komvos_options INTERFACE -fwasm-exceptions)
+  target_link_options(komvos_options INTERFACE -fwasm-exceptions)
   # The browser build: komvos.mjs, komvos.wasm and TypeScript definitions.
   set(WEB_OUT ${CMAKE_CURRENT_SOURCE_DIR}/../web/src/wasm)
   file(MAKE_DIRECTORY ${WEB_OUT})

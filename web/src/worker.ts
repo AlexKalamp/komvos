@@ -7,6 +7,7 @@ const loading = createKomvos();
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
     const komvos = await loading;
+    if ("models" in data) return self.postMessage({ id: data.id, result: komvos.readModels(data.models) } satisfies Response);
     const { explain, job: { netlist, transient, fundamental, ac, sweep } } = data;
     const solve = (run: number) => transient ? komvos.solveTransient(netlist, transient.stop, transient.steady, run)
       : ac ? komvos.solveAc(netlist, ac.start, ac.stop, run) : komvos.solveDcSweep(netlist, run);

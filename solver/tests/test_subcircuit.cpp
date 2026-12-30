@@ -136,12 +136,16 @@ TEST_CASE("a circuit has no end if it contains itself", "[subckt]") {
 }
 
 TEST_CASE("a small text cannot unfold into something enormous", "[subckt]") {
-    std::string text = "V1 a 0 1\nX1 a 0 S30\n.subckt S0 a b\nR1 a b 1k\n.ends\n";
+    std::string text = ".subckt S0 a b\nR1 a b 1k\n.ends\n";
     for (int i = 1; i <= 30; ++i) text += ".subckt S" + std::to_string(i) + " a b\nX1 a b S" + std::to_string(i - 1) + "\nX2 a b S" + std::to_string(i - 1) + "\n.ends\n";
-    const auto r = solve_dc(text);
-    REQUIRE(r.status == Status::Failed);
-    CHECK(r.diagnostics.size() == 1);
-    CHECK(r.diagnostics[0].code == Code::TooLarge);
+    // Within the levels that are allowed there are 32,768 resistors. Beyond them it is refused at once.
+    for (const auto& [top, why] : {std::pair{"S15", "parts"}, std::pair{"S30", "inside each other"}}) {
+        const auto r = solve_dc("V1 a 0 1\nX1 a 0 " + std::string(top) + "\n" + text);
+        REQUIRE(r.status == Status::Failed);
+        REQUIRE(r.diagnostics.size() == 1);
+        CHECK(r.diagnostics[0].code == Code::TooLarge);
+        CHECK_THAT(r.diagnostics[0].message, ContainsSubstring(why));
+    }
 }
 
 TEST_CASE("mistakes around circuits are explained", "[subckt]") {

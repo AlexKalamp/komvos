@@ -2,6 +2,7 @@
 import { type Drawing, type Part, type Point, type Wire, EMPTY, ends, key, normalise, pins, same } from "./drawing";
 import { insertIntoWires, isFree, nextName, openEnds, trimStubs } from "./edit";
 import { BadFile, parseFile, serialise } from "./file";
+import { addModel, modelOf, readPlaced, writePlaced } from "./imported";
 import { findNets } from "./netlist";
 import { route } from "./route";
 import { tidyInstruments } from "../live/instruments";
@@ -146,7 +147,7 @@ export function removeGroup(d: Drawing, group: Group): Drawing {
 
 export const copyGroup = (d: Drawing, group: Group): string => {
   const chosen = new Set(wiresOf(d, group));
-  return serialise({ ...EMPTY, title: "", parts: membersOf(d, group), wires: d.wires.filter((_, i) => chosen.has(i)) });
+  return serialise({ ...EMPTY, title: "", ...(d.models && { models: d.models }), parts: membersOf(d, group), wires: d.wires.filter((_, i) => chosen.has(i)) });
 };
 
 /** The points that a wire passes. */
@@ -196,9 +197,15 @@ export function pasteText(d: Drawing, text: string, at?: Point): Pasted {
   let next = d;
   const names: string[] = [];
   for (const part of copy.parts) {
-    const name = nextName(next, part.kind);
+    const name = nextName(next, part.kind), model = modelOf(copy, part);
     names.push(name);
-    next = { ...next, parts: [...next.parts, { ...part, name, x: part.x + dx, y: part.y + dy }] };
+    let { value } = part;
+    if (model) {
+      const added = addModel(next, model);
+      next = added.drawing;
+      value = writePlaced({ ...readPlaced(value)!, model: added.name });
+    }
+    next = { ...next, parts: [...next.parts, { ...part, name, value, x: part.x + dx, y: part.y + dy }] };
   }
   const taken = new Set(d.parts.filter((p) => p.kind === "N").map((p) => p.value.toLowerCase()));
   return { drawing: normalise({ ...next, wires: [...next.wires, ...wires] }), group: { parts: names, wires },

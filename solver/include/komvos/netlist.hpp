@@ -11,6 +11,9 @@
 
 namespace komvos {
 
+// How many subcircuits may be inside each other. Reading them takes stack, of which a browser has little.
+inline constexpr std::size_t most_levels = 16;
+
 enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch, LogicOutput, OutputStage,
                       VoltageByVoltage, CurrentByVoltage, CurrentByCurrent, VoltageByCurrent, Pin };
 

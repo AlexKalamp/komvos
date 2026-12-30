@@ -1,6 +1,8 @@
 // The side panel: the selected part's values and readings.
 import { CHIPS, chipRows, isChip } from "../circuit/chips";
 import { type Part, isBipolar, isDiode, isMosfet } from "../circuit/drawing";
+import { type Model, LOOKS, pinsOf, readPlaced, writePlaced } from "../circuit/imported";
+import { pinRows } from "./importer";
 import { NAMED_PARTS, namedPart } from "../circuit/named";
 import {
   type Field, type Shape, fieldProblem, fieldsOf, hasValue, isRealOpAmp, isSource, numberOf, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
@@ -23,6 +25,7 @@ const SUPPLY = "It has no supply pins, so set the output limits to suit your sup
 
 /** Says what a part's model leaves out. */
 function modelNote(part: Part): string {
+  if (part.kind === "SUB") return "From a model file, at 27 °C. A manufacturer's model describes a typical piece, and real ones differ.";
   if (part.kind === "O") return "An ideal oscilloscope: it takes no current. Each input shows its voltage against ground, in live mode.";
   if (part.kind === "U") return "An ideal voltmeter: it takes no current. It reads the voltage at its + end, less that at the other.";
   if (part.kind === "A") return "An ideal ammeter: it has no resistance. Current into its + end counts as positive.";
@@ -45,7 +48,8 @@ function modelNote(part: Part): string {
   if (part.kind === "T") return "Two coupled coils. The dots mark the ends that rise together. It passes no steady current, and each side needs a ground. A real iron core also saturates and warms up.";
   if (part.kind === "Z" || part.kind === "E") return `The standard model at 27 °C.${part.kind === "E" ? " It glows on the drawing, in a colour that follows its voltage." : ""}`;
   if (isDiode(part.kind) || isBipolar(part.kind))
-    return charge ? "The standard model at 27 °C. It stores charge, so it needs time to switch."
+    return isBipolar(part.kind) && ["VAF", "IKF"].some((n) => numberOf(part.kind, part.value, n)) ? `A fuller model at 27 °C, and still simpler than a manufacturer's. ${charge ? "It stores charge, so it needs time to switch." : "It stores no charge, so it switches faster than a real one."}`
+      : charge ? "The standard model at 27 °C. It stores charge, so it needs time to switch."
       : "An ideal model at 27 °C. It stores no charge, so it switches faster than a real one.";
   if (isMosfet(part.kind))
     return `A simple model (the square law). ${charge ? "Its gate must be charged before it switches. In a real one those capacitances change with the voltage."
@@ -81,6 +85,8 @@ export class Panel {
   #model = make("p", { className: "quiet" });
 
   /** The names that nets have already, to pick from. */
+  /** Pin menus and notes of an imported part. */
+  readonly #imported = make("div");
   readonly #names = make("datalist", { id: "net-names" });
 
   constructor(readonly root: HTMLElement, readonly events: PanelEvents) {}
@@ -119,7 +125,7 @@ export class Panel {
   }
 
   /** meter: what an instrument says, if not the reading of this moment. when: the time or frequency of the readings. ac: an AC sweep is chosen. */
-  showPart(part: Part, reading: PartReading | undefined, when?: string, ac = false, meter?: readonly (readonly [string, string])[]): void {
+  showPart(part: Part, reading: PartReading | undefined, when?: string, ac = false, meter?: readonly (readonly [string, string])[], model?: Model): void {
     const spec = splitSpec(part.kind, part.value);
     // Rebuild only for a different part or form, so typing is not interrupted.
     const shown = `part:${part.name}:${spec?.shape}:${ac}`;
@@ -132,6 +138,7 @@ export class Panel {
       this.#explain(part.kind, 0);
     }
     if (this.#named) this.#named.value = namedPart(part.kind, part.value)?.name ?? "";
+    if (part.kind === "SUB") this.#showImported(part, model);
     this.#model.textContent = modelNote(part);
     this.#model.hidden = this.#model.textContent === "";
     if (this.#slider && document.activeElement !== this.#slider) this.#slider.value = String(numberOf("K", part.value, "POS") ?? 50);
@@ -145,7 +152,10 @@ export class Panel {
       const words = flowWords(part, reading), { phase } = reading;
       const at = (degrees: number | undefined, size: number) => (degrees === undefined || size === 0 ? "" : ` at ${plain(degrees, "°")}`);
       if (when) rows.push(["Readings", when]);
-      if (reading.logic && isChip(part.kind)) {
+      if (reading.pins) for (const pin of reading.pins) rows.push([pin.label, pin.phase
+        ? `${engineering(pin.volts, "V")}${at(pin.phase.volts, pin.volts)}, ${engineering(pin.amperes, "A")}${at(pin.phase.amperes, pin.amperes)}`
+        : `${engineering(pin.volts, "V")}, ${engineering(Math.abs(pin.amperes), "A")} ${pin.amperes < 0 ? "out" : "in"}`]);
+      else       if (reading.logic && isChip(part.kind)) {
         rows.push(...chipRows(part.kind, (pin) => reading.logic!.get(pin)));
         for (const { label, volts, amperes } of reading.outputs!)
           rows.push([reading.outputs!.length > 1 ? `Voltage at ${label}` : "Output voltage", engineering(volts, "V") + (amperes ? `, ${engineering(Math.abs(amperes), "A")} ${amperes < 0 ? "out of" : "into"} it` : "")]);
@@ -189,16 +199,31 @@ export class Panel {
       [make("dt", { textContent: term }), make("dd", { textContent: value })]));
   }
 
+  #showImported(part: Part, model: Model | undefined): void {
+    const placed = readPlaced(part.value), shown = part.value + (model?.missing.length ?? "");
+    if (!placed || !model || this.#imported.dataset.shown === shown) return;
+    this.#imported.dataset.shown = shown;
+    const menus = pinRows("part", placed, pinsOf(model), (pins) => {
+      this.events.value(part.name, (now) => writePlaced({ ...readPlaced(now)!, pins }));
+      this.events.valueDone();
+    });
+    this.#imported.replaceChildren(make("p", { textContent: `Model: ${model.name}. Symbol: ${LOOKS[placed.look].title.toLowerCase().replace(/^[np](pn|np|mos)/, (k) => k.toUpperCase())}.` }),
+      ...(model.missing.length > 0 ? [make("p", { className: "warn", textContent: "Approximate. Komvos leaves out:" }), make("ul", {}, ...model.missing.map((textContent) => make("li", { textContent })))] : []),
+      ...(menus.length > 0 ? [make("details", { className: "pins" }, make("summary", { textContent: "Pins of the model" }), ...menus)] : []),
+      ...(model.notice ? [make("p", { className: "quiet", textContent: `Its file says: ${model.notice}` })] : []));
+  }
+
   #build(part: Part, shape: Shape, ac: boolean): void {
+    delete this.#imported.dataset.shown;
     this.#inputs = [];
     this.#slider = undefined;
     this.root.replaceChildren(make("h2", { textContent: part.kind === "G" ? "Ground" : part.kind === "N" ? "Net label" : part.name }));
     const buttons = make("p", { className: "actions" });
     if (part.kind === "G") {
       this.root.append(make("p", { textContent: "This point is 0 V. All other voltages are measured from it." }));
-    } else if (!hasValue(part.kind)) {
+    } else if (!hasValue(part.kind) || part.kind === "SUB") {
       this.#named = undefined;
-      this.root.append(this.#readings, this.#model);
+      this.root.append(...(part.kind === "SUB" ? [this.#imported] : []), this.#readings, this.#model);
       buttons.append(this.#button("Rotate", () => this.events.rotate()));
     } else {
       this.#named = undefined;

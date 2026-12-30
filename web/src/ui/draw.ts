@@ -1,6 +1,7 @@
 // Draws a circuit as SVG. Knows nothing about the mouse or keyboard.
 import { CHIPS, type ChipKind, countOf, isChip } from "../circuit/chips";
 import { type Drawing, type Part, type Point, ends, isBipolar, isDiode, isMosfet, key, meetings, pins } from "../circuit/drawing";
+import { boxBody, mainPin, modelOf, readPlaced, twin } from "../circuit/imported";
 import type { Nets } from "../circuit/netlist";
 import type { ClipName } from "../live/instruments";
 import { ledColour, namedPart } from "../circuit/named";
@@ -46,12 +47,13 @@ export interface ClipMark {
   readonly beside?: boolean;
 }
 
-const NAMES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", O: "Oscilloscope", U: "Voltmeter", A: "Ammeter", G: "Ground", N: "Net label",
+const NAMES = { SUB: "Imported part", R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source", I: "Current source", D: "Diode", Z: "Zener diode", E: "LED", Q: "NPN transistor", B: "PNP transistor", M: "NMOS transistor", P: "PMOS transistor", X: "Op-amp", S: "Switch", K: "Potentiometer", T: "Transformer", O: "Oscilloscope", U: "Voltmeter", A: "Ammeter", G: "Ground", N: "Net label",
   ...Object.fromEntries(Object.entries(CHIPS).map(([kind, { title }]) => [kind, title])) as Record<ChipKind, string> } as const;
 
 /** ac: the drawing is set up for an AC sweep, where only the size of the signal matters. */
 export function shownValue(part: Part, ac = false): string {
   if (!hasValue(part.kind)) return "";
+  if (part.kind === "SUB") return readPlaced(part.value)?.model ?? "";
   const named = namedPart(part.kind, part.value);
   if (named) return named.name;
   if (isChip(part.kind)) {
@@ -92,6 +94,10 @@ export function shownValue(part: Part, ac = false): string {
   if (spec.shape === "pulse") return `${shown[0]} to ${shown[1]} pulses`;
   return shown[1] ? `${shown[0]}, from ${shown[1]}` : shown[0]!;
 }
+
+/** An imported part also says when its model leaves something out. */
+const nameShown = (part: Part, { drawing }: Scene): string =>
+  shownValue(part, drawing.analysis.type === "ac") + (modelOf(drawing, part)?.missing.length ? ", approximate" : "");
 
 const ZIGZAG = "M-40 0H-30" + [0, 1, 2, 3, 4, 5].map((i) => `L${-25 + 10 * i} ${i % 2 ? 8 : -8}`).join("") + "L30 0H40";
 
@@ -144,6 +150,36 @@ function chipSymbol(kind: ChipKind, rot: number, colours: readonly string[], bod
   return out;
 }
 
+/** The most letters of a pin's name that fit into a box. */
+const ROOM = 7;
+function importedSymbol(part: Part, colours: readonly string[], body: string): SVGElement[] {
+  const placed = readPlaced(part.value), turned = svg("g", { transform: `rotate(${90 * part.rot})` }), out = [turned];
+  if (!placed) return out;
+  const lead = (i: number, d: string) => turned.append(svg("path", { class: "w", d, style: `stroke:${colours[i] ?? body}` }));
+  const upright = (text: string, [x, y]: Point) => {
+    const [tx, ty] = turnedBy(part.rot, [x, y]);
+    out.push(svg("text", { class: "pin", x: tx, y: ty + 4.5, "text-anchor": "middle", style: `fill:${body}` }, text));
+  };
+  if (placed.look === "OPAMP5") {
+    ["M-40 20H-26", "M-40 -20H-26", "M0 -40V-18", "M0 40V18", "M27 0H40"].forEach((d, i) => lead(i, d));
+    turned.append(svg("path", { class: "w", d: "M-26 -36V36L27 0z", style: `stroke:${body}` }));
+    upright("+", [-17, 18]);
+    upright("−", [-17, -18]);
+    return out;
+  }
+  const { w, top, bottom } = boxBody(placed.pins.length), at = pins({ ...part, x: 0, y: 0, rot: 0 });
+  turned.append(svg("path", { class: "w", d: `M${-w} ${top}H${w}V${bottom}H${-w}z`, style: `stroke:${body}` }));
+  placed.pins.forEach((name, i) => {
+    const [x, y] = [at[i]![0] * STEP, at[i]![1] * STEP], side = Math.sign(x);
+    lead(i, `M${x} ${y}H${side * w}`);
+    const text = name.length > ROOM ? `${name.slice(0, ROOM - 1)}…` : name;
+    // Turned on its side the names would run into each other, so they are shorter.
+    const short = part.rot % 2 ? text.slice(0, 3) : text;
+    upright(short, [side * (w - (part.rot % 2 ? 11 : 3.7 * short.length + 5)), y]);
+  });
+  return out;
+}
+
 /** 0 or 1 beside every pin that is read or driven as such. */
 function marks(part: Part, reading: PartReading | undefined): { at: Point; high: boolean; pin: string }[] {
   if (!isChip(part.kind) || !reading?.logic) return [];
@@ -186,6 +222,12 @@ export function symbol(part: Part, colours: readonly string[], body: string, id:
   }
   if (isChip(part.kind)) {
     group.append(...chipSymbol(part.kind, part.rot, colours, body, reading));
+    return group;
+  }
+  const own = twin(part);
+  if (own) return symbol(own, colours, body, id);
+  if (part.kind === "SUB") {
+    group.append(...importedSymbol(part, colours, body));
     return group;
   }
   const turned = svg("g", { transform: `rotate(${90 * part.rot})` });
@@ -311,6 +353,15 @@ function bodyBox(part: Part): Box {
   const x = part.x * STEP, y = part.y * STEP;
   if (part.kind === "G") return { x: x - 14, y, w: 28, h: 24 };
   if (part.kind === "N") return tagBox(part);
+  const own = twin(part);
+  if (own) return bodyBox(own);
+  if (part.kind === "SUB") {
+    const placed = readPlaced(part.value);
+    if (placed?.look !== "BOX") return { x: x - 40, y: y - 40, w: 80, h: 80 };
+    const { w, top, bottom } = boxBody(placed.pins.length), corners = [turnedBy(part.rot, [-w - 20, top]), turnedBy(part.rot, [w + 20, bottom])];
+    const [left, up] = [Math.min(...corners.map((c) => c[0])), Math.min(...corners.map((c) => c[1]))];
+    return { x: x + left, y: y + up, w: Math.abs(corners[0]![0] - corners[1]![0]), h: Math.abs(corners[0]![1] - corners[1]![1]) };
+  }
   if (isChip(part.kind)) {
     const [, h] = CHIPS[part.kind].body, w = part.kind === "TIMER" ? 80 : CHIPS[part.kind].box ? 60 : 40;
     return part.rot % 2 ? { x: x - h, y: y - w, w: 2 * h, h: 2 * w } : { x: x - w, y: y - h, w: 2 * w, h: 2 * h };
@@ -354,7 +405,7 @@ function partLabels(part: Part, scene: Scene): Label[] {
     const text = engineering(volts, "V", 3), width = textWidth(text), { x, y, w, h } = tagBox(part), middle = x + w / 2 - width / 2, level = y + h / 2 - LINE / 2;
     return [{ lines: [svg("text", { class: "volts", style: `fill:${scene.readings!.colour(volts)}` }, text)], width, spots: [[middle, y - LINE - 2], [x + w + 5, level], [x - width - 5, level], [middle, y + h + 2]] }];
   }
-  const value = shownValue(part, scene.drawing.analysis.type === "ac");
+  const value = nameShown(part, scene);
   const lines = [svg("text", {}, svg("tspan", { class: "name" }, part.name), ...(value ? [svg("tspan", { dx: 7 }, value)] : []))];
   const widths = [textWidth(part.name + value) + 7];
   const reading = scene.readings?.part(part);
@@ -362,7 +413,7 @@ function partLabels(part: Part, scene: Scene): Label[] {
   if (meter !== undefined) {
     lines.push(svg("text", { class: "meter" }, meter));
     widths.push(textWidth(meter));
-  } else if (reading) {
+  } else if (reading && !(part.kind === "SUB" && mainPin(part) === undefined)) {
     const text = engineering(Math.abs(reading.amperes), "A", 3);
     const moving = reading.flow[0] !== 0 || reading.flow[1] !== 0;
     const line = svg("g", {}, svg("text", { class: "quiet", x: moving ? 16 : 0 }, text));
@@ -371,18 +422,21 @@ function partLabels(part: Part, scene: Scene): Label[] {
     widths.push(textWidth(text) + 16);
   }
   const x = part.x * STEP, y = part.y * STEP;
-  if (isChip(part.kind)) {
+  const kind = twin(part)?.kind ?? part.kind;
+  if (isChip(kind) || kind === "SUB") {
     const box = bodyBox(part), width = widths[0]!, middle = x - width / 2;
+    // Beside the output of an op-amp with supply pins, whose current it is. Those of a chip are in the panel.
+    const current: Label[] = kind === "SUB" && lines[1] ? [{ lines: [lines[1]], width: widths[1]!, spots: [[x + 30, y + 12], [x + 30, y - 14 - LINE], [x - 30 - widths[1]!, y + 30]] }] : [];
     return [{ lines: lines.slice(0, 1), width, spots: [[middle, box.y - LINE - 1], [middle, box.y + box.h + 2], [box.x + box.w + 4, y - LINE / 2], [box.x - width - 4, y - LINE / 2],
-      [box.x + box.w - width, box.y - LINE - 1], [box.x, box.y - LINE - 1], [box.x + box.w - width, box.y + box.h + 2]] }];
+      [box.x + box.w - width, box.y - LINE - 1], [box.x, box.y - LINE - 1], [box.x + box.w - width, box.y + box.h + 2]] }, ...current];
   }
-  const side = part.kind === "R" || part.kind === "L" || part.kind === "D" || part.kind === "K" || part.kind === "S" ? 18 : isDiode(part.kind) ? 20 : part.kind === "T" ? 44 : part.kind === "O" ? 56 : part.kind === "C" ? 24 : part.kind === "X" ? 42 : isMosfet(part.kind) ? 14 : 29;
+  const side = kind === "R" || kind === "L" || kind === "D" || kind === "K" || kind === "S" ? 18 : isDiode(kind) ? 20 : kind === "T" ? 44 : kind === "O" ? 56 : kind === "C" ? 24 : kind === "X" ? 42 : isMosfet(kind) ? 14 : 29;
   // A transistor stands upright when its base or gate points left or right.
-  if (part.kind === "T" || (part.rot % 2 === 0) !== (isBipolar(part.kind) || isMosfet(part.kind)))
+  if (part.kind === "T" || (part.rot % 2 === 0) !== (isBipolar(kind) || isMosfet(kind)))
     // Lying flat: the name goes above and the current below.
     return lines.map((line, i) => {
       const width = widths[i]!, above = y - side - LINE, below = y + side;
-      const heights = i === 0 ? [above, below] : [below, above, above - LINE, ...(part.kind === "X" ? [below + LINE] : [])];
+      const heights = i === 0 ? [above, below] : [below, above, above - LINE, ...(kind === "X" ? [below + LINE] : [])];
       return { lines: [line], width, spots: [0, 30, -30].flatMap((shift) => heights.map((h): Point => [x - width / 2 + shift, h])) };
     });
   const width = Math.max(...widths), height = lines.length * LINE;
@@ -485,14 +539,14 @@ export function drawScene(scene: Scene): SVGElement {
     const lit = part.kind === "N" && scene.lit !== undefined && nets.at.get(key(at[0]!)) === scene.lit;
     const box = bodyBox(part);
     const reading = readings?.part(part);
-    const value = shownValue(part, drawing.analysis.type === "ac");
+    const value = nameShown(part, scene);
     const label = `${NAMES[part.kind]} ${part.kind === "N" ? part.value : part.name}` + (part.kind === "N" ? "" : value && `, ${value}`) +
-      (scene.meters?.has(part.name) ? `, ${scene.meters.get(part.name)}` : reading ? `, ${reading.logic ? [...reading.logic].map(([pin, high]) => `${pin} ${high ? 1 : 0}`).join(", ") : part.kind === "U" || part.kind === "N" ? engineering(reading.volts, "V", 4) : engineering(Math.abs(reading.amperes), "A", 3)}` : "");
+      (scene.meters?.has(part.name) ? `, ${scene.meters.get(part.name)}` : reading && !(part.kind === "SUB" && mainPin(part) === undefined) ? `, ${reading.logic ? [...reading.logic].map(([pin, high]) => `${pin} ${high ? 1 : 0}`).join(", ") : part.kind === "U" || part.kind === "N" ? engineering(reading.volts, "V", 4) : engineering(Math.abs(reading.amperes), "A", 3)}` : "");
     const group = svg("g", {
       class: "part", tabindex: 0, role: "button", "data-part": part.name, "aria-label": label,
       "aria-pressed": String(selected),
     });
-    const area = part.kind === "G" || part.kind === "N" || part.kind === "T" || part.kind === "O" || isChip(part.kind) || isBipolar(part.kind) || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
+    const area = part.kind === "G" || part.kind === "N" || part.kind === "T" || part.kind === "O" || part.kind === "SUB" || isChip(part.kind) || isBipolar(part.kind) || isMosfet(part.kind) ? box : { x: box.x + (part.rot % 2 ? -5 : 5), y: box.y + (part.rot % 2 ? 5 : -5),
       w: box.w + (part.rot % 2 ? 10 : -10), h: box.h + (part.rot % 2 ? -10 : 10) };
     if (part.kind === "N") Object.assign(area, { x: area.x - 5, y: area.y - 5, w: area.w + 10, h: area.h + 10 });
     group.append(

@@ -190,6 +190,7 @@ private:
         }
         for (const std::size_t open : calls_)
             if (open == index) return error(Code::InvalidValue, name + ": subcircuit " + d.name + " contains itself, so it would never end", {name});
+        if (calls_.size() >= most_levels) return give_up("the circuit has more than " + std::to_string(most_levels) + " subcircuits inside each other");
         Place inner{index, name + ".", {{"0", ground}, {"gnd", ground}}};
         for (std::size_t i = 0; i < given; ++i) {
             if (!is_name(tokens[i + 1])) return error(Code::Syntax, name + ": " + quoted(tokens[i + 1]) + " is not a valid node name: use letters, digits or '_'", {name});
@@ -219,11 +220,15 @@ private:
     bool too_large() {
         constexpr std::size_t most = 20'000;
         if (result_.circuit.parts.size() < most) return false;
-        if (!std::exchange(full_, true)) {
-            result_.errors.clear();
-            error(Code::TooLarge, "the circuit has more than " + std::to_string(most) + " parts, counting those in its subcircuits");
-        }
+        give_up("the circuit has more than " + std::to_string(most) + " parts, counting those in its subcircuits");
         return true;
+    }
+
+    // Reads no further, and says only why.
+    void give_up(const std::string& why) {
+        if (std::exchange(full_, true)) return;
+        result_.errors.clear();
+        error(Code::TooLarge, why);
     }
 
     struct Sweep {  // or .change

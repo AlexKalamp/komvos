@@ -1,4 +1,5 @@
 // Which wires the instruments look at, and what the meters say.
+import { mainPin, readPlaced } from "../circuit/imported";
 import { CHIPS, isChip } from "../circuit/chips";
 import { type Drawing, key, pins } from "../circuit/drawing";
 import { type Nets, onlyWatches } from "../circuit/netlist";
@@ -44,10 +45,10 @@ export function metersOf(d: Drawing, nets: Nets): Meter[] {
   const place = (net: string | undefined) => (net === undefined ? "loose" : net === "0" ? "ground" : net);
   const between = (a: string | undefined, b: string | undefined) => ({ what: `${place(a)} to ${place(b)}`, unit: "V" as const, signals: [`V(${a ?? "?"})`, `V(${b ?? "?"})`] });
   if (red || black) out.push({ name: "Voltmeter", clip: "red", ...between(red ? netOf(d, nets, red) : "0", black ? netOf(d, nets, black) : "0") });
-  const held = d.parts.find((p) => p.name === clamp);
-  if (held) {
+  const held = d.parts.find((p) => p.name === clamp), main = held && mainPin(held);
+  if (held && !(held.kind === "SUB" && main === undefined)) {
     // Of a part with several currents, the one that its label shows.
-    const signal = isChip(held.kind) ? `${clamp}.${CHIPS[held.kind].pins.find((p) => p.logic === "out")!.name}` : { Q: `${clamp}.c`, B: `${clamp}.c`, M: `${clamp}.d`, P: `${clamp}.d`, K: `${clamp}_1`, T: `L${clamp}_1`, A: `V${clamp}` }[held.kind as string] ?? clamp;
+    const signal = isChip(held.kind) ? `${clamp}.${CHIPS[held.kind].pins.find((p) => p.logic === "out")!.name}` : { Q: `${clamp}.c`, B: `${clamp}.c`, M: `${clamp}.d`, P: `${clamp}.d`, K: `${clamp}_1`, T: `L${clamp}_1`, A: `V${clamp}`, SUB: `${clamp}.${readPlaced(held.value)?.pins[main!]}` }[held.kind as string] ?? clamp;
     out.push({ name: "Ammeter", clip: "clamp", what: `through ${clamp}`, unit: "A", signals: [`I(${signal})`] });
   }
   for (const part of d.parts) {
