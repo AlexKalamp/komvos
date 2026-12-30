@@ -17,6 +17,7 @@ import random
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 from make_ac_reference import read_raw as read_response
 from make_reference import OPTIONS, ngspice_version
@@ -117,7 +118,7 @@ def waves(circuit, stop, steps, window=0.0):
     return worst
 
 
-def check_waves(seed, make=make_circuit):
+def check_waves(seed, make):
     circuit, stop = make(seed)
     worst = waves(circuit, stop, STEPS)
     # A mismatch only counts if ngspice repeats it with finer steps.
@@ -126,7 +127,7 @@ def check_waves(seed, make=make_circuit):
     return *worst, f"* seed {seed}\n{circuit}.tran {stop / 100:g} {stop:.17g}\n"
 
 
-def check_response(seed, make=make_circuit):
+def check_response(seed, make):
     circuit, _ = make(seed)
     deck = f"* seed {seed}\n{circuit}.{SWEEP}\n"
     ours = komvos(deck)
@@ -177,7 +178,8 @@ def report(title, count, checks):
 
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 200
-    return report("Random circuits that store charge", count, (("transient", check_waves, NGSPICE_LIMIT), ("AC", check_response, NGSPICE_RELATIVE)))
+    return report("Random circuits that store charge", count,
+                  (("transient", partial(check_waves, make=make_circuit), NGSPICE_LIMIT), ("AC", partial(check_response, make=make_circuit), NGSPICE_RELATIVE)))
 
 
 if __name__ == "__main__":

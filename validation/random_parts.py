@@ -93,16 +93,14 @@ def check_point(seed):
 
 # The comparisons are the same as for charge.
 def check_waves(seed):
-    random_charge.make_circuit = make_circuit
-    return random_charge.check_waves(seed)
+    return random_charge.check_waves(seed, make_circuit)
 
 
 def check_response(seed):
     # AC takes the starting position, so leave out when a switch flips. ngspice then gets a plain resistor:
     # its controlled switch, though set to ON, does not conduct in AC as it does in DC.
     circuit, stop = make_circuit(seed)
-    random_charge.make_circuit = lambda _: (re.sub(r" AT=\S+", "", circuit), stop)
-    return random_charge.check_response(seed)
+    return random_charge.check_response(seed, lambda _: (re.sub(r" AT=\S+", "", circuit), stop))
 
 
 def main():

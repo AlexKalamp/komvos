@@ -109,7 +109,7 @@ def compare_random():
     """Each script ends with a summary that starts with the number of circuits."""
     scripts = {"linear": ["random_circuits.py"], "junctions": ["random_circuits.py", "--junctions"],
                "ac": ["random_ac.py"], "opamps": ["random_opamps.py"], "mosfets": ["random_mosfets.py"], "charge": ["random_charge.py"], "parts": ["random_parts.py"], "sweeps": ["random_sweeps.py", "1000"], "live": ["random_live.py"], "logic": ["random_logic.py"],
-               "realopamps": ["random_opamps.py", "--real"], "fourier": ["random_fourier.py", "1000"]}
+               "realopamps": ["random_opamps.py", "--real"], "fourier": ["random_fourier.py", "1000"], "models": ["random_models.py"]}
 
     environment = {**os.environ, "KOMVOS": str(PROGRAM.with_name("komvos"))}
 
@@ -125,6 +125,12 @@ def compare_random():
     with ThreadPoolExecutor(2) as pool:
         out = dict(zip(scripts, pool.map(summary, scripts.values())))
     print("\n".join(out.values()))
+    # Different circuits do not give the same worst and median. If they do, a script tested another one's circuits.
+    seen = {}
+    for name, line in out.items():
+        for numbers in re.findall(r"worst \S+, median [^;,]*[1-9][^;,]*", line):
+            if seen.setdefault(numbers, name) != name:
+                sys.exit(f"{name} and {seen[numbers]} give the same numbers ({numbers}): do both test their own circuits?")
     return out
 
 
