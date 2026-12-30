@@ -9,7 +9,7 @@ A circuit simulator with its own C++ solver, running in the browser.
 ![Komvos solving a bridge, a rectifier and a filter](assets/demo.png)
 
 Draw a circuit of resistors, potentiometers, capacitors, inductors, transformers, switches,
-diodes, Zener diodes, LEDs, NPN and PNP transistors, MOSFETs, op-amps, logic chips and sources.
+diodes, Zener diodes, LEDs, NPN and PNP transistors, MOSFETs, op-amps, logic chips and sources, or import a part from a manufacturer's model file.
 Komvos shows its DC voltages and currents, plots how they change over time or with
 frequency, tries many values of a part or its tolerance, measures distortion, shows the equations behind every answer, and puts the circuit in a link.
 In **live mode** the circuit keeps running while you flip switches, turn potentiometers and measure with an oscilloscope and a multimeter.
@@ -21,17 +21,21 @@ After the first visit it also works without a connection, and can be installed a
 
 **Current state: version 1 is complete. Since then: op-amps, ideal or with the limits of real ones, N and P MOSFETs,
 charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers,
-the numbers of 21 common parts, sweeps, harmonics and distortion, live mode with instruments, step-by-step equations, and digital parts: gates, flip-flops, a counter and the 555 timer.**
+the numbers of 21 common parts, sweeps, harmonics and distortion, live mode with instruments, step-by-step equations, digital parts (gates, flip-flops, a counter and the 555 timer), and the import of manufacturers' SPICE models.**
 
 ## How accurate is it?
 
-213 circuits, chosen before their results were seen, against ngspice 47:
+252 circuits, chosen before their results were seen, against ngspice 47:
 
 | Analysis | Circuits | Worst difference | Limit |
 |---|---|---|---|
-| DC | 75 | 1 part in a million | 0.1% |
-| Transient | 89 | 0.85% of the signal's range | 1% |
-| AC | 49 | 6 parts in 10 million | 0.1% |
+| DC | 97 | 0.004% | 0.1% |
+| Transient | 98 | 0.85% of the signal's range | 1% |
+| AC | 57 | 0.05% | 0.1% |
+
+The DC and AC worst cases are circuits 83 and 52, two single-transistor circuits. ngspice uses the 2014 values of the Boltzmann constant and
+the electron charge, 0.34 parts per million away from today's, and these two circuits magnify that. Given the same
+thermal voltage, ngspice agrees with Komvos on both to all six digits Komvos prints. Most other DC and AC circuits agree within 1 part in a million.
 
 Six of them miss, and are not counted in the table's worst differences:
 
@@ -58,7 +62,7 @@ formula where there is one (8 circuits), within the same limits. They are [liste
 on its tip. ngspice stays there until the first change; Komvos lets it fall to one side at once. After that change both agree. They are
 [listed here](validation/results-live.md).
 
-110 of the 213 circuits also have an exact formula, with much stricter limits. One misses: a source whose
+119 of the 252 circuits also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Circuits whose output jumps in no time, such as those with logic, are also allowed a tiny shift in time, as their
 table explains. Every result is listed for [DC](validation/results.md),
@@ -70,7 +74,8 @@ table explains. Every result is listed for [DC](validation/results.md),
   lose gain at high frequency. New parts get typical values. Drawings and links made before this was added
   store none, until you fill in the numbers under "Charge and speed".
 - **The named parts are approximate.** Their numbers are based on data sheets, but our models are simpler than real parts.
-- Everything is at 27 °C. Transistors never break down and have no series resistance. Diodes can have both.
+- Everything is at 27 °C. Transistors never break down. Those of the parts list have no resistance inside, while imported ones can. An Early voltage and a gain that falls at
+  high current are optional.
 - **A transformer is two coupled coils.** Its core never saturates. It passes no steady current, and each side needs a ground.
 - In a transient a switch can flip once, at a time you choose. In live mode you flip it by hand, as often as you like.
 - **The MOSFET is a simple one** (the square law, ngspice's level 1). It has no diode between
@@ -99,7 +104,10 @@ table explains. Every result is listed for [DC](validation/results.md),
   delay. You can set all three. Gates have no supply pins, their delay does not vary, and inputs take no current. Flip-flops and counters start at 0,
   where real ones may start at either. The 555 has supply pins, but does not take the current that a real one needs to run.
 - In AC a logic output is a fixed voltage. In DC, logic that never comes to rest is refused, with the advice to use a transient.
-- There are no converters, displays or memory chips, and no way to import a manufacturer's model.
+- **Imported models** can be diodes, transistors, level 1 MOSFETs and circuits of them with linear controlled sources. Files that use formulas, settings of their own
+  (`PARAMS`), JFETs or newer MOSFET models are refused, with the reason. Of 64,791 models in a public collection, 44% can be used. If Komvos leaves out something that a file asks
+  for, it says what, and the results stay marked as approximate. The equations are not shown for circuits with an imported part. No manufacturer's file comes with Komvos.
+- There are no converters, displays or memory chips.
 - **A copy** takes parts, wires and labels with it, but not probes or the settings of an analysis. Its labels keep their names, so they join it to the original.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
 
@@ -133,6 +141,7 @@ npm run build && npm run test:browser   # needs Google Chrome; also tests offlin
 |---|---|
 | Place a part | `R` resistor, `K` potentiometer, `C` capacitor, `L` inductor, `T` transformer, `V` voltage source, `I` current source, `S` switch, `D` diode, `Z` Zener, `E` LED, `Q` NPN, `B` PNP, `M` NMOS, `P` PMOS, `X` op-amp, `G` ground, then click |
 | Place a logic chip | `1` inverter, `2` AND, `3` OR, `4` NAND, `5` NOR, `6` XOR, `7` Schmitt inverter, `8` D flip-flop, `9` JK flip-flop, `0` counter, `N` 555 timer |
+| Import a part | `J`, then open a model file (`.lib`, `.mod`, `.sub`...) or paste its text, check the pins and place it |
 | Measure in live mode | `O` oscilloscope, `U` voltmeter, `A` ammeter, then click a wire, or a part for the ammeter |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Name a wire | `F`, click a wire or a pin, type the name. Labels with the same name are joined, with no wire between them. `GND` is ground |
@@ -230,6 +239,24 @@ U2 d clk r q nq FF                      ; D flip-flop: data, clock, reset, outpu
 .end
 ```
 
+Controlled sources, real transistors and circuits inside circuits, as in SPICE:
+
+```
+E1 out 0 a b 10                  ; voltage: 10 times that between a and b
+G1 out 0 a b 1m                  ; current: 1 mA for each volt between a and b, from out to 0 through the source
+F1 out 0 V1 50                   ; current: 50 times that through V1
+H1 out 0 V1 1k                   ; voltage: 1 V for each mA through V1
+X1 in out AMP                    ; a copy of the circuit below. Its currents are X1.a and X1.b, positive into the pin
+.subckt AMP a b
+R1 a b 1k
+.ends
+.model Q2 NPN(IS=6f BF=300 VAF=75 IKF=60m ISE=6f NE=1.3 RB=10 RC=1 RE=0.1)
+                                 ; also VAR, IKR, ISC, NC, NF, NR, XTF, VTF, ITF and FC, with the usual meanings
+.include parts.lib               ; brings in a manufacturer's file (the native program only; the site has its own window)
+```
+
+`./build/komvos --models FILE` lists what a file holds, what cannot be used and why.
+
 To change a part while a transient runs, as live mode does:
 
 ```
@@ -277,7 +304,7 @@ different curves upwards and downwards. `.mc`, `.change` and `POT` are our own.
   `CGSO` and `CGDO` of a MOSFET with a width of 1 m.
 - A PMOS normally has a negative `VTO`, as in SPICE. ngspice adds a small diode inside every MOSFET,
   and Komvos does not. To compare them exactly, add `IS=0` to the model in ngspice.
-- `OPAMP` is our own model. In SPICE, `X` calls a subcircuit, so another simulator needs a
+- `OPAMP` is our own model. In SPICE, `X` always calls a subcircuit, so another simulator needs a
   matching `.subckt`. `validation/ngspice_deck.py` writes one for ngspice.
 - `U` is a logic chip, with models of our own. Its nodes, in order: `JKFF` j k clk r q nq, `COUNTER` clk r q0 q1 q2 q3, and `TIMER` (a 555, as on
   the real chip's pins 1 to 8) gnd trig out reset ctrl thr dis vcc, with `ROUT` and `TD` only. `r` clears while it is high.
@@ -302,6 +329,7 @@ python3 validation/random_opamps.py         # needs ngspice: 400 random op-amp c
 python3 validation/random_mosfets.py        # needs ngspice: 400 random MOSFET circuits at DC, 200 over time
 python3 validation/random_charge.py         # needs ngspice: 200 random circuits that store charge over time, 200 for AC
 python3 validation/random_parts.py          # needs ngspice: 600 random circuits with the newest parts: DC, over time and AC
+python3 validation/random_models.py         # needs ngspice: 200 random circuits with controlled sources, real transistors, subcircuits and model files
 python3 validation/random_logic.py          # needs ngspice: 200 random logic circuits, compared by when each signal switches
 python3 validation/random_sweeps.py         # needs ngspice: 300 random DC sweeps
 python3 validation/make_sweep_reference.py  # needs ngspice

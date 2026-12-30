@@ -174,8 +174,9 @@ def newton_table(newton):
     validation = [[None if r[k]["status"] == "failed" else r[k]["iterations"] for k in ("limited", "plain", "normal")] for r in newton["validation"]]
     sets = {"Validation circuits": validation, "Random": [r for r in newton["random"] if r != "refused"], "Random, harsh": [r for r in newton["harsh"] if r != "refused"]}
     changed = [r["circuit"] for r, v in zip(newton["validation"], validation) if None not in v[:2] and v[0] != v[1] and r["circuit"] not in MOSFETS]
-    if changed != ["35-voltage-regulator", "75-opamp-boosted"]:
-        sys.exit(f"limiting changed the number of iterations of {changed}; section 4.2 names only these two: the voltage regulator and the boosted op-amp")
+    named = ["35-voltage-regulator", "75-opamp-boosted", "83-high-current", "84-low-current", "86-inside-resistances"]
+    if changed != named:
+        sys.exit(f"limiting changed the number of iterations of {changed}; section 4.2 names only {named}")
     if any(v[1] is None or v[0] > v[1] + 1 for r, v in zip(newton["validation"], validation) if r["circuit"] in MOSFETS):
         sys.exit("limiting cost a MOSFET circuit more than one iteration, or one needs it; section 4.2 says otherwise")
     header = ["", "Circuits", "Solved with limiting", "Solved without", "Solved with every aid", "Iterations with: median (most)", "Iterations without: median (most)"]
@@ -261,7 +262,7 @@ def main():
         "orders_euler": listed(orders["euler"]), "orders_trapezoidal": listed(orders["trapezoidal"]),
         "newton_circuits": len(newton_validation), "newton_plain_failed": sum(r[1] is None for r in newton_validation),
         **{f"{name}_{k}": next(r for r in newton["validation"] if r["circuit"] == circuit)[k]["iterations"]
-           for name, circuit in (("regulator", "35-voltage-regulator"), ("boosted", "75-opamp-boosted")) for k in ("limited", "plain")},
+           for name, circuit in (("regulator", "35-voltage-regulator"), ("boosted", "75-opamp-boosted"), ("high", "83-high-current"), ("low", "84-low-current"), ("inside", "86-inside-resistances")) for k in ("limited", "plain")},
         "mosfet_circuits": len(mosfets), "mosfet_fewer": sum(v[0] < v[1] for v in mosfets), "mosfet_more": {1: "one", 2: "two", 3: "three"}[sum(v[0] > v[1] for v in mosfets)],
         "harsh_total": f"{len(harsh):,}", "harsh_failed": sum(r[2] is None for r in harsh),
         "wave_steps": len(wave["times"]) - 1,
@@ -293,6 +294,7 @@ def main():
         "figure_accuracy": figures.accuracy([(a["title"], a["limit"], [r["error"] for r in a["rows"]]) for a in acc]), "figure_speed": figures.speed(equations),
         "picture_screen": f'<img alt="The Komvos screen" src="{embedded(HERE / "pictures" / "screen.png", "image/png")}">',
         "picture_sweep": f'<img alt="Five curves of a transistor" src="{embedded(HERE / "pictures" / "sweep.png", "image/png")}">',
+        "picture_import": f'<img alt="The import window, with the pins of an op-amp to check" src="{embedded(HERE / "pictures" / "import.png", "image/png")}">',
         "picture_spectrum": f'<img alt="Bars, a table and the distortion of a push-pull stage" src="{embedded(HERE / "pictures" / "spectrum.png", "image/png")}">',
         "picture_timing": f'<img alt="A counter and its timing diagram" src="{embedded(HERE / "pictures" / "timing.png", "image/png")}">',
         "picture_live": f'<img alt="An amplifier while its volume is turned up" src="{embedded(HERE / "pictures" / "live.png", "image/png")}">',

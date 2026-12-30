@@ -91,6 +91,24 @@
   { "circuit": "74-opamp-drives-led", "limited": { "status": "solved", "iterations": 16 }, "plain": { "status": "failed", "iterations": 1 }, "normal": { "status": "solved", "iterations": 16, "help": "none" }, "refused": false
   },
   { "circuit": "75-opamp-boosted", "limited": { "status": "solved", "iterations": 4 }, "plain": { "status": "solved", "iterations": 13 }, "normal": { "status": "solved", "iterations": 4, "help": "none" }, "refused": false
+  },
+  { "circuit": "81-early-effect", "limited": { "status": "solved", "iterations": 2 }, "plain": { "status": "solved", "iterations": 2 }, "normal": { "status": "solved", "iterations": 2, "help": "none" }, "refused": false
+  },
+  { "circuit": "82-early-mirror", "limited": { "status": "solved", "iterations": 7 }, "plain": { "status": "solved", "iterations": 7 }, "normal": { "status": "solved", "iterations": 7, "help": "none" }, "refused": false
+  },
+  { "circuit": "83-high-current", "limited": { "status": "solved", "iterations": 18 }, "plain": { "status": "solved", "iterations": 12 }, "normal": { "status": "solved", "iterations": 18, "help": "none" }, "refused": false
+  },
+  { "circuit": "84-low-current", "limited": { "status": "solved", "iterations": 10 }, "plain": { "status": "solved", "iterations": 32 }, "normal": { "status": "solved", "iterations": 10, "help": "none" }, "refused": false
+  },
+  { "circuit": "85-saturated-real", "limited": { "status": "solved", "iterations": 9 }, "plain": { "status": "failed", "iterations": 1 }, "normal": { "status": "solved", "iterations": 9, "help": "none" }, "refused": false
+  },
+  { "circuit": "86-inside-resistances", "limited": { "status": "solved", "iterations": 9 }, "plain": { "status": "solved", "iterations": 13 }, "normal": { "status": "solved", "iterations": 9, "help": "none" }, "refused": false
+  },
+  { "circuit": "87-real-npn-amplifier", "limited": { "status": "solved", "iterations": 6 }, "plain": { "status": "solved", "iterations": 6 }, "normal": { "status": "solved", "iterations": 6, "help": "none" }, "refused": false
+  },
+  { "circuit": "88-real-pnp-switch", "limited": { "status": "solved", "iterations": 11 }, "plain": { "status": "failed", "iterations": 1 }, "normal": { "status": "solved", "iterations": 11, "help": "none" }, "refused": false
+  },
+  { "circuit": "89-subcircuit-twice", "limited": { "status": "solved", "iterations": 7 }, "plain": { "status": "solved", "iterations": 7 }, "normal": { "status": "solved", "iterations": 7, "help": "none" }, "refused": false
   }
  ],
  "random": [
@@ -174,7 +192,7 @@
   ],
   [ 16, null, 16
   ],
-  [ 8, null, 8
+  [ 8, 96, 8
   ],
   [ 5, 5, 5
   ],
@@ -1275,7 +1293,7 @@
   ],
   [ null, null, 333
   ],
-  [ null, null, null
+  [ 32, null, 32
   ],
   [ 11, 11, 11
   ],
@@ -1775,7 +1793,7 @@
   ],
   [ 13, 13, 13
   ],
-  [ null, null, 542
+  [ null, null, 309
   ],
   [ 10, null, 10
   ],
@@ -2213,7 +2231,7 @@
   ],
   [ 49, null, 49
   ],
-  [ null, null, 149
+  [ 41, null, 41
   ],
   [ 6, 6, 6
   ],
@@ -3003,7 +3021,7 @@
   ],
   [ 43, null, 43
   ],
-  [ 90, 63, 90
+  [ 99, 63, 99
   ],
   [ 6, null, 6
   ],
@@ -4473,7 +4491,7 @@
   ],
   [ 11, null, 11
   ],
-  [ 8, 76, 8
+  [ 8, 93, 8
   ],
   [ 91, null, 91
   ],
@@ -5161,7 +5179,7 @@
   ],
   [ 17, 43, 17
   ],
-  [ null, null, null
+  [ 49, null, 49
   ],
   [ 13, null, 13
   ],
@@ -5487,7 +5505,7 @@
   ],
   [ 12, null, 12
   ],
-  [ 62, 91, 62
+  [ 80, 91, 80
   ],
   [ 13, null, 13
   ],
@@ -6913,7 +6931,7 @@
   ],
   [ 5, 5, 5
   ],
-  [ null, null, 249
+  [ 56, null, 56
   ],
   [ 29, 74, 29
   ],
