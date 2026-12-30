@@ -3,6 +3,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fstream>
+#include <random>
+#include <sstream>
 #include <string>
 
 #include "komvos/dc.hpp"
@@ -161,6 +164,7 @@ TEST_CASE("strange files do no harm", "[import]") {
     CHECK_THAT(read_models("<html><body>").note, ContainsSubstring("no models"));
     CHECK_THAT(read_models(std::string(3'000'000, 'x')).note, ContainsSubstring("large"));
     CHECK(read_models(".model").models.empty());
+    CHECK(only(".subckt A 1 2\nR1 = 5\n.ends").problem != "");  // a part's name is no setting
     CHECK(read_models("+ + +\n.subckt\n.ends\n.ends\n.model X").models.size() <= 2);
     // Windows line ends, tabs and a mark at the start.
     CHECK(only("\xEF\xBB\xBF.MODEL\tA\tD(IS=1f\r\n+\tN=2)\r\n").problem == "");
@@ -181,4 +185,53 @@ TEST_CASE("microohms inside a part do not spoil a small current", "[import]") {
     const auto r = solve_dc("V1 a 0 24\nR1 a b 1\nX1 b F\n.subckt F p\nR1 p 0 2.4meg\nR2 p m 1\nD1 0 m MD\n.model MD D(IS=1e-10 N=0.4 RS=3e-6)\n.ends");
     REQUIRE(r.status == Status::Solved);
     CHECK(r.estimated_error < DcSettings{}.warn_error);
+}
+
+TEST_CASE("damaged files are read or refused, but never do harm", "[import]") {
+    // Whatever read_models accepts must also be a netlist that our parser accepts, and get an answer or a clear refusal.
+    std::vector<std::string> files;
+    for (const char* name : {"small-signal.lib", "power-mos.spi", "bipolar-opamp.sub", "regulator.lib"}) {
+        std::ifstream in(std::string(KOMVOS_MODELS) + "/" + name);
+        std::ostringstream text;
+        text << in.rdbuf();
+        REQUIRE(text.str().size() > 100);
+        files.push_back(text.str());
+    }
+    std::mt19937 random(77);
+    const auto below = [&](std::size_t n) { return n ? random() % n : 0; };
+    const std::vector<std::string> words = {".subckt ", ".ends\n", ".model ", "\n+", "poly(2) ", "(", ")", "=", " 1e999 ", " -1 ", " 0 ", "{x}", "*", ";", "\n", " NPN(", "\0", "\xff", "x1 1 2 3 KREG-5\n", " nan ", "1e-320", "e1 1 2 3 4 "};
+    std::size_t accepted = 0;
+    for (int round = 0; round < 1500; ++round) {
+        std::string text = files[below(files.size())];
+        for (std::size_t changes = 1 + below(6); changes > 0; --changes) {
+            const std::size_t at = below(text.size()), length = below(below(8) == 0 ? 400 : 12);
+            switch (below(4)) {
+                case 0: text.erase(at, length); break;
+                case 1: text.insert(at, words[below(words.size())]); break;
+                case 2: text.insert(at, text.substr(below(text.size()), length)); break;
+                default:
+                    if (at < text.size()) text[at] = static_cast<char>(32 + below(95));
+            }
+        }
+        for (const auto& m : read_models(text).models) {
+            if (!m.problem.empty()) continue;
+            ++accepted;
+            std::string call = "X1";
+            std::string circuit = "V1 supply 0 5\n";
+            for (std::size_t k = 0; k < m.pins.size(); ++k) {
+                call += " p" + std::to_string(k);
+                circuit += "R" + std::to_string(k + 1) + " p" + std::to_string(k) + (k % 2 ? " 0 1k\n" : " supply 1k\n");
+            }
+            circuit += call + " " + m.name + "\n" + m.netlist;
+            const auto parsed = parse_netlist(circuit);
+            for (const auto& e : parsed.errors) UNSCOPED_INFO(e.message);
+            UNSCOPED_INFO(circuit);
+            REQUIRE(parsed.ok());
+            if (accepted % 5 == 0) {
+                const auto r = solve_dc(circuit);
+                REQUIRE((r.status != Status::Failed || !r.diagnostics.empty()));
+            }
+        }
+    }
+    CHECK(accepted > 1000);
 }

@@ -83,7 +83,8 @@ if(KOMVOS_TESTS)
     tests/test_lu.cpp tests/test_sparse.cpp tests/test_dc.cpp tests/test_waveform.cpp tests/test_transient.cpp
     tests/test_nonlinear.cpp tests/test_opamp.cpp tests/test_real_opamp.cpp tests/test_mosfet.cpp tests/test_charge.cpp tests/test_parts.cpp tests/test_ac.cpp tests/test_sweep.cpp tests/test_live.cpp tests/test_logic.cpp tests/test_fourier.cpp tests/test_explain.cpp
     tests/test_real_transistor.cpp tests/test_subcircuit.cpp tests/test_import.cpp)
-  target_link_libraries(komvos_tests PRIVATE komvos_solver komvos_options Catch2::Catch2WithMain)
+  target_compile_definitions(komvos_tests PRIVATE KOMVOS_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/../validation/models")
+target_link_libraries(komvos_tests PRIVATE komvos_solver komvos_options Catch2::Catch2WithMain)
   catch_discover_tests(komvos_tests)
 
   find_package(Python3 COMPONENTS Interpreter)

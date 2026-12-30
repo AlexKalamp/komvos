@@ -506,9 +506,9 @@ private:
             default: break;
         }
         // Settings such as W=1 at the end are kept apart.
-        Words words;
+        Words words{name};
         std::map<std::string, std::string> options;
-        for (std::size_t i = 0; i < all.size(); ++i) {
+        for (std::size_t i = 1; i < all.size(); ++i) {
             if (i + 1 < all.size() && all[i + 1] == "=") {
                 if (i + 2 >= all.size()) throw Refused(name + ": '" + all[i] + " =' has no value");
                 options[upper(all[i])] = all[i + 2];
