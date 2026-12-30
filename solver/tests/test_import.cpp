@@ -270,3 +270,53 @@ TEST_CASE("Circuits inside each other are read down to a limit", "[import]") {
     CHECK(refused.status == Status::Failed);
     CHECK_THAT(refused.diagnostics.at(0).message, ContainsSubstring("inside each other"));
 }
+
+TEST_CASE("A part of three times the size is three side by side", "[import]") {
+    const std::string models = "\n.model N NPN(IS=1e-14 BF=80 VAF=40 IKF=20m ISE=1e-13 NE=1.6 RB=90 RC=3 RE=1 TF=1n XTF=2 VTF=3 ITF=50m CJE=4p CJC=3p)"
+                               "\n.model D1N D(IS=1n N=1.7 RS=2 BV=9 IBV=1m CJO=4p TT=5n)\n.model MN NMOS(VTO=1 KP=20m RD=2 RS=1 CGSO=1u CGDO=1u CBD=20p IS=1p)\n.ends\n";
+    const auto pick = [&](const std::string& text) {
+        const auto all = read_models(".subckt PART 1 2 3\n" + text + models);
+        REQUIRE(all.models.at(0).problem == "");
+        return all.models.at(0).netlist;
+    };
+    struct Pair { const char *large, *three; std::vector<const char*> drives; };
+    const Pair pairs[] = {
+        {"Q1 1 2 3 N 3", "Q1 1 2 3 N\nQ2 1 2 3 N\nQ3 1 2 3 N", {"0.6", "0.75", "0.9"}},
+        {"Q1 1 2 3 N AREA=3", "Q1 1 2 3 N\nQ2 1 2 3 N\nQ3 1 2 3 N", {"0.75"}},
+        {"D1 2 3 D1N 3\nR1 1 2 1k", "D1 2 3 D1N\nD2 2 3 D1N\nD3 2 3 D1N\nR1 1 2 1k", {"0.4", "0.9", "-9.3"}},
+        {"D1 2 3 D1N M=3\nR1 1 2 1k", "D1 2 3 D1N\nD2 2 3 D1N\nD3 2 3 D1N\nR1 1 2 1k", {"0.7"}},
+        {"M1 1 2 3 3 MN M=3", "M1 1 2 3 3 MN\nM2 1 2 3 3 MN\nM3 1 2 3 3 MN", {"0.5", "2", "5"}},
+    };
+    for (const auto& [large, three, drives] : pairs)
+        for (const char* drive : drives) {
+            const std::string around = std::string("V1 c 0 4\nV2 b 0 ") + drive + "\nX1 c b 0 PART\n";
+            for (const char* pin : {"X1.1", "X1.2"}) {
+                const double one = current(around + pick(large), pin), many = current(around + pick(three), pin);
+                INFO(large << " at " << drive << " V, " << pin);
+                // The solver lets 1 pS leak across each junction. Two more parts leak at two junctions each, at 4 V: 16 pA.
+                CHECK_THAT(one, WithinRel(many, 1e-7) || Catch::Matchers::WithinAbs(many, 1.7e-11));
+            }
+        }
+    // What stores charge grows as well.
+    CHECK_THAT(pick("Q1 1 2 3 N 3"), ContainsSubstring("CJE=1.2e-11") && ContainsSubstring("CJC=9e-12") && ContainsSubstring("ITF=0.15") && ContainsSubstring("TF=1e-09"));
+    CHECK_THAT(pick("D1 1 2 D1N 3\nR1 2 3 1"), ContainsSubstring("CJO=1.2e-11") && ContainsSubstring("TT=5e-09"));
+    CHECK_THAT(pick("M1 1 2 3 3 MN M=3"), ContainsSubstring("CGS=3e-10") && ContainsSubstring("CJO=6e-11"));
+    CHECK_THAT(read_models(".subckt PART 1 2 3\nQ1 1 2 3 N 0" + models).models.at(0).problem, ContainsSubstring("greater than zero"));
+}
+
+TEST_CASE("Other ways to write ordinary lines", "[import]") {
+    const auto drawn = [](const std::string& inside) {
+        const auto all = read_models(".subckt PART 1 2\n" + inside + "\n.model RT RES(TC1=1m)\n.ends\n");
+        REQUIRE(all.models.at(0).problem == "");
+        return -current("V1 a 0 6\nX1 a 0 PART\n" + all.models.at(0).netlist, "V1");
+    };
+    CHECK_THAT(drawn("R 1 2 2k"), WithinRel(3e-3, 1e-9));                        // a letter alone
+    CHECK_THAT(drawn("R 1 3 1k\nR1 3 2 2k"), WithinRel(2e-3, 1e-9));
+    CHECK_THAT(drawn("R1 1 2 2k RT"), WithinRel(3e-3, 1e-9));                    // the value before its model
+    CHECK_THAT(drawn("R1 1 2 RT 2k"), WithinRel(3e-3, 1e-9));
+    CHECK_THAT(drawn("I1 1 2 DC=5m"), WithinRel(5e-3, 1e-9));
+    CHECK_THAT(drawn("L1 1 2 1m Rser=1.5k Rpar=3k Cpar=1p"), WithinRel(6e-3, 1e-9));
+    CHECK_THAT(drawn("C1 1 2 1u Rser=1 Lser=1n Rpar=6k"), WithinRel(1e-3, 1e-9));
+    const auto m = read_models(".subckt PART 1 2\nC1 1 2 1u Rser=1 Lser=2n Rpar=6k Cpar=3p\n.ends\n").models.at(0);
+    CHECK(m.netlist == ".subckt PART 1 2\nRC1_par 1 2 6000\nCC1_par 1 2 3e-12\nRC1_ser 1 C1_ser 1\nLC1_ser C1_ser C1_ser_2 2e-09\nC1 C1_ser_2 2 1e-06\n.ends\n");
+}

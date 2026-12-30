@@ -290,13 +290,14 @@ private:
     }
     static std::string given(const char* name, double value) { return value == 0.0 ? "" : std::string(" ") + name + "=" + number(value); }
 
-    std::string diode(const RawModel& m) {
+    // area: how many of the model's own size it is, or how many side by side.
+    std::string diode(const RawModel& m, double area = 1.0) {
         Settings s(m, *this);
-        std::string out = "D(IS=" + number(s.take({"IS", "JS"}, 1e-14)) + " N=" + number(s.take({"N"}, 1.0)) + given("RS", s.take({"RS"}, 0.0));
-        const double breakdown = s.take({"BV", "VB", "VRB"}, 0.0), at = s.take({"IBV", "IB"}, 1e-3);
+        std::string out = "D(IS=" + number(s.take({"IS", "JS"}, 1e-14) * area) + " N=" + number(s.take({"N"}, 1.0)) + given("RS", s.take({"RS"}, 0.0) / area);
+        const double breakdown = s.take({"BV", "VB", "VRB"}, 0.0), at = s.take({"IBV", "IB"}, 1e-3) * area;
         if (breakdown != 0.0) out += " BV=" + number(std::abs(breakdown)) + " IBV=" + number(at);
         out += given("TT", s.take({"TT"}, 0.0));
-        const double c = s.take({"CJO", "CJ0", "CJ"}, 0.0), v = s.take({"VJ", "PB"}, 1.0), g = s.take({"M", "MJ"}, 0.5), corner = s.take({"FC"}, 0.5);
+        const double c = s.take({"CJO", "CJ0", "CJ"}, 0.0) * area, v = s.take({"VJ", "PB"}, 1.0), g = s.take({"M", "MJ"}, 0.5), corner = s.take({"FC"}, 0.5);
         out += junction("CJO", "VJ", "M", c, v, g) + (c == 0.0 ? "" : " FC=" + number(std::clamp(corner, 0.0, 0.95)));
         s.miss({"IKF", "IK", "IKR"}, 0.0, "less current than here once it conducts strongly");
         if (const auto extra = s.take({"ISR"}); extra && *extra != 0.0) {
@@ -315,19 +316,19 @@ private:
         return out + ")";
     }
 
-    std::string bipolar(const RawModel& m) {
+    std::string bipolar(const RawModel& m, double area = 1.0) {
         Settings s(m, *this);
-        std::string out = m.type + "(IS=" + number(s.take({"IS"}, 1e-16)) + " BF=" + number(s.take({"BF"}, 100.0)) + " BR=" + number(s.take({"BR"}, 1.0));
+        std::string out = m.type + "(IS=" + number(s.take({"IS"}, 1e-16) * area) + " BF=" + number(s.take({"BF"}, 100.0)) + " BR=" + number(s.take({"BR"}, 1.0));
         const double nf = s.take({"NF"}, 1.0), nr = s.take({"NR"}, 1.0), base = s.take({"RB"}, 0.0);
         out += (nf == 1.0 ? "" : " NF=" + number(nf)) + (nr == 1.0 ? "" : " NR=" + number(nr));
-        out += given("VAF", s.take({"VAF", "VA"}, 0.0)) + given("VAR", s.take({"VAR", "VB"}, 0.0)) + given("IKF", s.take({"IKF", "IK"}, 0.0)) + given("IKR", s.take({"IKR"}, 0.0));
-        const double ise = s.take({"ISE"}, 0.0), ne = s.take({"NE"}, 1.5), isc = s.take({"ISC"}, 0.0), nc = s.take({"NC"}, 2.0);
+        out += given("VAF", s.take({"VAF", "VA"}, 0.0)) + given("VAR", s.take({"VAR", "VB"}, 0.0)) + given("IKF", s.take({"IKF", "IK"}, 0.0) * area) + given("IKR", s.take({"IKR"}, 0.0) * area);
+        const double ise = s.take({"ISE"}, 0.0) * area, ne = s.take({"NE"}, 1.5), isc = s.take({"ISC"}, 0.0) * area, nc = s.take({"NC"}, 2.0);
         out += (ise == 0.0 ? "" : given("ISE", ise) + given("NE", ne)) + (isc == 0.0 ? "" : given("ISC", isc) + given("NC", nc));
-        out += given("RB", base) + given("RC", s.take({"RC"}, 0.0)) + given("RE", s.take({"RE"}, 0.0));
-        const double tf = s.take({"TF"}, 0.0), xtf = s.take({"XTF"}, 0.0), vtf = s.take({"VTF"}, 0.0), itf = s.take({"ITF"}, 0.0);
+        out += given("RB", base / area) + given("RC", s.take({"RC"}, 0.0) / area) + given("RE", s.take({"RE"}, 0.0) / area);
+        const double tf = s.take({"TF"}, 0.0), xtf = s.take({"XTF"}, 0.0), vtf = s.take({"VTF"}, 0.0), itf = s.take({"ITF"}, 0.0) * area;
         out += given("TF", tf) + (tf == 0.0 || xtf == 0.0 ? "" : given("XTF", xtf) + given("VTF", vtf) + given("ITF", itf)) + given("TR", s.take({"TR"}, 0.0));
-        const double cje = s.take({"CJE"}, 0.0), vje = s.take({"VJE", "PE"}, 0.75), mje = s.take({"MJE", "ME"}, 0.33);
-        const double cjc = s.take({"CJC"}, 0.0), vjc = s.take({"VJC", "PC"}, 0.75), mjc = s.take({"MJC", "MC"}, 0.33), corner = s.take({"FC"}, 0.5);
+        const double cje = s.take({"CJE"}, 0.0) * area, vje = s.take({"VJE", "PE"}, 0.75), mje = s.take({"MJE", "ME"}, 0.33);
+        const double cjc = s.take({"CJC"}, 0.0) * area, vjc = s.take({"VJC", "PC"}, 0.75), mjc = s.take({"MJC", "MC"}, 0.33), corner = s.take({"FC"}, 0.5);
         out += junction("CJE", "VJE", "MJE", cje, vje, mje) + junction("CJC", "VJC", "MJC", cjc, vjc, mjc);
         if (cje != 0.0 || cjc != 0.0) out += " FC=" + number(std::clamp(corner, 0.0, 0.95));
         s.miss({"RBM"}, base, "its base resistance falls to this at high current");
@@ -346,18 +347,19 @@ private:
     }
 
     // The channel of a MOSFET as one of our models, and what lies around it as parts. width and length in metres.
-    void mosfet(const std::string& name, const Words& nodes, const RawModel& m, std::optional<double> width, std::optional<double> length) {
+    // many: how many of them side by side.
+    void mosfet(const std::string& name, const Words& nodes, const RawModel& m, std::optional<double> width, std::optional<double> length, double many = 1.0) {
         Settings s(m, *this);
         // SPICE's own size for a MOSFET that has none.
         const double w = width.value_or(s.take({"W"}, 1e-4)), l = length.value_or(s.take({"L"}, 1e-4));
         s.take({"W"});
         s.take({"L"});
         if (!(w > 0.0 && l > 0.0)) throw Refused(name + ": its width and length must be greater than zero");
-        const double cgs = s.take({"CGSO"}, 0.0) * w, cgd = s.take({"CGDO"}, 0.0) * w, cgb = s.take({"CGBO"}, 0.0) * l;
-        std::string text = m.type + "(VTO=" + number(s.take({"VTO", "VT0"}, 0.0)) + " KP=" + number(s.take({"KP"}, 2e-5) * w / l) + " LAMBDA=" + number(s.take({"LAMBDA"}, 0.0)) +
+        const double cgs = s.take({"CGSO"}, 0.0) * w * many, cgd = s.take({"CGDO"}, 0.0) * w * many, cgb = s.take({"CGBO"}, 0.0) * l * many;
+        std::string text = m.type + "(VTO=" + number(s.take({"VTO", "VT0"}, 0.0)) + " KP=" + number(s.take({"KP"}, 2e-5) * w / l * many) + " LAMBDA=" + number(s.take({"LAMBDA"}, 0.0)) +
                            given("CGS", cgs) + given("CGD", cgd) + ")";
-        const double rd = s.take({"RD"}, 0.0), rs = s.take({"RS"}, 0.0), is = s.take({"IS"}, 1e-14);
-        const double cbd = s.take({"CBD"}, 0.0), pb = s.take({"PB"}, 0.8), mj = s.take({"MJ"}, 0.5), corner = s.take({"FC"}, 0.5);
+        const double rd = s.take({"RD"}, 0.0) / many, rs = s.take({"RS"}, 0.0) / many, is = s.take({"IS"}, 1e-14) * many;
+        const double cbd = s.take({"CBD"}, 0.0) * many, pb = s.take({"PB"}, 0.8), mj = s.take({"MJ"}, 0.5), corner = s.take({"FC"}, 0.5);
         s.ignore({"CBS", "PHI", "JS", "CJ", "CJSW", "MJSW", "PBSW", "JSW"});  // between body and source, or per area, which nobody gives
         if (rs == 0.0) s.ignore({"GAMMA"});
         s.miss({"GAMMA"}, 0.0, "its threshold rises a little with the voltage across RS");
@@ -477,7 +479,10 @@ private:
             named.push_back(plain);
         }
         if (pins) *pins = named;
-        for (const Words& p : block.parts) inner.parts_.of(p[0]);
+        for (const Words& p : block.parts) {
+            if (p[0].size() == 1) inner.parts_.fix(p[0], inner.parts_.fresh(p[0] + "1"));  // SPICE takes a letter alone as a name
+            inner.parts_.of(p[0]);
+        }
         for (const Words& p : block.parts) inner.part(p);
         open_.pop_back();
         for (const auto& m : inner.missing_)
@@ -541,47 +546,53 @@ private:
             for (const auto& [key, unused] : options)
                 if (!one_of(key, allowed)) throw Refused(name + " has the setting " + key + ", which Komvos does not have");
         };
-        // A part made larger or smaller than its model.
-        const auto usual_size = [&](std::size_t place) {
-            if (words.size() > place) options["AREA"] = words[place];
-            if (options.contains("AREA") && value(name, options["AREA"]) != 1.0) throw Refused(name + " scales its model by an area, which Komvos cannot do");
+        const auto positive = [&](const std::string& text) {
+            const double v = value(name, text);
+            if (!(v > 0.0)) throw Refused(name + ": its size must be greater than zero");
+            return v;
+        };
+        // A part made larger or smaller than its model: Q1 c b e MODEL 2, or AREA=2, or M=2 for two side by side.
+        const auto area = [&](std::size_t place) {
+            double times = words.size() > place ? positive(words[place]) : 1.0;
+            for (const char* key : {"AREA", "M"})
+                if (options.contains(key)) times *= positive(options[key]);
+            return times;
         };
         const std::string own = parts_.of(name);
         switch (letter) {
             case 'R': case 'C': case 'L': return passive(letter, own, words, options, need, only);
             case 'V': case 'I': {
-                only({});
+                only({"DC"});
+                if (options.contains("DC")) words.push_back(options["DC"]);
                 if (words.size() > 3 && upper(words[3]) == "DC") words.erase(words.begin() + 3);
                 need(3, 4);
                 return add(own + " " + node(words[1]) + " " + node(words[2]) + " " + number(words.size() == 4 ? value(name, words[3]) : 0.0));
             }
             case 'D': {
                 need(4, 5);
-                only({"AREA"});
-                usual_size(4);
+                only({"AREA", "M"});
                 const RawModel& m = typed(name, words[3], {"D"});
-                return add(own + " " + node(words[1]) + " " + node(words[2]) + " " + model_named(m.name, diode(m)));
+                return add(own + " " + node(words[1]) + " " + node(words[2]) + " " + model_named(m.name, diode(m, area(4))));
             }
             case 'Q': {
                 need(5, 7);
-                only({"AREA"});
+                only({"AREA", "M"});
                 // The fourth node, if there is one, is the chip around it.
                 const std::size_t at = find_model(words[4], block_) || words.size() == 5 ? 4 : 5;
                 need(at + 1, at + 2);
-                usual_size(at + 1);
                 const RawModel& m = typed(name, words[at], {"NPN", "PNP"});
-                return add(own + " " + node(words[1]) + " " + node(words[2]) + " " + node(words[3]) + " " + model_named(m.name, bipolar(m)));
+                return add(own + " " + node(words[1]) + " " + node(words[2]) + " " + node(words[3]) + " " + model_named(m.name, bipolar(m, area(at + 1))));
             }
             case 'M': {
                 need(6, 6);
-                only({"W", "L", "AD", "AS", "PD", "PS", "NRD", "NRS"});
+                only({"W", "L", "M", "AD", "AS", "PD", "PS", "NRD", "NRS"});
                 const RawModel& m = typed(name, words[5], {"NMOS", "PMOS"});
                 if (node(words[3]) != node(words[4])) throw Refused(name + " has its body joined to another node than its source, which Komvos cannot do");
                 for (const char* key : {"AD", "AS", "PD", "PS"})
                     for (const auto& [setting, unused] : m.settings)
                         if (options.contains(key) && one_of(setting, {"JS", "CJ", "CJSW", "JSW"})) miss(m.name, setting + ": more current and capacitance at its drain");
                 const auto size = [&](const char* key) { return options.contains(key) ? std::optional(value(name, options[key])) : std::nullopt; };
-                return mosfet(own, {node(words[1]), node(words[2]), node(words[3])}, m, size("W"), size("L"));
+                return mosfet(own, {node(words[1]), node(words[2]), node(words[3])}, m, size("W"), size("L"), area(6));
             }
             case 'E': case 'G': case 'F': case 'H': return controlled(letter, own, words, only);
             case 'K':
@@ -614,6 +625,8 @@ private:
         if (letter == 'R') {
             // R1 a b MODEL 1k, where the model says how it changes with temperature.
             if (words.size() == 5) {
+                // Or R1 a b 1k MODEL.
+                if (parse_value(words[3]) && !find_model(words[3], block_)) std::swap(words[3], words[4]);
                 const RawModel& m = model_of(name, words[3]);
                 if (m.type != "RES" && m.type != "R") throw Refused(name + " uses " + words[3] + ", which is a model for another kind of part");
                 Settings s(m, *this);
@@ -626,11 +639,23 @@ private:
             for (const char* key : {"TC", "TC1", "TC2"})
                 if (options.contains(key)) temperature_.insert(key);
         } else {
-            only({"IC"});
+            // What a real capacitor or coil has besides, as LTspice writes it.
+            if (letter == 'C') only({"IC", "RSER", "LSER", "RPAR", "CPAR"});
+            else only({"IC", "RSER", "RPAR", "CPAR"});
         }
         need(4, 4);
         const double v = value(name, words[3]) * times;
-        const std::string ends = " " + node(words[1]) + " " + node(words[2]) + " ";
+        std::string from = node(words[1]);
+        const std::string to = node(words[2]);
+        for (const char* key : {"RPAR", "CPAR"})
+            if (const double extra = options.contains(key) ? value(name, options[key]) : 0.0; extra != 0.0) add(parts_.fresh(key[0] + own + "_par") + " " + from + " " + to + " " + number(extra));
+        for (const char* key : {"RSER", "LSER"})
+            if (const double extra = options.contains(key) ? value(name, options[key]) : 0.0; extra != 0.0) {
+                const std::string next = nodes_.fresh(own + "_ser");
+                add(parts_.fresh(key[0] + own + "_ser") + " " + from + " " + next + " " + number(extra));
+                from = next;
+            }
+        const std::string ends = " " + from + " " + to + " ";
         if (v == 0.0 && letter == 'C') return;  // nothing at all
         if (v == 0.0) return add(parts_.fresh("V" + own) + ends + "0");  // a wire
         add(own + ends + number(v) + (options.contains("IC") ? " IC=" + number(value(name, options["IC"])) : ""));
