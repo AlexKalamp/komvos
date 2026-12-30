@@ -16,6 +16,8 @@ const problems = [];
 /** The visitors of the check that is running, closed when it ends. A page left open keeps its solver, and live mode keeps running. */
 const visitors = new AsyncLocalStorage();
 
+const model = (name) => new URL(`../../validation/models/${name}`, import.meta.url).pathname;
+
 /** A new visitor: empty storage, one page, and helpers to use it. */
 async function visit({ width = 1200, height = 760, link = url, options = {}, prepare = async () => {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, permissions: ["clipboard-read", "clipboard-write"], ...options });
@@ -1530,6 +1532,126 @@ const checks = {
     assert.equal(pdf.toString("latin1").match(/\/Type \/Page\b/g).length, 1);
     assert.equal(await page.locator("#paper *").count(), 0);
     assert.ok(await page.locator("#canvas").isVisible());
+  },
+
+  async "import: a file with several models, one placed and solved"() {
+    const { page, click, says, example, part, reading } = await visit();
+    await example("Blank circuit");
+    await page.keyboard.press("j");
+    await page.locator("#import input[type=file]").setInputFiles(model("small-signal.lib"));
+    await page.getByText("small-signal.lib: 4 models.").waitFor();
+    await page.locator("#models button", { hasText: "K3904-N" }).click();
+    assert.deepEqual(await page.locator("#model select").evaluateAll((all) => all.map((s) => s.value)), ["NPN", "c", "b", "e"]);
+    await page.getByRole("button", { name: "Place it" }).click();
+    assert.ok(!await page.locator("#import").isVisible());
+    // An emitter follower: collector at 5 V, base through 10 kOhm, 1 kOhm below.
+    await click(0, 0);
+    await page.keyboard.press("Escape");
+    await part("X1").first().waitFor();
+    await page.keyboard.press("j");
+    await page.locator("#import .choices button", { hasText: "K3904_N" }).waitFor();
+    await page.locator("#model-text").fill(".model MINE D(IS=1n N=1.8)");
+    await page.getByRole("button", { name: "Place it" }).click();
+    await click(10, 0);
+    await page.keyboard.press("Escape");
+    assert.match(await part("X2").first().getAttribute("aria-label"), /MINE/);
+    // Choosing a pin that is taken swaps the two.
+    await part("X1").first().click();
+    await page.locator("#panel summary", { hasText: "Pins" }).click();
+    await page.locator("#panel").getByLabel("Collector").selectOption("e");
+    assert.equal(await page.locator("#panel").getByLabel("Emitter").inputValue(), "c");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await part("X1").first().click();
+    await page.locator("#panel summary", { hasText: "Pins" }).click();
+    assert.equal(await page.locator("#panel").getByLabel("Collector").inputValue(), "c");
+  },
+
+  async "import: the button has its own strip on a low screen, so pins never show through beside it"() {
+    const { page } = await visit({ width: 1100, height: 560 });
+    await page.keyboard.press("j");
+    await page.locator("#import input[type=file]").setInputFiles(new URL("../../validation/models/bipolar-opamp.sub", import.meta.url).pathname);
+    await page.locator("#place-model").waitFor();
+    const seen = await page.evaluate(() => {
+      const box = document.querySelector("#import"), button = document.querySelector("#place-model").getBoundingClientRect();
+      box.scrollTop = 0;
+      const end = box.getBoundingClientRect();
+      const under = [];
+      for (let y = button.top; y < end.bottom - 2; y += 3) under.push(document.elementFromPoint(button.right + 40, y)?.className);
+      return { scrolls: box.scrollHeight > box.clientHeight + 20, under: [...new Set(under)] };
+    });
+    assert.deepEqual(seen, { scrolls: true, under: ["place"] });
+    if (shots) await page.screenshot({ path: `${shots}/import-low.png` });
+  },
+
+  async "import: what cannot be used says why, and what lacks something stays marked"() {
+    const { page, click, says, example, part } = await visit();
+    await example("Blank circuit");
+    await page.locator("#import-button").click();
+    await page.locator("#model-text").fill(".subckt F a b\nE1 a 0 VALUE={V(b)*2}\n.ends\n");
+    await page.getByText("Komvos cannot use this model: E1 has a formula").waitFor();
+    assert.equal(await page.locator("#place-model").count(), 0);
+    await page.locator("#model-text").fill("nothing of use");
+    await page.locator("#import-note.bad").waitFor();
+    await page.locator("#model-text").fill("* Copyright Example Works\n.model DLACK D(IS=1n N=1.8 RS=0.5 IKF=0.1)");
+    await page.getByText("IKF: less current").waitFor();
+    await page.getByRole("button", { name: "Use it anyway, marked as approximate" }).click();
+    // A source, a resistor and the diode side by side, joined where their pins meet.
+    await click(4, 0);
+    await page.keyboard.press("r");
+    await click(0, 0);
+    await page.keyboard.press("g");
+    await click(6, 0);
+    await page.keyboard.press("v");
+    await click(-2, 2);
+    await page.keyboard.press("g");
+    await click(-2, 4);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await says("Solved.");
+    await says("These results are approximate: X1 (DLACK)");
+    assert.match(await part("X1").first().getAttribute("aria-label"), /approximate/);
+    await part("X1").first().click();
+    await page.locator("#panel", { hasText: "Komvos leaves out" }).waitFor();
+    // In live mode, a transient and AC as well.
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    await says("These results are approximate");
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await page.getByRole("button", { name: "Transient" }).click();
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await says("Solved from 0");
+    await says("These results are approximate");
+    await page.getByRole("button", { name: "Show the maths" }).click();
+    await page.getByText("Not for circuits with an imported part").waitFor();
+    // Sharing warns, and the link keeps the model with its mark.
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.locator("#licence", { hasText: "Copyright Example Works" }).waitFor();
+    await page.waitForFunction(() => document.querySelector("#link").value !== "");
+    const link = await page.locator("#link").inputValue();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download netlist" }).click()]);
+    const netlist = readFileSync(await file.path(), "utf8");
+    assert.match(netlist, /^\* DLACK is approximate: IKF/m);
+    assert.match(netlist, /^X1 .* DLACK$/m);
+    const other = await visit({ link });
+    await other.page.getByRole("button", { name: "Run", exact: true }).click();
+    await other.says("These results are approximate: X1 (DLACK)");
+  },
+
+  async "import: the example with an op-amp from a file, live and on a phone in the dark"() {
+    const { page, says, example, part, reading } = await visit();
+    await example("From a model file");
+    await says("Solved from 0 to 150 µs");
+    await part("X1").first().click();
+    assert.match(await reading("+ supply"), /^15 V, 1\.6\d+ mA in$/);
+    assert.match(await reading("Power"), /absorbed$/);
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    await says("Running.");
+    assert.equal(await page.getByText("approximate").count(), 0);
+    const phone = await visit({ width: 390, height: 780, options: { colorScheme: "dark", hasTouch: true, isMobile: true } });
+    await phone.example("From a model file");
+    await phone.says("Solved from 0 to 150 µs");
+    assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (shots) await phone.page.screenshot({ path: `${shots}/import-phone.png` });
   },
 };
 

@@ -78,7 +78,7 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 61-breakdown-takes-the-coil | solved | 24515 | | | | no formula |
 | 62-led-pulses | warning | 2790 | | | | no formula |
 | 63-flyback-with-snubbers | solved | 8344 | | | | no formula |
-| 64-mains-regulated-supply | solved | 60398 | | | | no formula |
+| 64-mains-regulated-supply | solved | 60397 | | | | no formula |
 | 65-nand-gate | solved | 1748 | | | | no formula |
 | 66-edge-detector | solved | 872 | | | | no formula |
 | 67-gated-ring-oscillator | solved | 4024 | | | | no formula |
@@ -104,6 +104,15 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 87-slow-precision-rectifier | solved | 1643 | | | | no formula |
 | 88-push-pull-in-the-loop | solved | 2315 | | | | no formula |
 | 89-opamp-load-step | solved | 558 | | | | no formula |
+| 90-gyrator | solved | 1112 | | | | no formula |
+| 91-current-follows-coil | solved | 2076 | | | | no formula |
+| 92-real-transistor-switch | solved | 1823 | | | | no formula |
+| 93-fast-pnp | solved | 2025 | | | | no formula |
+| 94-forward-capacitance | solved | 768 | | | | no formula |
+| 95-imported-mosfet-gate | warning | 2059 | | | | no formula |
+| 96-imported-half-wave | solved | 2318 | | | | no formula |
+| 97-imported-opamp-slews | solved | 1182 | | | | no formula |
+| 98-imported-multivibrator | solved | 7557 | | | | no formula |
 
 ## Against ngspice 47
 
@@ -127,7 +136,7 @@ own points, as on the plot.
 | 13-smoothed-rectifier | solved | 1073 | 1449 | 0.041% | V(out) at 0.0842 s | pass |
 | 14-bridge-rectifier | solved | 1397 | 1932 | 0.049% | V(a) at 0.031 s | pass |
 | 15-diode-clipper | solved | 820 | 1449 | 0.063% | V(out) at 0.00201 s | pass |
-| 16-npn-switch | solved | 984 | 3174 | 0.041% | V(c) at 0.000102 s | pass |
+| 16-npn-switch | solved | 984 | 3174 | 0.041% | I(v1) at 0.000102 s | pass |
 | 17-common-emitter | solved | 466 | 3381 | 0.13% | V(e) at 0.00304 s | pass |
 | 18-relay-driver | solved | 756 | 4104 | 0.026% | V(c) at 0.0075 s | pass |
 | 19-voltage-doubler | solved | 2124 | 1932 | 0.079% | I(v1) at 0.00873 s | pass |
@@ -175,7 +184,7 @@ own points, as on the plot.
 | 61-breakdown-takes-the-coil | solved | 24515 | 2982 | 0.56% | I(v2) at 0.00021 s | pass |
 | 62-led-pulses | warning | 2790 | 3577 | 0.85% | V(c) at 1.01e-06 s | pass |
 | 63-flyback-with-snubbers | solved | 8344 | 6780 | 0.015% | I(v2) at 5.75e-08 s | pass |
-| 64-mains-regulated-supply | solved | 60398 | 4500 | 0.0081% | V(out) at 0.00175 s | pass |
+| 64-mains-regulated-supply | solved | 60397 | 4500 | 0.0081% | V(out) at 0.00175 s | pass |
 | 65-nand-gate | solved | 1748 | 3480 | 3.3e-05% | V(out) at 1.52e-05 s | pass |
 | 66-edge-detector | solved | 872 | 2012 | 4.2e-06% | V(b) at 2.19e-05 s | pass |
 | 67-gated-ring-oscillator | solved | 4024 | 3570 | 1e+02% | V(c) at 1.55e-05 s | **MISS** (known) |
@@ -201,6 +210,15 @@ own points, as on the plot.
 | 87-slow-precision-rectifier | solved | 1643 | 2420 | 0.029% | V(out) at 0.000233 s | pass |
 | 88-push-pull-in-the-loop | solved | 2315 | 4356 | 0.013% | V(b) at 0.000101 s | pass |
 | 89-opamp-load-step | solved | 558 | 2916 | 0.022% | V(out) at 2.18e-05 s | pass |
+| 90-gyrator | solved | 1112 | 1956 | 0.0089% | V(a) at 2.5e-05 s | pass |
+| 91-current-follows-coil | solved | 2076 | 4833 | 0.0015% | I(v1) at 0.00016 s | pass |
+| 92-real-transistor-switch | solved | 1823 | 2976 | 0.012% | V(b) at 6.67e-07 s | pass |
+| 93-fast-pnp | solved | 2025 | 2898 | 0.011% | I(v1) at 2.74e-08 s | pass |
+| 94-forward-capacitance | solved | 768 | 1932 | 0.0066% | V(b) at 1.31e-07 s | pass |
+| 95-imported-mosfet-gate | warning | 2059 | 4257 | 0.0042% | V(g) at 2.23e-06 s | pass |
+| 96-imported-half-wave | solved | 2318 | 2435 | 0.0022% | V(out) at 1.26e-06 s | pass |
+| 97-imported-opamp-slews | solved | 1182 | 5988 | 0.014% | I(x1.2) at 9.08e-05 s | pass |
+| 98-imported-multivibrator | solved | 7557 | 6000 | 0.034% | I(x2.c) at 2.01e-10 s | pass |
 
 Known miss, 60-flyback-converter: after every switching two coils ring at 15 MHz with next to nothing to damp them, and a tiny error in the frequency adds up over thousands of periods until the phase is lost. ngspice loses it too: with 4 and with 12 times as many steps, its own answers for V(s) differ by up to 24%. What the converter is for is not in doubt: V(out) agrees to 0.07%. 63-flyback-with-snubbers is the same converter with the damping that a real one has.
 Known miss, 67-gated-ring-oscillator: ngspice notices a crossing at the end of a time step, a little late, and the ring adds that up. Its half period is 251.415 ns with 2 million steps, ours 251.379 ns, and the exact one 251.380 ns (a native test checks that). After 60 of them ngspice is 2.4 ns behind, where 2 ns are allowed.

@@ -376,7 +376,8 @@ bool Newton::settle(const Terms& base, const std::vector<double>& guess) {
 Diagnostic Newton::explain(const std::string& when) const {
     // A junction that the circuit ties to a source stays far too high however
     // long we iterate.
-    std::vector<std::string> parts = devices_.overdriven(asked_);
+    std::vector<std::string> parts;
+    if (!asked_.empty()) parts = devices_.overdriven(asked_);  // empty if no attempt had even one answer
     std::string names;
     for (const std::string& p : parts) names += (names.empty() ? "" : ", ") + p;
     std::string message = "no solution found" + when;

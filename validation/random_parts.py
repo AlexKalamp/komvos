@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 import random_charge
 from make_reference import OPTIONS, ngspice_version
 from make_reference import read_raw as read_point
-from ngspice_deck import current_name, for_ngspice, is_added
+from ngspice_deck import current_name, is_added
 from random_opamps import komvos, ngspice
 from validate import NGSPICE_FLOOR, NGSPICE_RELATIVE
 from validate_transient import NGSPICE_LIMIT
@@ -77,7 +77,7 @@ def check_point(seed):
     if any(d["code"] == "several-states" for d in ours["diagnostics"]):
         return None, "the circuit can rest in more than one state", circuit
     # At one point there is nothing to sweep, so the reader is another.
-    theirs = ngspice(for_ngspice(circuit), OPTIONS, "op", read_point)
+    theirs = ngspice(circuit, OPTIONS, "op", read_point)
     if theirs is None:
         return None, "ngspice found no solution", circuit
     worst = (0.0, "")
@@ -93,16 +93,14 @@ def check_point(seed):
 
 # The comparisons are the same as for charge.
 def check_waves(seed):
-    random_charge.make_circuit = make_circuit
-    return random_charge.check_waves(seed)
+    return random_charge.check_waves(seed, make_circuit)
 
 
 def check_response(seed):
     # AC takes the starting position, so leave out when a switch flips. ngspice then gets a plain resistor:
     # its controlled switch, though set to ON, does not conduct in AC as it does in DC.
     circuit, stop = make_circuit(seed)
-    random_charge.make_circuit = lambda _: (re.sub(r" AT=\S+", "", circuit), stop)
-    return random_charge.check_response(seed)
+    return random_charge.check_response(seed, lambda _: (re.sub(r" AT=\S+", "", circuit), stop))
 
 
 def main():

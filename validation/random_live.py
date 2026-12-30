@@ -51,8 +51,7 @@ def make_circuit(seed):
 
 
 def check_waves(seed):
-    random_charge.make_circuit = make_circuit
-    return random_charge.check_waves(seed)
+    return random_charge.check_waves(seed, make_circuit)
 
 
 def main():

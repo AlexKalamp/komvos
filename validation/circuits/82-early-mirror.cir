@@ -1,0 +1,8 @@
+* A current mirror is off by the Early effect
+V1 vcc 0 15
+R1 vcc r 10k
+Q1 r r 0 QX
+Q2 out r 0 QX
+R2 vcc out 2k
+.model QX NPN(IS=10f BF=150 VAF=40 VAR=8)
+.end

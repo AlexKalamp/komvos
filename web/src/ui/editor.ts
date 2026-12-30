@@ -2,6 +2,7 @@
 import { type Drawing, type Kind, type Part, type Point, type Wire, connects, key, onWire, pins, same } from "../circuit/drawing";
 import { DEFAULTS, addPart, addWires, isFree, nextName, nextNet, removePart, removeWires, replacePart, wireRun } from "../circuit/edit";
 import { type Group, groupOf, groupWithin, moveGroup, removeGroup, spanOf, toggled, turnGroup, wiresOf } from "../circuit/group";
+import { type Model, addModel, mainPin, readPlaced, writePlaced } from "../circuit/imported";
 import { route } from "../circuit/route";
 import { type Clip, type ClipName, instrumentsOf, isClip, isInstrument, nearestPin, probesOf } from "../live/instruments";
 import { numberOf } from "../circuit/value";
@@ -26,7 +27,7 @@ export interface EditorEvents {
   clip(name: ClipName, place: Clip | undefined): void;
 }
 
-const hasCurrent = (kind: Kind): boolean => kind !== "G" && kind !== "N" && kind !== "O" && kind !== "U" && kind !== "TIMER";
+const hasCurrent = ({ kind, ...part }: Part): boolean => (kind !== "SUB" || mainPin({ kind, ...part }) !== undefined) && kind !== "G" && kind !== "N" && kind !== "O" && kind !== "U" && kind !== "TIMER";
 
 /** Makes one drawing the same as another, and keeps every element that can stay. */
 function follow(old: Element, next: Element): void {
@@ -66,6 +67,8 @@ export class Editor {
   clipOn = true;
   /** What the clip tool puts down next. */
   #clipNext: ClipName = "probe-0";
+  /** What the tool for imported parts places. */
+  importing: { value: string; model: Model } | undefined;
   #view = { cx: 0, cy: 0, scale: 1 };
   #scene: Scene | undefined;
   /** Several parts and wires that are chosen together, set by the page on every change. */
@@ -415,7 +418,7 @@ export class Editor {
     if (name === "clamp") {
       const near = (p: Part) => Math.abs(p.x - at[0]) + Math.abs(p.y - at[1]);
       const found = part ?? drawing.parts.filter((p) => near(p) <= 2).sort((a, b) => near(a) - near(b))[0];
-      return found && hasCurrent(found.kind) ? { part: found.name, pin: 0 } : undefined;
+      return found && hasCurrent(found) ? { part: found.name, pin: 0 } : undefined;
     }
     const wire = drawing.wires.find((w) => onWire(at, w));
     const net = nets.at.get(key(at)) ?? (wire && nets.at.get(key([wire[0], wire[1]])));
@@ -455,7 +458,8 @@ export class Editor {
     const d = this.#scene?.drawing;
     if (!d || this.#tool === "select" || this.#tool === "wire" || this.clipping) return undefined;
     const kind = this.#tool;
-    return { kind, name: nextName(d, kind), x: at[0], y: at[1], rot: this.#rotation[kind], value: kind === "N" ? nextNet(d) : DEFAULTS[kind].value };
+    if (kind === "SUB" && !this.importing) return undefined;
+    return { kind, name: nextName(d, kind), x: at[0], y: at[1], rot: this.#rotation[kind], value: kind === "SUB" ? this.importing!.value : kind === "N" ? nextNet(d) : DEFAULTS[kind].value };
   }
 
   #act(at: Point, on?: Part): void {
@@ -465,7 +469,10 @@ export class Editor {
     const part = this.#ghost(at);
     if (part) {
       if (!isFree(d, part)) return this.events.hint("There is already a part here.");
-      this.events.edit(addPart(d, part));
+      if (part.kind === "SUB") {
+        const { drawing, name } = addModel(d, this.importing!.model);
+        this.events.edit(addPart(drawing, { ...part, value: writePlaced({ ...readPlaced(part.value)!, model: name }) }));
+      } else this.events.edit(addPart(d, part));
       if (part.kind !== "N") return;
       // A label says nothing before it has its name, so that comes next.
       this.setTool("select");

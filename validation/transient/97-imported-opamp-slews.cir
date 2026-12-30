@@ -1,0 +1,10 @@
+* The op-amp from a file follows a step as fast as it can
+.include ../models/bipolar-opamp.sub
+V1 vp 0 15
+V2 vm 0 -15
+V3 in 0 PULSE(-5 5 10u 0.1u 0.1u 60u 200u)
+X1 in out vp vm out KOP741
+R1 out 0 2k
+C1 out 0 100p
+.tran 0.2u 150u
+.end

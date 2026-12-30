@@ -95,6 +95,14 @@ try {
   await sharp.waitForTimeout(300);
   await sharp.screenshot({ path: path("report/pictures/timing.png") });
 
+  await example(sharp, "From a model file", "Solved from 0");
+  await sharp.keyboard.press("j");
+  await sharp.locator("#import input[type=file]").setInputFiles(path("validation/models/bipolar-opamp.sub"));
+  await sharp.getByText("bipolar-opamp.sub: one model").waitFor();
+  await sharp.waitForTimeout(300);
+  await sharp.screenshot({ path: path("report/pictures/import.png") });
+  await sharp.keyboard.press("Escape");
+
   await example(sharp, "Distortion: a push-pull stage", "These are the harmonics");
   await sharp.waitForTimeout(300);
   await sharp.screenshot({ path: path("report/pictures/spectrum.png") });

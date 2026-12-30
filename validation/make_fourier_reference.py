@@ -7,7 +7,6 @@ ngspice takes the last period, reads the wave at evenly spaced times, and prints
 harmonic with six digits. By default it uses 200 times. We ask for 10000, or the edge of a pulse would be up to half a percent off.
 """
 
-import hashlib
 import json
 import math
 import re
@@ -19,7 +18,7 @@ from pathlib import Path
 
 from make_reference import ngspice_version
 from make_transient_reference import OPTIONS
-from ngspice_deck import current_name, for_ngspice, is_added, value
+from ngspice_deck import current_name, fingerprint, for_ngspice, is_added, value
 
 HERE = Path(__file__).resolve().parent
 COUNT, GRID, STEPS_PER_PERIOD = 20, 10000, 10000
@@ -55,7 +54,7 @@ def run(circuit, version, finer=1):
             voltages[re.sub(r"^v\((\w+)\)$", r"\1", name)] = entry
     if not voltages:
         raise RuntimeError(f"ngspice failed on {circuit.name}:\n{done.stdout}{done.stderr}")
-    return {"ngspice_version": version, "options": OPTIONS, "circuit_sha256": hashlib.sha256(text.encode()).hexdigest(),
+    return {"ngspice_version": version, "options": OPTIONS, "circuit_sha256": fingerprint(text),
             "grid": GRID * finer, "voltages": voltages, "currents": currents}
 
 

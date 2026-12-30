@@ -29,12 +29,15 @@ if(KOMVOS_SANITIZE)
 endif()
 
 add_library(komvos_solver STATIC
-  src/value.cpp src/parser.cpp src/topology.cpp src/lu.cpp src/sparse.cpp src/waveform.cpp
+  src/value.cpp src/parser.cpp src/import.cpp src/topology.cpp src/lu.cpp src/sparse.cpp src/waveform.cpp
   src/coils.cpp src/logic.cpp src/mna.cpp src/devices.cpp src/newton.cpp src/dc.cpp src/transient.cpp src/fourier.cpp src/ac.cpp src/sweep.cpp src/explain.cpp)
 target_include_directories(komvos_solver PUBLIC include)
 target_link_libraries(komvos_solver PRIVATE komvos_options)
 
 if(EMSCRIPTEN)
+  # The importer refuses a model with an exception, which Emscripten turns into a crash unless asked not to.
+  target_compile_options(komvos_options INTERFACE -fwasm-exceptions)
+  target_link_options(komvos_options INTERFACE -fwasm-exceptions)
   # The browser build: komvos.mjs, komvos.wasm and TypeScript definitions.
   set(WEB_OUT ${CMAKE_CURRENT_SOURCE_DIR}/../web/src/wasm)
   file(MAKE_DIRECTORY ${WEB_OUT})
@@ -81,8 +84,10 @@ if(KOMVOS_TESTS)
   add_executable(komvos_tests
     tests/test_value.cpp tests/test_parser.cpp tests/test_topology.cpp
     tests/test_lu.cpp tests/test_sparse.cpp tests/test_dc.cpp tests/test_waveform.cpp tests/test_transient.cpp
-    tests/test_nonlinear.cpp tests/test_opamp.cpp tests/test_real_opamp.cpp tests/test_mosfet.cpp tests/test_charge.cpp tests/test_parts.cpp tests/test_ac.cpp tests/test_sweep.cpp tests/test_live.cpp tests/test_logic.cpp tests/test_fourier.cpp tests/test_explain.cpp)
-  target_link_libraries(komvos_tests PRIVATE komvos_solver komvos_options Catch2::Catch2WithMain)
+    tests/test_nonlinear.cpp tests/test_opamp.cpp tests/test_real_opamp.cpp tests/test_mosfet.cpp tests/test_charge.cpp tests/test_parts.cpp tests/test_ac.cpp tests/test_sweep.cpp tests/test_live.cpp tests/test_logic.cpp tests/test_fourier.cpp tests/test_explain.cpp
+    tests/test_real_transistor.cpp tests/test_subcircuit.cpp tests/test_import.cpp)
+  target_compile_definitions(komvos_tests PRIVATE KOMVOS_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/../validation/models")
+target_link_libraries(komvos_tests PRIVATE komvos_solver komvos_options Catch2::Catch2WithMain)
   catch_discover_tests(komvos_tests)
 
   find_package(Python3 COMPONENTS Interpreter)

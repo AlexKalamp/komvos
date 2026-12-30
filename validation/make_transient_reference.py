@@ -12,7 +12,6 @@ thinning it out.
 """
 
 import bisect
-import hashlib
 import json
 import re
 import subprocess
@@ -22,21 +21,25 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import ngspice_version
-from ngspice_deck import current_name, for_ngspice, is_added, value
+from ngspice_deck import current_name, fingerprint, for_ngspice, is_added, value
 
 HERE = Path(__file__).resolve().parent
 OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18"
 # At least this many steps. With 20000, ngspice's own first step was a quarter of
 # the fast time constant of 11-two-speeds, and put V(a) 2.2% from the exact answer.
 STEPS = 200000
-# A picoampere instead of a hundredth: with 10 uF beside milliamperes, ngspice cannot get closer and never ends.
-LESS_TIGHT = {"12-volume-control"}
+# With 10 uF beside milliamperes, ngspice cannot get closer than a picoampere and never ends. It gives up on the power
+# MOSFET, whose file has diodes of 3 microohms, unless all of its limits are ten or a hundred times wider.
+LESS_TIGHT = {"12-volume-control": OPTIONS.replace("abstol=1e-14", "abstol=1e-12"),
+              "95-imported-mosfet-gate": ".options method=gear reltol=1e-5 vntol=1e-8 abstol=1e-10 chgtol=1e-17"}
 # ngspice notices that a gate's input crosses at the end of a step, half a step late on average. A ring adds that up, over
 # 150 crossings here, until a tenth of a nanosecond has become seven.
-SMALL_STEPS = {"67-gated-ring-oscillator": 2000000}
+# The multivibrator starts with both capacitors forcing current into the transistors. They settle within a nanosecond, which
+# is one ordinary step: ngspice then shows ten times too much current at 0.2 ns, and less with every finer step.
+SMALL_STEPS = {"67-gated-ring-oscillator": 2000000, "98-imported-multivibrator": 1000000}
 # Large circuits get fewer, or the files ngspice writes would reach a gigabyte.
 # Both have a single, slow enough time scale: these steps are 1/40 of it or less.
-LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000}
+LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000, "95-imported-mosfet-gate": 40000}
 
 
 def read_raw(path):
@@ -72,7 +75,7 @@ def run(circuit, version):
     stop = value(stop_text)
     # With changes within 1 ps, ngspice gave up on 12-volume-control.
     body = for_ngspice(re.sub(r"(?im)^\.(end|tran.*)\s*$", "", text), edge=2e-6 * stop)
-    options = OPTIONS.replace("abstol=1e-14", "abstol=1e-12") if circuit.stem in LESS_TIGHT else OPTIONS
+    options = LESS_TIGHT.get(circuit.stem, OPTIONS)
     commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / (SMALL_STEPS | LARGE_STEPS).get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{options}\n.control\n{commands}\n.endc\n.end\n")
@@ -104,7 +107,7 @@ def run(circuit, version):
     return {
         "ngspice_version": version,
         "options": options,
-        "circuit_sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "circuit_sha256": fingerprint(text),
         "points_computed": len(times),
         "times": [times[k] for k in keep],
         "voltages": voltages,

@@ -45,10 +45,11 @@ type Komvos = Pick<MainModule, "parseValue" | "solveDc" | "listRuns" | "solveFou
   explainTransient(netlist: string, stop: number, steady: boolean, time: number, run?: number): ReturnType<MainModule["explainTransient"]>;
 };
 let komvos: Komvos;
+let m: MainModule;
 beforeAll(async () => {
   if (!existsSync(native)) throw new Error("Build the native program first: cmake -S solver -B build && cmake --build build");
   const wasmBinary = readFileSync(new URL("../src/wasm/komvos.wasm", import.meta.url));
-  const m = await createKomvos({ wasmBinary });
+  m = await createKomvos({ wasmBinary });
   komvos = {
     parseValue: (text) => m.parseValue(text), solveDc: (n) => m.solveDc(n), solveFourier: (n, stop, steady, f) => m.solveFourier(n, stop, steady, f), listRuns: (n) => m.listRuns(n),
     solveDcSweep: (n, run = 0) => m.solveDcSweep(n, run),
@@ -59,6 +60,15 @@ beforeAll(async () => {
     explainTransient: (n, stop, steady, time, run = 0) => m.explainTransient(n, stop, steady, time, run),
   };
 });
+
+/** A validated circuit, with what its .include line brings in put before its end. */
+function readCircuit(url: URL): string {
+  const text = readFileSync(url, "utf8"), file = /^\.include (.+)$/m.exec(text)?.[1];
+  // One of the mistakes on purpose asks for a file that is not there.
+  if (!file || !existsSync(new URL(file, url))) return text;
+  const { models } = m.readModels(readFileSync(new URL(file, url), "utf8"));
+  return text.replace(/^\.include .+$/m, "").replace(/^\.end$/m, () => `${models.map((x) => x.netlist).join("")}.end`);
+}
 
 function runNative(netlist: string): NativeResult {
   try {
@@ -154,13 +164,13 @@ const TURNS_SHARPLY: Record<string, [string, string]> = {
 /** Needs 665,000 steps. The site stops at 200,000, to spare the visitor's memory. */
 const TOO_LONG = "60-flyback-converter.cir";
 /** Komvos warns: the last digits of 62 are sensitive to rounding, a switch shorts the capacitors of 73 and live 16, and
- *  the Schmitt inverter of 79 begins between its two thresholds. */
-const WARNS = ["62-led-pulses", "73-debounced-switch", "79-slow-ramp", "16-switch-counts"];
+ *  the Schmitt inverter of 79 begins between its two thresholds. The switching MOSFET of 95 is sensitive to rounding too. */
+const WARNS = ["95-imported-mosfet-gate", "62-led-pulses", "73-debounced-switch", "79-slow-ramp", "16-switch-counts"];
 
 describe("validation/transient", () => {
   const url = new URL("validation/transient/", root);
   test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
-    const written = readFileSync(new URL(name, url), "utf8"), netlist = written.replace(...(TURNS_SHARPLY[name] ?? ["", ""]));
+    const written = readCircuit(new URL(name, url)), netlist = written.replace(...(TURNS_SHARPLY[name] ?? ["", ""]));
     expect(netlist !== written).toBe(name in TURNS_SHARPLY);
     const actual = komvos.solveTransient(netlist, 0, false);
     if (name === TOO_LONG) return void expect([actual.status, actual.diagnostics[0]!.code]).toEqual(["failed", "too-many-steps"]);
@@ -196,7 +206,7 @@ describe("validation/transient", () => {
 describe("validation/ac", () => {
   const url = new URL("validation/ac/", root);
   test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
-    const netlist = readFileSync(new URL(name, url), "utf8");
+    const netlist = readCircuit(new URL(name, url));
     const expected = runNative(netlist) as unknown as { status: string; frequencies: number[]; voltages: Record<string, [number, number][]>; currents: Record<string, [number, number][]> };
     const actual = komvos.solveAc(netlist, 0, 0);
     expect([actual.status, expected.status]).toEqual(["solved", "solved"]);
@@ -218,7 +228,7 @@ describe("validation/fourier", () => {
   const url = new URL("validation/fourier/", root);
   type Native = { status: string; frequency: number } & Record<"voltages" | "currents", Record<string, { harmonics: [number, number][]; distortion: number | null }>>;
   test.each(readdirSync(url).filter((name) => name.endsWith(".cir")))("%s", (name) => {
-    const netlist = readFileSync(new URL(name, url), "utf8"), expected = runNative(netlist) as unknown as Native;
+    const netlist = readCircuit(new URL(name, url)), expected = runNative(netlist) as unknown as Native;
     const [, stop] = /^\.tran \S+ (\S+)/m.exec(netlist)!;
     const actual = komvos.solveFourier(netlist, parseValue(stop!)!, !/uic/.test(netlist), expected.frequency);
     expect([actual.status, expected.status]).toEqual(["solved", "solved"]);
@@ -384,7 +394,7 @@ describe("common parts do about what their data sheets say", () => {
 test("the site and the solver allow the same charge", () => {
   const letters = { D: "D1 a 0 X", Q: "Q1 a a 0 X", M: "M1 a a 0 0 X" } as const, types = { D: "D", Q: "NPN", M: "NMOS" } as const;
   const start = { D: "IS=10f N=1", Q: "IS=10f BF=100 BR=1", M: "VTO=2 KP=100m LAMBDA=0" } as const;
-  const extras = { D: ["TT", "CJO", "VJ", "M"], Q: ["TF", "TR", "CJE", "CJC"], M: ["CGS", "CGD"] } as const;
+  const extras = { D: ["TT", "CJO", "VJ", "M"], Q: ["VAF", "IKF", "TF", "TR", "CJE", "CJC"], M: ["CGS", "CGD"] } as const;
   for (const kind of ["D", "Q", "M"] as const)
     for (const name of extras[kind])
       for (const number of ["0", "0.5", "0.9", "1", "4p", "-1", "-0.1", "1e-400", "x"]) {
@@ -499,7 +509,7 @@ describe("validation/sweeps", () => {
   const folder = new URL("validation/sweeps/", root);
   test.each(readdirSync(folder).filter((name) => name.endsWith(".cir")))("%s", (name) => {
     // The site always has a range for DC. A single point is compared as the end of one.
-    const netlist = readFileSync(new URL(name, folder), "utf8").replace(/^\.op$/m, ".dc V1 6 12 6");
+    const netlist = readCircuit(new URL(name, folder)).replace(/^\.op$/m, ".dc V1 6 12 6");
     const { runs } = JSON.parse(execFileSync(native, ["--json", "-"], { input: netlist, encoding: "utf8", maxBuffer: 2 ** 28 })) as { runs: Record<string, any>[] };
     const type = /^\.tran/m.test(netlist) ? "transient" : /^\.ac/m.test(netlist) ? "ac" : "dc";
     const mine = solveRuns(netlist, type);
@@ -612,7 +622,7 @@ describe.each(["circuits", "errors"])("validation/%s", (folder) => {
   const url = new URL(`validation/${folder}/`, root);
   const files = readdirSync(url).filter((name) => name.endsWith(".cir"));
   test.each(files)("%s", (name) => {
-    const status = expectSame(readFileSync(new URL(name, url), "utf8"));
+    const status = expectSame(readCircuit(new URL(name, url)));
     if (folder === "errors") expect(status).toBe("failed");
     else expect(status).not.toBe("failed");
   });
@@ -637,7 +647,7 @@ const readLine = (line: string): (string | number)[] => line.trim().split(/[\s=]
 
 test.each(EXAMPLES.filter(isSwept))("the sweep drawn in $source matches the validated one", ({ source, drawing }) => {
   const d = normalise(drawing), plan = planSweep(d)!;
-  const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8");
+  const reference = readCircuit(new URL(`validation/${source}.cir`, root));
   const line = (name: string) => new RegExp(`^\\.${name} .+$`, "m").exec(reference)?.[0];
   const dc = line("dc"), step = line("step"), mc = line("mc");
   expect(plan.problem).toBeUndefined();
@@ -656,7 +666,7 @@ test.each(EXAMPLES.filter(isSwept))("the sweep drawn in $source matches the vali
   }
   const lines = reference.split("\n").filter((l) => /^\.(dc|step|mc|tran|ac) /.test(l)).join("\n");
   const { type } = drawing.analysis;
-  const mine = solveRuns(toNetlist(forSweep(d, plan)).replace(".end", lines), type), theirs = solveRuns(reference, type);
+  const mine = solveRuns(toNetlist(forSweep(d, plan)).replace(/\.end$/m, lines), type), theirs = solveRuns(reference, type);
   expect(mine.runs).toEqual(theirs.runs);
   mine.results.forEach((r, run) => {
     const want = theirs.results[run]!;
@@ -679,12 +689,12 @@ test.each(EXAMPLES.filter(isSwept))("the sweep drawn in $source matches the vali
 test.each(EXAMPLES.filter((e) => !isSwept(e)))("the drawing of $source matches the validated circuit", ({ source, drawing }) => {
   const netlist = toNetlist(normalise(drawing));
   // What is changed during a run is up to the visitor, so compare the circuit before that.
-  const reference = readFileSync(new URL(`validation/${source}.cir`, root), "utf8").replace(/^\.change.*\n/gm, "");
+  const reference = readCircuit(new URL(`validation/${source}.cir`, root)).replace(/^\.change.*\n/gm, "");
   const { type, stop, from, to } = drawing.analysis;
   if (type === "ac") {
     const ac = /^\.ac .+$/m.exec(reference)![0];
     expect(sweepEnds(from, to)).toEqual(ac.split(" ").slice(3).map(parseValue));
-    const mine = named(komvos.solveAc(netlist.replace(".end", ac), 0, 0)), theirs = komvos.solveAc(reference, 0, 0);
+    const mine = named(komvos.solveAc(netlist.replace(/\.end$/m, ac), 0, 0)), theirs = komvos.solveAc(reference, 0, 0);
     expect(mine.status).toBe("solved");
     expect(mine.frequencies).toEqual(theirs.frequencies);
     expect([...mine.parts].sort()).toEqual([...theirs.parts].sort());
@@ -699,7 +709,7 @@ test.each(EXAMPLES.filter((e) => !isSwept(e)))("the drawing of $source matches t
     const tran = `.tran ${/^\.tran (.+)$/m.exec(reference)![1]}`;
     expect(parseValue(stop)).toBe(parseValue(tran.split(" ")[2]!));
     // With the same .tran line, the same circuit gives the very same numbers.
-    const mine = named(komvos.solveTransient(netlist.replace(".end", tran), 0, false)), theirs = komvos.solveTransient(reference, 0, false);
+    const mine = named(komvos.solveTransient(netlist.replace(/\.end$/m, tran), 0, false)), theirs = komvos.solveTransient(reference, 0, false);
     expect([mine.status, theirs.status]).toEqual(Array(2).fill(WARNS.includes(source.split("/")[1]!) ? "warning" : "solved"));
     const wave = (r: typeof mine, name: string) => {
       const i = r.parts.indexOf(name), n = r.times.length;
@@ -731,6 +741,21 @@ test.each(EXAMPLES.filter((e) => !isSwept(e)))("the drawing of $source matches t
     const want = validated.currents[validated.parts.indexOf(name)]!;
     expect(Math.abs(drawn.currents[i]! - want), name).toBeLessThanOrEqual(1e-12 * largest);
   });
+});
+
+test("the example with a model holds what the importer makes of the file", () => {
+  const [model] = EXAMPLES.flatMap((e) => e.drawing.models ?? []);
+  const found = m.readModels(readFileSync(new URL("validation/models/bipolar-opamp.sub", root), "utf8")).models[0]!;
+  expect({ name: found.name, netlist: found.netlist, missing: found.missing, notice: found.notice }).toEqual(model);
+});
+
+test("the browser and the native program find the same in every model file", () => {
+  const folder = new URL("validation/models/", root);
+  for (const file of readdirSync(folder)) {
+    const path = new URL(file, folder);
+    const theirs = JSON.parse(execFileSync(native, ["--models", path.pathname, "--json"], { encoding: "utf8" })) as object[];
+    expect(m.readModels(readFileSync(path, "utf8")).models.map(({ name, pins, problem, missing, unused, netlist }) => ({ name, pins, problem, missing, unused, netlist })), file).toEqual(theirs);
+  }
 });
 
 test("the page and the solver read values alike", () => {

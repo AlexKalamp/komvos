@@ -35,6 +35,7 @@
         <button type="button" id="copy">Copy link</button>
       </div>
       <p id="share-note" class="quiet"></p>
+      <p id="licence" class="warn" hidden></p>
       <button type="button" id="download">Download circuit</button>
       <button type="button" id="download-netlist">Download netlist</button>
       <button type="button" id="open-file">Open a circuit file</button>
@@ -52,6 +53,7 @@
       <button type="button" id="install" hidden>Install as an app</button>
     </div>
 
+    <div id="import" popover class="menu" aria-label="Import a part"></div>
     <div id="settings" popover class="menu" aria-label="Settings">
       <fieldset>
         <legend>Instruments</legend>
@@ -158,6 +160,11 @@
         <button type="button" data-tool-button="A" aria-pressed="false">
           <svg viewBox="0 0 44 26" aria-hidden="true"><circle cx="22" cy="13" r="9" /><path d="M2 13h11M31 13h11M18 17l4-8 4 8M19.500 14.500h5" /></svg>
           <span>Ammeter <kbd>A</kbd></span>
+        </button>
+        <p class="group">From a file</p>
+        <button type="button" id="import-button" popovertarget="import" title="Read a manufacturer's SPICE model">
+          <svg viewBox="0 0 44 26" aria-hidden="true"><path d="M13 24V2h12l6 6v16zM25 2v6h6M18 13h8M18 18h8" /></svg>
+          <span>Import <kbd>J</kbd></span>
         </button>
         <p class="group">Logic</p>
         <button type="button" data-tool-button="NOT" aria-pressed="false">

@@ -11,6 +11,7 @@
 #include "komvos/dc.hpp"
 #include "komvos/explain.hpp"
 #include "komvos/fourier.hpp"
+#include "komvos/import.hpp"
 #include "komvos/live.hpp"
 #include "komvos/sweep.hpp"
 #include "komvos/transient.hpp"
@@ -25,6 +26,7 @@ EMSCRIPTEN_DECLARE_VAL_TYPE(JsEquations);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsRuns);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsDcSweepResult);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsFourierResult);
+EMSCRIPTEN_DECLARE_VAL_TYPE(JsImportedModels);
 
 namespace {
 
@@ -51,6 +53,11 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::Switch: return "switch";
         case komvos::PartKind::LogicOutput: return "logic-output";
         case komvos::PartKind::OutputStage: return "output-stage";
+        case komvos::PartKind::VoltageByVoltage: return "voltage-by-voltage";
+        case komvos::PartKind::CurrentByVoltage: return "current-by-voltage";
+        case komvos::PartKind::CurrentByCurrent: return "current-by-current";
+        case komvos::PartKind::VoltageByCurrent: return "voltage-by-current";
+        case komvos::PartKind::Pin: return "pin";
     }
     return "?";
 }
@@ -102,6 +109,30 @@ val to_js(const std::vector<komvos::LogicTrace>& traces) {
         out.call<void>("push", item);
     }
     return out;
+}
+
+JsImportedModels read_models(const std::string& text) {
+    static constexpr const char* kinds[] = {"diode", "npn", "pnp", "nmos", "pmos", "opamp", "circuit"};
+    const komvos::ImportedModels all = komvos::read_models(text);
+    val models = val::array();
+    for (const auto& m : all.models) {
+        val item = val::object();
+        item.set("name", m.name);
+        item.set("original", m.original);
+        item.set("kind", std::string(kinds[static_cast<int>(m.kind)]));
+        item.set("circuit", m.circuit);
+        item.set("pins", to_js(m.pins));
+        item.set("netlist", m.netlist);
+        item.set("problem", m.problem);
+        item.set("missing", to_js(m.missing));
+        item.set("unused", to_js(m.unused));
+        item.set("notice", m.notice);
+        models.call<void>("push", item);
+    }
+    val out = val::object();
+    out.set("models", models);
+    out.set("note", all.note);
+    return JsImportedModels(out);
 }
 
 // Reads a netlist and gives it the part values of one of its runs. See komvos/sweep.hpp.
@@ -516,6 +547,24 @@ EMSCRIPTEN_BINDINGS(komvos) {
   distortionErrors: Float64Array<ArrayBuffer>;
 })");
     emscripten::function("solveFourier(netlist, stop, steady, frequency)", &solve_fourier);
+
+    // What a manufacturer's model file has in it. See komvos/import.hpp.
+    emscripten::register_type<JsImportedModels>("ImportedModels", R"({
+  models: {
+    name: string;
+    original: string;
+    kind: "diode" | "npn" | "pnp" | "nmos" | "pmos" | "opamp" | "circuit";
+    circuit: boolean;
+    pins: string[];
+    netlist: string;
+    problem: string;
+    missing: string[];
+    unused: string[];
+    notice: string;
+  }[];
+  note: string;
+})");
+    emscripten::function("readModels(text)", &read_models);
 
     // The runs that a .step or .mc line asks for; one without. The functions here take the number of a
     // run, from 0. values holds names.length numbers per run, but none for the first run of .mc, in which

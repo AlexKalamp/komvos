@@ -26,14 +26,33 @@ Schmitt input is ngspice's switch with hysteresis. A counter is four of its JK f
 is put together from three resistors, comparators, a latch and three switches, as the real one is. Its converters want
 some time for each change: a thousandth of the chip's delay, half before and half after the moment when ours jumps.
 
+A subcircuit is the same in both, but our answer has the current into each of its pins. So ngspice gets a source of 0 V in
+front of every pin of an X part. A line ".include FILE" names a manufacturer's model file. ngspice gets that file as it is, not
+as Komvos rewrites it. There a single .model line is used through an X part too, so ngspice gets a subcircuit around it.
+
 The nodes and sources that this adds are left out of the
 saved answers, as are ngspice's own nodes inside parts: see is_added.
 """
 
+import hashlib
 import math
 import re
+from pathlib import Path
 
 SUFFIXES = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15, "": 1.0}
+
+
+HERE = Path(__file__).resolve().parent
+
+
+def included(text):
+    """The model files that a circuit names, one after the other."""
+    return "".join((HERE / "circuits" / name).read_text() + "\n" for name in re.findall(r"(?im)^\.include\s+(\S+)", text))
+
+
+def fingerprint(text):
+    """Changes when a circuit, or a model file that it uses, does."""
+    return hashlib.sha256((text + included(text)).encode()).hexdigest()
 
 
 def value(text):
@@ -215,6 +234,9 @@ def chip(name, nodes, kind, numbers):
 
 def for_ngspice(text, edge=1e-9):
     """edge: how long a .change line takes, in seconds."""
+    models = included(text)
+    text = re.sub(r"(?im)^\.include\b.*\n", "", text)
+    text = with_pins(text, models)
     if re.search(r"(?im)^\.change\b", text):
         text = with_changes(text, edge)
     if re.search(r"(?im)^U\w", text):
@@ -235,7 +257,45 @@ def for_ngspice(text, edge=1e-9):
         text = re.sub(r"(?im)^(M\w+(?:\s+\w+){5})\s*$", r"\1 W=1 L=1", text)
     text = re.sub(r"(?im)^(L\w+)\s+(\w+)\s+(\w+)\s+(\S+)(\s+IC=\S+)?\s+RS=(\S+)", r"\1 \2 \1_added \4\5\nR\1_added \1_added \3 \6", text)
     text = re.sub(r"(?im)^(S\w+)\s+(\w+)\s+(\w+)\s+(OPEN|CLOSED)\b(.*)$", switch, text)
-    return re.sub(r"(?im)^\.model\s+(\w+)\s+OPAMP\s*\(([^)]*)\)\s*$", subcircuit, text)
+    return re.sub(r"(?im)^\.model\s+(\w+)\s+OPAMP\s*\(([^)]*)\)\s*$", subcircuit, text) + "\n" + models
+
+
+def with_pins(text, models):
+    """Puts a source in front of every pin of a subcircuit, and wraps the .model lines of a file."""
+    def plain(name):
+        return re.sub(r"[^A-Za-z0-9]", "_", name)
+
+    pins, original, wrappers, depth, out = {}, {}, {}, 0, []
+    for where in (text, models):
+        for line in re.sub(r"\n[+]", " ", where).splitlines():
+            words = line.split()
+            if words and words[0].lower() == ".subckt":
+                pins.setdefault(plain(words[1]).upper(), [plain(p) for p in words[2:]])
+                original[plain(words[1]).upper()] = words[1]
+                depth += 1
+            elif words and words[0].lower() == ".ends":
+                depth -= 1
+            elif where is models and depth == 0 and (model := re.match(r"(?i)\.model\s+(\S+)\s+(D|NPN|PNP|NMOS|PMOS)\b", line)):
+                name = plain(model[1])
+                letter, nodes, inside = {"D": ("D", "a k", "a k"), "N": ("Q", "c b e", "c b e"), "P": ("Q", "c b e", "c b e")}[model[2][0].upper()]
+                if model[2].upper().endswith("MOS"):
+                    letter, nodes, inside = "M", "d g s", "d g s s"
+                pins[name.upper()], original[name.upper()] = nodes.split(), name
+                wrappers[name.upper()] = f".subckt {name} {nodes}\n{letter}1 {inside} {model[1]}\n.ends"
+    used = []
+    for line in text.splitlines():
+        words = line.split()
+        depth += bool(words) and words[0].lower() == ".subckt"
+        depth -= bool(words) and words[0].lower() == ".ends"
+        if words and words[0][0] in "xX" and words[-1].upper() in pins and depth == 0:
+            name, kind = words[0], words[-1].upper()
+            inner = [f"{name}_added_{p}" for p in pins[kind]]
+            out += [f"VPIN_{name}_{p} {outer} {i} 0" for p, outer, i in zip(pins[kind], words[1:-1], inner)]
+            line = f"{name} {' '.join(inner)} {original[kind]}"
+            if kind in wrappers and wrappers[kind] not in used:
+                used.append(wrappers[kind])
+        out.append(line)
+    return "\n".join(out + used) + "\n"
 
 
 def op_amp(name, gain, low, high, vos=0.0, gbw=0.0, sr=0.0, rout=0.0, imax=0.0):
@@ -277,10 +337,12 @@ def switch(match):
 
 def is_added(name):
     """Whether an ngspice vector belongs to something that is not in our netlist."""
-    return "_added" in name or "#internal" in name or name.count("#") > ("#branch" in name)
+    return "_added" in name or "." in re.sub(r"^i\(b\..*|^b\.x\w+\.b1#branch$", "", name) or "#internal" in name or name.count("#") > ("#branch" in name)
 
 
 def current_name(name):
-    """The part whose current an ngspice vector holds, or None if it is a voltage."""
+    """The part whose current an ngspice vector holds, or None if it is a voltage. X1.in is the pin of a subcircuit."""
+    if pin := re.fullmatch(r"(?:i\()?vpin_(x[^_]*)_(\w+?)(?:\)|#branch)", name):
+        return f"{pin[1]}.{pin[2]}"
     match = re.fullmatch(r"i\((?:b\.)?(\w+)(?:\.b1)?\)|(?:b\.)?(\w+)(?:\.b1)?#branch", name)
     return match and (match[1] or match[2])

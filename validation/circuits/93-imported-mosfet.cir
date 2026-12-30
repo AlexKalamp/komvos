@@ -1,0 +1,10 @@
+* A small MOSFET from a single line of a model file, and its body diode
+.include ../models/small-signal.lib
+V1 vcc 0 5
+V2 g 0 4.5
+R1 vcc d 22
+X1 d g 0 KM7000
+V3 neg 0 -5
+R2 neg e 100
+X2 e 0 0 KM7000
+.end

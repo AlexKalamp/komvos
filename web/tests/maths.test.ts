@@ -90,7 +90,7 @@ function check({ e, steps, at, netlist, mode }: ReturnType<typeof work>, floor =
     // A lone letter that stands for nothing yet gets its value here. Curves share the letters of their models.
     const [left] = sides, own = left!.length === 1 && left![0]![0] === "symbol" ? `${left![0]![1]}${left![0]![2] && `_${left![0]![2]}`}` : undefined;
     const values = sides.map((s) => evaluate(s, letters));
-    const model = own !== undefined && /^(I_S|I_BV|I_max|V_BV|N|β_.|K_P|V_TO|λ|V_[A-Z]{2})$/.test(own);
+    const model = own !== undefined && /^(I_S|I_BV|I_KF|q_B|I_max|V_BV|N|β_.|K_P|V_TO|λ|V_[A-Z]{2})$/.test(own);
     if (own !== undefined && (model || !letters.has(own))) {
       const value = values.slice(1).findLast((v) => v !== undefined);
       if (value) letters.set(own, value.v);
@@ -118,7 +118,8 @@ function ordered(step: Step): Line[] {
   const out: Line[] = [], waiting: Line[] = [];
   for (const line of step.lines) {
     const left = toLatex(line.sides[0]!);
-    if (/^(- )?I_\{\\mathrm\{.*\d\}\}$/.test(left) && line.label !== "the line") waiting.push(line);
+    if (left.startsWith("q_")) waiting.unshift(line);
+    else if (/^(- )?I_\{\\mathrm\{.*\d\}\}$/.test(left) && line.label !== "the line") waiting.push(line);
     else if (line.label === "the line") out.push(...waiting.splice(0), line);
     else out.push(line);
   }
@@ -168,12 +169,13 @@ describe("on paper", () => {
     check(w);
   });
   test("every kind of part in every analysis", () => {
-    const model = ".model DX D(IS=10f N=1.5)\n.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5)\n.model QN NPN(IS=10f BF=100 BR=2)\n.model QP PNP(IS=10f BF=80 BR=1)\n.model MN NMOS(VTO=2 KP=0.1 LAMBDA=0.01)\n.model MP PMOS(VTO=-2 KP=0.1 LAMBDA=0)\n.model AMP OPAMP(GAIN=100k LOW=-12 HIGH=15)\n.model REAL OPAMP(GAIN=100k LOW=-12 HIGH=15 GBW=1meg SR=500k ROUT=75 IMAX=25m VOS=2m)\n.model WEAK OPAMP(GAIN=100k LOW=-12 HIGH=15 ROUT=75)\n";
+    const model = ".model DX D(IS=10f N=1.5)\n.model DZ D(IS=10f N=1 BV=5.1 IBV=5m RS=5)\n.model QN NPN(IS=10f BF=100 BR=2)\n.model QP PNP(IS=10f BF=80 BR=1)\n.model QE NPN(IS=10f BF=100 BR=2 VAF=60)\n.model QK NPN(IS=10f BF=100 BR=2 IKF=5m)\n.model QB PNP(IS=10f BF=80 BR=1 VAF=30 IKF=20m)\n.model MN NMOS(VTO=2 KP=0.1 LAMBDA=0.01)\n.model MP PMOS(VTO=-2 KP=0.1 LAMBDA=0)\n.model AMP OPAMP(GAIN=100k LOW=-12 HIGH=15)\n.model REAL OPAMP(GAIN=100k LOW=-12 HIGH=15 GBW=1meg SR=500k ROUT=75 IMAX=25m VOS=2m)\n.model WEAK OPAMP(GAIN=100k LOW=-12 HIGH=15 ROUT=75)\n";
     const circuits: [string, string][] = [
       ["diode", "V1 n1 0 5 AC 1\nR1 n1 n2 1k\nD1 n2 0 DX\n"], ["diode upside down", "V1 n1 0 5 AC 1\nD1 n1 n2 DX\nR1 n2 0 1k\n"],
       ["zener", "V1 n1 0 12 AC 1\nR1 n1 n2 1k\nD1 0 n2 DZ\n"],
       ["npn", "V1 n1 0 12\nV2 n5 0 0 AC 1\nC1 n5 n2 1u\nR1 n1 n2 100k\nR2 n2 0 20k\nR3 n1 n3 1k\nR4 n4 0 1k\nQ1 n3 n2 n4 QN\n"],
-      ["pnp", "V1 n1 0 12 AC 1\nR1 n2 0 200k\nR3 n3 0 1k\nQ1 n3 n2 n1 QP\n"], ["transistor as a diode", "V1 n1 0 5 AC 1\nR1 n1 n2 1k\nQ1 n2 n2 0 QN\n"],
+      ["pnp", "V1 n1 0 12 AC 1\nR1 n2 0 200k\nR3 n3 0 1k\nQ1 n3 n2 n1 QP\n"], ["Early effect", "V1 n1 0 12 AC 1\nR1 n1 n2 470k\nR3 n1 n3 1k\nQ1 n3 n2 0 QE\n"], ["gain that falls", "V1 n1 0 12 AC 1\nR1 n1 n2 47k\nR3 n1 n3 1k\nQ1 n3 n2 0 QK\n"],
+      ["both, in a PNP", "V1 n1 0 12 AC 1\nR1 n2 0 100k\nR3 n3 0 220\nQ1 n3 n2 n1 QB\n"], ["transistor as a diode", "V1 n1 0 5 AC 1\nR1 n1 n2 1k\nQ1 n2 n2 0 QN\n"],
       ["nmos", "V1 n1 0 12\nV2 n2 0 3 AC 1\nR1 n1 n3 1k\nM1 n3 n2 0 0 MN\n"], ["nmos, linear", "V1 n1 0 12\nV2 n2 0 5 AC 1\nR1 n1 n3 1k\nM1 n3 n2 0 0 MN\n"],
       ["nmos, turned round", "V1 n1 0 12\nV2 n2 0 5 AC 1\nR1 n1 n3 1k\nM1 0 n2 n3 n3 MN\n"], ["nmos, off", "V1 n1 0 12\nV2 n2 0 1 AC 1\nR1 n1 n3 1k\nM1 n3 n2 0 0 MN\n"],
       ["pmos", "V1 n1 0 12\nV2 n2 0 9 AC 1\nR1 n3 0 100\nM1 n3 n2 n1 n1 MP\n"],

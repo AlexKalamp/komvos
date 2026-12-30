@@ -1,0 +1,9 @@
+* The gain with a current source as load is set by the Early effect alone
+V1 vcc 0 10
+V2 b 0 0.65 AC 1
+I1 vcc c 0.8m
+R1 c 0 100k
+Q1 c b 0 QX
+.model QX NPN(IS=10f BF=150 VAF=50 CJC=3p CJE=5p TF=400p)
+.ac dec 10 1k 1g
+.end

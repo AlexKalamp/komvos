@@ -2,6 +2,7 @@
 // links. Files and links may come from anyone, so everything is checked.
 import { type Analysis, DC, type Drawing, type Kind, KINDS, type Part, type Wire, letterOf, normalise } from "./drawing";
 import { CHANNELS, type Clip, type Instruments, NO_INSTRUMENTS, scaleProblem, tidyInstruments } from "../live/instruments";
+import { MOST_MODELS, type Model, fits, modelOf, modelsInUse, readModel, writeModel } from "./imported";
 import { NO_SPECTRUM, type SpectrumSettings, spectrumOf } from "./spectrum";
 import { NO_SWEEP, type SweepSettings, sweepOf } from "./sweep";
 import { parseValue, valueProblem } from "./value";
@@ -9,6 +10,7 @@ import { parseValue, valueProblem } from "./value";
 const LIMITS = { bytes: 1_000_000, parts: 1000, wires: 5000, coordinate: 1000, title: 80 };
 
 export function serialise(d: Drawing): string {
+  const models = modelsInUse(d);
   return JSON.stringify({
     format: "komvos",
     version: 1,
@@ -19,6 +21,7 @@ export function serialise(d: Drawing): string {
     ...savedSweep(sweepOf(d.analysis)),
     ...savedSpectrum(spectrumOf(d.analysis)),
     ...savedInstruments(d.instruments),
+    ...(models.length > 0 && { models: models.map(writeModel) }),
   });
 }
 
@@ -127,6 +130,18 @@ function need(condition: boolean, message: string): asserts condition {
 
 const isCoordinate = (n: unknown): n is number => Number.isInteger(n) && Math.abs(n as number) <= LIMITS.coordinate;
 
+function readModels(data: unknown): Model[] {
+  if (data === undefined) return [];
+  need(Array.isArray(data) && data.length <= MOST_MODELS, "This circuit has damaged models.");
+  const names = new Set<string>();
+  return data.map((row: unknown) => {
+    const model = readModel(row);
+    need(model !== undefined && !names.has(model.name.toUpperCase()), "This circuit has damaged models.");
+    names.add(model.name.toUpperCase());
+    return model;
+  });
+}
+
 export function parseFile(text: string): Drawing {
   need(text.length <= LIMITS.bytes, "This file is too large.");
   let data: Record<string, unknown>;
@@ -159,6 +174,12 @@ export function parseFile(text: string): Drawing {
     need(!valueProblem(kind as Kind, value), `${name} has a bad value.`);
     return { kind: kind as Kind, name, x, y, rot: rot as number, value };
   });
+  const models = readModels(data.models);
+  for (const part of readParts) {
+    if (part.kind !== "SUB") continue;
+    const model = modelOf({ parts: [], wires: [], title: "", analysis: DC, models }, part);
+    need(model !== undefined && fits(part, model), `The model of ${part.name} is missing or damaged.`);
+  }
   const readWires = wires.map((row: unknown): Wire => {
     need(Array.isArray(row) && row.length === 4 && row.every(isCoordinate), "A wire has a bad position.");
     const [x1, y1, x2, y2] = row as [number, number, number, number];
@@ -182,6 +203,7 @@ export function parseFile(text: string): Drawing {
     title: typeof title === "string" ? title.slice(0, LIMITS.title) : "",
     parts: readParts,
     wires: readWires,
+    ...(models.length > 0 && { models }),
     ...(data.instruments !== undefined && { instruments: readInstruments(data.instruments, readParts) }),
   });
 }

@@ -1259,3 +1259,71 @@ times less. Click V(n5) to see how. The op-amp's own output is badly distorted (
 | Named parts from data sheets | Quick to use | Typical values, and simpler than the real part. Three numbers are our estimates (see the README) |
 
 Left out: noise, bias currents, temperature, harmonics in live mode, and spectra of waves that do not repeat.
+
+## After version 1: importing manufacturers' models
+
+Press **J**, open a model file or paste its text, check the pins, and place the part. Manufacturers publish such files for SPICE, the program that most
+simulators descend from.
+
+### Two kinds of file
+
+- **One line of numbers** (`.model`), for a diode or a transistor: its saturation current, its gain, its capacitances.
+- **A small circuit** (`.subckt`), which behaves like the part from the outside. A file for an op-amp does not hold its 24 real transistors. It has two of
+  them at the input, a capacitor that sets the speed, and *controlled sources* for the rest.
+
+A **controlled source** is a voltage or current that is a fixed multiple of another one in the circuit. It is easy for the solver: one more number in the
+matrix, the same at every step.
+
+### What a real transistor does (`devices.cpp`)
+
+Our transistor had a constant gain. Data sheets show three things more, and the import needed them:
+
+| Effect | What you see |
+|---|---|
+| Early effect | The collector current still rises a little with the voltage across the transistor |
+| High current | The gain falls, because the base is crowded with carriers |
+| Low current | The gain falls, because some carriers are lost on the way |
+
+The first two are one idea: *the current is divided by how full the base is*. The third is one more small diode. The NPN and PNP of the parts list have
+fields for the first two as well, and the maths panel shows them.
+
+### Reading a file that nobody standardised (`import.cpp`)
+
+Every SPICE program has its own dialect, so the importer does not pass the file on. It **translates** it into our own format, and our own parser then checks the
+result. What it cannot translate falls into one of three groups:
+
+- **Refused, with the reason:** formulas, or a component that Komvos does not have. Guessing would give a wrong part.
+- **Listed as missing:** an effect that Komvos leaves out. You may use the part anyway. Its name, its panel, the message below the drawing, the picture and the downloaded netlist then
+  say "approximate".
+- **Only mentioned:** settings for noise or other temperatures, which change nothing here.
+
+**The order of the pins** is the weak spot. The file numbers them, and only a comment says which is which. So the window shows the comments beside the menus and asks you to check.
+
+### A file may come from anyone
+
+A file is read in a worker of its own, away from the page, and stopped after 20 seconds. Circuits may be 16 deep and hold 20,000 parts. A model in a shared link is checked line by line before use.
+
+The browser build found two bugs that the native tests could not. It turned every "this cannot be used" into a crash, because Emscripten leaves out C++ exceptions unless asked.
+And 3,000 circuits inside each other overflowed the small stack that WebAssembly gets.
+
+### Can it be trusted?
+
+- 39 new circuits, chosen before their results were seen: 22 for DC, 9 over time, 8 for AC. All pass.
+- 200 random circuits with such parts, in all three analyses: no misses. 60,000 damaged files: no crash.
+- **Real files.** The ones in this project were written for it, because manufacturers' own may not be passed on. So the importer was also tried on a public collection, on one computer only:
+  2,048 files with 64,791 models. **44% can be used**, 31% with nothing left out.
+- 7,276 of those parts were wired at random and compared with ngspice, which read the original file. **99.3% agree within 0.01%.** For 18 of the other 51, the circuit has several valid
+  states. In others ngspice changes a number that it finds too small: for one diode with a saturation current of 2.8 × 10⁻³² A, a hand calculation gives Komvos's 1.998 V, not ngspice's 1.786 V.
+  Not all 51 were traced.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Translate instead of run as written | Only checked, known parts reach the solver | A new dialect needs new code |
+| No formulas | A small importer that never guesses | Most newer files are refused |
+| "Use anyway", but marked | You decide, and nobody is misled | A longer message |
+| The model travels inside the drawing | A link or file works on its own | Large models do not fit in a link, and a licence may forbid sharing. The page says so |
+| No equations with an imported part | The maths stays readable | Dozens of hidden equations are not shown |
+
+Left out: temperature, noise, JFETs, MOSFET models above level 1, and importing on a phone (opening a circuit with such a part works there).

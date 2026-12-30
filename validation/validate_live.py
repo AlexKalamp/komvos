@@ -7,7 +7,6 @@ comparing are those of validate_transient.py.
 """
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -15,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from exact_live import EXACT
-from ngspice_deck import value
+from ngspice_deck import fingerprint, value
 from validate import solve
 from validate_transient import EXACT_LIMIT, FLOOR, JUMP_WINDOW, NGSPICE_LIMIT, against_formula, against_ngspice
 
@@ -63,7 +62,7 @@ def main():
         else:
             exact_rows.append(f"{row} | | | no formula |")
         reference = json.loads((HERE / "live" / "reference" / f"{path.stem}.json").read_text())
-        if reference["circuit_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+        if reference["circuit_sha256"] != fingerprint(path.read_text()):
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_live_reference.py")
         versions.add(reference["ngspice_version"])
         changes = [value(t) for t in re.findall(r"(?im)^\.change\s+(\S+)", path.read_text())]

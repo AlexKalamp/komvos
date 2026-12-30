@@ -32,6 +32,15 @@ private:
 void add_name(std::vector<std::string>& names, const std::string& name) {
     if (!is_internal(name)) names.push_back(name);
 }
+// The part that was drawn, for one inside a subcircuit: X1 for "X1.R1".
+std::string drawn(const std::string& name) { return name.front() == 'X' || name.front() == 'x' ? name.substr(0, name.find('.')) : name; }
+void add_part(std::vector<std::string>& names, const std::string& name) {
+    if (std::find(names.begin(), names.end(), drawn(name)) == names.end()) add_name(names, drawn(name));
+}
+// Sets the voltage between its ends.
+bool fixes_voltage(const Part& p) {
+    return p.kind == PartKind::VoltageSource || p.kind == PartKind::OpAmp || p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::VoltageByCurrent || p.kind == PartKind::Pin;
+}
 
 std::string list(const std::vector<std::string>& names) {
     constexpr std::size_t shown = 8;
@@ -43,7 +52,8 @@ std::string list(const std::vector<std::string>& names) {
 
 void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<Diagnostic>& out) {
     // A current source fixes a current, not a voltage, so it does not join
-    // nodes. Neither does a capacitor in DC, where it carries no current.
+    // nodes. Neither does a capacitor in DC, where it carries no current. A controlled current may well set a
+    // voltage, by way of what it follows. If it does not, the equations have no solution, and that is reported.
     const auto joins = [analysis](const Part& p) {
         return p.kind != PartKind::CurrentSource && !(p.kind == PartKind::Capacitor && analysis == Analysis::Dc);
     };
@@ -61,28 +71,36 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
         bool has_current_source = false;
         bool has_capacitor = false;
         bool has_opamp = false;
+        bool has_follower = false;  // what a controlled source looks at
+        std::string inside;  // a part drawn by the user that has such nodes inside
         bool has_winding = false;  // of a transformer
         bool has_logic = false;  // the input of a chip
         bool has_gate = false;  // of a MOSFET that is not itself part of the island
     };
     std::map<std::size_t, Island> islands;  // by group
     for (NodeId n = 1; n < circuit.nodes.size(); ++n)
-        if (groups.find(n) != groups.find(ground)) add_name(islands[groups.find(n)].nodes, circuit.nodes[n]);
+        if (groups.find(n) != groups.find(ground)) {
+            Island& island = islands[groups.find(n)];
+            add_name(island.nodes, circuit.nodes[n]);
+            if (is_internal(circuit.nodes[n])) island.inside = drawn(circuit.nodes[n]);
+        }
     for (const Part& p : circuit.parts) {
         const auto add = [&](std::size_t group) {
             const auto it = islands.find(group);
             if (it == islands.end()) return;
-            add_name(it->second.parts, p.name);
+            add_part(it->second.parts, p.name);
             it->second.has_winding |= std::any_of(circuit.couplings.begin(), circuit.couplings.end(), [&](const Coupling& c) {
                 return &p == &circuit.parts[c.first] || &p == &circuit.parts[c.second];
             });
-            it->second.has_current_source |= p.kind == PartKind::CurrentSource;
+            it->second.has_current_source |= !joins(p) && p.kind != PartKind::Capacitor && (groups.find(p.a) == group || groups.find(p.b) == group);
+            it->second.has_follower |= follows_voltage(p) && groups.find(p.a) != group && groups.find(p.b) != group;
             it->second.has_capacitor |= !joins(p) && p.kind == PartKind::Capacitor;
             it->second.has_opamp |= p.kind == PartKind::OpAmp;
             it->second.has_gate |= is_mosfet(p) && groups.find(p.a) != group;
         };
         std::vector<std::size_t> touched;
         for (NodeId n : terminals(p)) touched.push_back(groups.find(n));
+        if (follows_voltage(p)) touched.insert(touched.end(), {groups.find(p.c), groups.find(p.d)});
         std::sort(touched.begin(), touched.end());
         touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
         for (std::size_t group : touched) add(group);
@@ -96,10 +114,12 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
             if (std::find(it->second.parts.begin(), it->second.parts.end(), chip.name) == it->second.parts.end()) it->second.parts.push_back(chip.name);
         }
     for (auto& [group, island] : islands) {
-        std::string message = (island.nodes.size() == 1 ? "node " : "nodes ") + list(island.nodes) +
-                              (island.nodes.size() == 1 ? " has" : " have") + " no path to ground";
+        std::string message = (island.nodes.empty() ? "a node inside " + island.inside : (island.nodes.size() == 1 ? "node " : "nodes ") + list(island.nodes)) +
+                              (island.nodes.size() <= 1 ? " has" : " have") + " no path to ground";
         message += island.has_current_source
                        ? " except through a current source, which does not set a voltage; add a resistor to ground"
+                   : island.has_follower && !island.has_gate && !island.has_logic
+                       ? ", because a controlled source looks at a voltage without setting it; connect the node to something that does"
                    : island.has_gate
                        ? ", because the gate of a MOSFET carries no current; connect it to something that sets its voltage"
                    : island.has_logic
@@ -124,7 +144,7 @@ void find_voltage_loops(const Circuit& circuit, Analysis analysis, std::vector<D
     Groups groups(circuit.nodes.size());
     std::vector<std::vector<std::pair<NodeId, const Part*>>> links(circuit.nodes.size());
     for (const Part& source : circuit.parts) {
-        if (source.kind != PartKind::VoltageSource && source.kind != PartKind::OpAmp &&
+        if (!fixes_voltage(source) &&
             !(source.kind == PartKind::Inductor && analysis == Analysis::Dc))
             continue;
         const auto [from, to] = current_path(source);
@@ -142,17 +162,18 @@ void find_voltage_loops(const Circuit& circuit, Analysis analysis, std::vector<D
             for (const auto& [next, part] : links[n])
                 if (reached.emplace(next, std::pair{n, part}).second) queue.push(next);
         }
-        std::vector<std::string> parts{source.name}, nodes{circuit.nodes[to]};
+        std::vector<std::string> parts{source.name}, nodes;
+        add_name(nodes, circuit.nodes[to]);
         for (NodeId n = to; n != from; n = reached.at(n).first) {
             parts.push_back(reached.at(n).second->name);
-            nodes.push_back(circuit.nodes[reached.at(n).first]);
+            add_name(nodes, circuit.nodes[reached.at(n).first]);
         }
         // List the sources in netlist order, which is how people think of them.
         std::vector<std::string> ordered;
         bool has_inductor = false, has_opamp = false;
         for (const Part& p : circuit.parts) {
             if (std::find(parts.begin(), parts.end(), p.name) == parts.end()) continue;
-            ordered.push_back(p.name);
+            add_part(ordered, p.name);
             has_inductor |= p.kind == PartKind::Inductor;
             has_opamp |= p.kind == PartKind::OpAmp;
         }
@@ -161,7 +182,8 @@ void find_voltage_loops(const Circuit& circuit, Analysis analysis, std::vector<D
             parts.size() == 1 && has_opamp
                 ? "the output of " + source.name + " is connected to ground, so it cannot set its voltage"
             : parts.size() == 1
-                ? source.name + " has both ends on node " + nodes[0]
+                ? is_internal(source.name) ? parts[0] + " sets the voltage between two of its pins, and they are joined"
+                                           : source.name + " has both ends on node " + nodes[0]
             : has_inductor
                 ? list(parts) + " form a loop with no resistance, because inductors are plain wires in DC; add a "
                   "resistor in series"

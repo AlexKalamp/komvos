@@ -7,6 +7,7 @@ import { type Analysis, type Drawing, EMPTY, type Part, type Point, key, normali
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
+import { modelsInUse, modelOf, shortfalls } from "./circuit/imported";
 import { type Group, copyGroup, pasteText, wiresOf } from "./circuit/group";
 import { History } from "./circuit/history";
 import { type Nets, drawnPart, drawnParts, findNets, labelNote, onlyWatches, toNetlist } from "./circuit/netlist";
@@ -22,6 +23,7 @@ import { offerInstall, startOffline } from "./offline";
 import { Cancelled, Solver } from "./solver";
 import { Editor, type Selection, type Tool } from "./ui/editor";
 import type { ClipMark, Scene } from "./ui/draw";
+import { Importer } from "./ui/importer";
 import { Harmonics, HarmonicsTable } from "./ui/harmonics";
 import { type Explained, Maths } from "./ui/maths";
 import { Panel, make } from "./ui/panel";
@@ -451,7 +453,8 @@ function renderLive(drawing: Drawing, nets: Nets, part: Part | undefined): void 
       `Change ${some("S") || some("K") ? "other" : "resistor or source"} values in the panel${clips.length ? ", and drag the probes to other wires" : ""}.`];
     lines.push(`Running. ${ways.join(" ")}`);
   }
-  showStatus(live.problem || failed ? "bad" : live.last?.status === "warning" ? "warn" : "", lines);
+  const short = !live.problem && !failed && sayApproximate(present, lines);
+  showStatus(live.problem || failed ? "bad" : short || live.last?.status === "warning" ? "warn" : "", lines);
   showFrame(drawing, readings);
 }
 
@@ -538,14 +541,23 @@ function render(): void {
     mood = "warn";
     lines.push(`Solved, but take care: ${result.diagnostics.map((d) => drawnParts(d.message)).join("; ")}.`);
   } else if (played) lines.push(`${played.summary} Currents balance at every node.` +
-      (drawing.analysis.type === "ac" && drawing.parts.some((p) => hasModel(p.kind) && !isChip(p.kind))
+      (drawing.analysis.type === "ac" && drawing.parts.some((p) => (hasModel(p.kind) || p.kind === "SUB") && !isChip(p.kind))
         ? " Diodes, transistors and op-amps count as straight lines here, so read the sizes as gains, not as voltages the circuit can reach." : "") +
       (drawing.analysis.type === "ac" && drawing.parts.some((p) => isChip(p.kind)) ? " Chips do not switch here: each output stays at the level of the DC answer." : ""));
   else if (result) lines.push("Solved. Currents balance at every node.");
   else if (!following) lines.push("Press Run to see voltages and currents.");
+  if (result && !failed) mood = sayApproximate(drawing, lines) || mood;
   // While a quick solve is under way, leave the last message alone.
   showStatus(mood, lines);
   showFrame(drawing, readings);
+}
+
+/** Results that lean on a model with something left out say so, for as long as they are shown. */
+function sayApproximate(d: Drawing, lines: string[]): "warn" | "" {
+  const short = shortfalls(d);
+  if (short.length === 0) return "";
+  lines.push(`These results are approximate: ${short.join("; ")}. Click the part to see what.`);
+  return "warn";
 }
 
 /** What is selected, as the drawing shows it. */
@@ -571,8 +583,8 @@ function marked(failed: Pick<DcResult, "diagnostics"> | undefined): { badParts: 
 
 function showPanel(part: Part | undefined, reading: PartReading | undefined, when: string | undefined, ac: boolean, meter?: [string, string][]): void {
   if (part) {
-    panel.showPart(part, reading, when, ac, meter);
     const { present } = history;
+    panel.showPart(part, reading, when, ac, meter, modelOf(present, part));
     if (part.kind === "N") panel.showNames(labelNote(present, findNets(present), present.parts.find((p) => p.name === part.name) ?? part),
       [...new Set(present.parts.filter((p) => p.kind === "N" && p.name !== part.name).map((p) => p.value))]);
   } else if (selection && "wires" in selection) panel.showWire();
@@ -717,6 +729,11 @@ function showSettingProblem(type: Analysis["type"]): void {
 /** solved: there is an answer on show for this job. */
 function showMaths(job: Job | undefined, jobKey: string, solved: { played: Played | undefined } | undefined, part: string | undefined): void {
   if (mathsArea.hidden) return;
+  if (job && history.present.parts.some((p) => p.kind === "SUB")) {
+    mathsArea.classList.remove("pending");
+    maths.showText("Not for circuits with an imported part. What is inside one adds dozens of equations of its own, which say little about your circuit. Swap it for one of Komvos's own parts to see how the circuit is solved.");
+    return;
+  }
   if (!solved || !job) {
     // A new answer is due any moment, so keep the old equations, faded.
     mathsArea.classList.toggle("pending", solving !== undefined);
@@ -934,7 +951,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return run();
   }
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || document.querySelector("[popover]:popover-open")) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement || document.querySelector("[popover]:popover-open")) return;
   if (command && !e.altKey && e.key.toLowerCase() === "z") {
     e.preventDefault();
     return e.shiftKey ? redo() : undo();
@@ -959,6 +976,10 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       return duplicate();
     }
+  }
+  if (!command && !e.altKey && e.key.toLowerCase() === "j" && editor.canDraw()) {
+    e.preventDefault();
+    return importArea.showPopover();
   }
   if (!command && !e.altKey && editor.key(e)) e.preventDefault();
 });
@@ -993,6 +1014,7 @@ element("blank").addEventListener("click", () => {
 const share = element<HTMLElement>("share");
 const linkBox = element<HTMLInputElement>("link");
 const copyButton = element<HTMLButtonElement>("copy");
+const licence = element<HTMLElement>("licence");
 const shareNote = element<HTMLElement>("share-note");
 share.addEventListener("beforetoggle", (e) => {
   if ((e as ToggleEvent).newState !== "open") return;
@@ -1003,9 +1025,12 @@ share.addEventListener("beforetoggle", (e) => {
     const fits = link.length <= MAX_LINK;
     linkBox.value = fits ? link : "";
     linkBox.disabled = copyButton.disabled = !fits;
+    const models = modelsInUse(history.present);
+    licence.hidden = models.length === 0;
+    licence.textContent = `This circuit holds the model of ${models.map((m) => m.name).join(" and ")}. If a manufacturer wrote it, its licence may not let you pass it on. Check that before you share a link or a file.${models.map((m) => (m.notice ? ` ${m.name}: ${m.notice}` : "")).join("")}`;
     shareNote.textContent = fits
       ? "The whole circuit is in the link. Nothing is uploaded."
-      : "This circuit is too large for a link. Download it instead.";
+      : `This circuit is too large for a link${models.length > 0 ? ", because its models are in it" : ""}. Download it instead.`;
   });
 });
 copyButton.addEventListener("click", async () => {
@@ -1033,8 +1058,35 @@ element("download-netlist").addEventListener("click", () => {
   const plan = planSweep(history.present);
   const extra = type === "ac" ? [`.ac dec 20 ${sweepEnds(from, to).join(" ")}`] : type === "transient" && seconds > 0
     ? [`.tran ${Number((seconds / 100).toPrecision(12))} ${seconds}${start === "zero" ? " uic" : ""}`, ...(wantsSpectrum(history.present.analysis) && planSpectrum(history.present).frequency ? [`.four ${planSpectrum(history.present).frequency}`] : [])] : [];
-  download(`* ${title}\n${toNetlist(forSweep(history.present, plan), undefined, [...extra, ...plan?.lines ?? []])}`, "cir", "text/plain");
+  const notes = modelsInUse(history.present).flatMap((m) => [...(m.notice ? [`* ${m.name}: ${m.notice}`] : []), ...m.missing.map((what) => `* ${m.name} is approximate: ${what}`)]);
+  download(`* ${title}\n${notes.map((line) => `${line.replace(/\s+/g, " ")}\n`).join("")}${toNetlist(forSweep(history.present, plan), undefined, [...extra, ...plan?.lines ?? []])}`, "cir", "text/plain");
 });
+
+// ---- Parts from model files
+
+const importArea = element<HTMLElement>("import");
+/** Made when first needed, and apart from the others: a strange file must not disturb a run. */
+let reader: Solver | undefined;
+new Importer(importArea, {
+  async read(text) {
+    reader ??= new Solver();
+    const mine = reader, timer = setTimeout(() => mine.cancel(), 20_000);
+    try {
+      return await mine.readModels(text);
+    } catch (error) {
+      throw error instanceof Cancelled ? new Error("it takes too long. Try with only the model that you need") : error;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+  place(value, model) {
+    importArea.hidePopover();
+    editor.importing = { value, model };
+    editor.setTool("SUB");
+  },
+  present: () => modelsInUse(history.present).map((model) => ({ model, value: history.present.parts.find((p) => modelOf(history.present, p) === model)!.value })),
+});
+importArea.addEventListener("toggle", (e) => { if ((e as ToggleEvent).newState === "open") importArea.querySelector<HTMLElement>("button")?.focus(); });
 
 // ---- Pictures
 
@@ -1048,7 +1100,7 @@ function picture(): Picture {
   const played = answer && "played" in answer && following ? answer.played : undefined;
   const when = live.running ? `Values at ${engineering(scope.moment, "s", 4)}` : played && history.present.analysis.type !== "dc" ? `Values at ${place(played)}` : "";
   return pictureOf({
-    ...((!curves || what !== "curves") && { drawing: { image: editor.picture(), note: when } }),
+    ...((!curves || what !== "curves") && { drawing: { image: editor.picture(), note: [when, shortfalls(history.present).length > 0 && "Approximate: a model lacks something that its file asks for"].filter((t) => t).join(". ") } }),
     ...(curves && { curves: liveArea.hidden ? plot.picture() : scope.picture() }),
   });
 }

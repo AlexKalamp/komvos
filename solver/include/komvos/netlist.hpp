@@ -11,7 +11,11 @@
 
 namespace komvos {
 
-enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch, LogicOutput, OutputStage };
+// How many subcircuits may be inside each other. Reading them takes stack, of which a browser has little.
+inline constexpr std::size_t most_levels = 16;
+
+enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch, LogicOutput, OutputStage,
+                      VoltageByVoltage, CurrentByVoltage, CurrentByCurrent, VoltageByCurrent, Pin };
 
 // Index into Circuit::nodes. Ground is always node 0.
 using NodeId = std::size_t;
@@ -19,12 +23,13 @@ inline constexpr NodeId ground = 0;
 
 // The capacitance of a junction that blocks. It shrinks as the voltage across it grows:
 //   C(v) = capacitance / (1 - v / potential)^grading,   v counted forwards.
-// From half the potential on, SPICE and we continue along the tangent, since the formula
+// From a share of the potential on, SPICE and we continue along the tangent, since the formula
 // would run off to infinity. The charge is the area under this curve.
 struct Depletion {
     double capacitance = 0.0;  // CJO, CJE or CJC, in farads at 0 V; 0 means none
     double potential = 1.0;    // VJ, VJE or VJC, in volts
     double grading = 0.5;      // M, MJE or MJC, from 0 to 0.9
+    double corner = 0.5;       // FC, that share, from 0 to 0.95
     bool operator==(const Depletion&) const = default;
 };
 
@@ -38,6 +43,20 @@ struct Model {
     double breakdown_current = 1e-3;  // IBV, in amperes
     double forward_gain = 100.0; // BF; transistors only
     double reverse_gain = 1.0;   // BR; transistors only
+    // What a real transistor does beyond Ebers and Moll: see Devices. 0 means that it does not.
+    double forward_emission = 1.0;   // NF
+    double reverse_emission = 1.0;   // NR
+    double forward_early = 0.0;      // VAF, in volts
+    double reverse_early = 0.0;      // VAR, in volts
+    double forward_knee = 0.0;       // IKF, in amperes
+    double reverse_knee = 0.0;       // IKR, in amperes
+    double emitter_leak = 0.0;       // ISE, in amperes
+    double emitter_leak_emission = 1.5;    // NE
+    double collector_leak = 0.0;     // ISC, in amperes
+    double collector_leak_emission = 2.0;  // NC
+    double transit_growth = 0.0;     // XTF: how much TF grows with the current,
+    double transit_voltage = 0.0;    // VTF, in volts: less so with a voltage across the collector junction; 0 means no matter which
+    double transit_current = 0.0;    // ITF, in amperes: from about this current on; 0 means from the start
     double gain = 1e6;           // GAIN, in volts per volt; op-amps only, as are the output's limits:
     double low = -15.0;          // LOW, in volts
     double high = 15.0;          // HIGH, in volts
@@ -80,13 +99,20 @@ struct Model {
 // resistance. Its current is positive INTO the output too. The parser adds it: see Chip.
 // An output stage is what lies between an op-amp's inner voltage and its output, if its current has a
 // limit: a resistor at first, of "value" ohms, that never carries more than so many amperes. The parser adds it too.
+// Controlled sources have a gain as their value and follow something elsewhere in the circuit without disturbing it:
+//   VoltageByVoltage (E):  V(a) - V(b) = value (V(c) - V(d))     CurrentByVoltage (G):  i = value (V(c) - V(d))
+//   VoltageByCurrent (H):  V(a) - V(b) = value i(control)        CurrentByCurrent (F):  i = value i(control)
+// A pin is where the inside of a subcircuit meets the outside: a source of 0 V from a, outside, to b. So its
+// current is positive INTO the subcircuit, as for a transistor. The parser adds it.
 struct Part {
     PartKind kind = PartKind::Resistor;
     std::string name;
     NodeId a = ground;   // first node in the netlist ("+" for a voltage source)
     NodeId b = ground;   // second node ("-" for a voltage source)
-    NodeId c = ground;   // transistors and op-amps only
-    double value = 0.0;  // ohm, farad or henry; resistors, capacitors, inductors, switches, logic outputs and output stages only
+    NodeId c = ground;   // transistors, op-amps and sources controlled by a voltage only
+    NodeId d = ground;   // the last of these only
+    std::size_t control = 0;  // sources controlled by a current: the voltage source that it flows through, as an index in Circuit::parts
+    double value = 0.0;  // ohm, farad or henry, or the gain of a controlled source. Also of switches, logic outputs and output stages
     // Switches only: a switch is a resistor of "value" ohms that may change to another once, at this time in
     // a transient analysis. DC and AC take the starting position.
     std::optional<double> flips_at;  // seconds
@@ -106,6 +132,11 @@ inline bool is_mosfet(const Part& p) { return p.kind == PartKind::Nmos || p.kind
 // Parts with three terminals and a current into each.
 inline bool is_bipolar(const Part& p) { return p.kind == PartKind::Npn || p.kind == PartKind::Pnp; }
 inline bool is_transistor(const Part& p) { return is_bipolar(p) || is_mosfet(p); }
+
+// Sources that follow something else.
+inline bool follows_voltage(const Part& p) { return p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::CurrentByVoltage; }
+inline bool follows_current(const Part& p) { return p.kind == PartKind::CurrentByCurrent || p.kind == PartKind::VoltageByCurrent; }
+inline bool is_controlled(const Part& p) { return follows_voltage(p) || follows_current(p); }
 
 // The nodes a part is connected to: two, or three for a transistor or op-amp.
 inline std::vector<NodeId> terminals(const Part& p) {
@@ -182,7 +213,9 @@ struct Circuit {
 // in a netlist cannot have a dot, so this tells what the user did not draw. It is left out of results. The parts
 // inside a 555 timer are called "U1.top" and so on. A logic output "U1.q" is a pin that the user did draw.
 inline bool is_internal(const std::string& name) { return name.find('.') != name.npos; }
-inline bool is_internal(const Part& p) { return is_internal(p.name) && p.kind != PartKind::LogicOutput; }
+// Nor are the parts and nodes of a subcircuit X1 shown, called "X1.R1" and so on, but the current into each of its
+// pins is: "X1.in".
+inline bool is_internal(const Part& p) { return is_internal(p.name) && p.kind != PartKind::LogicOutput && p.kind != PartKind::Pin; }
 
 // .tran step stop [uic]
 struct TranCommand {
@@ -272,14 +305,21 @@ struct ParseResult {
 //   Mname drain gate source [body] model     (body must be the source's node)
 //   Xname in+ in- out model
 //   Uname pins model                         (a logic chip; its pins depend on the model: see below)
+//   Ename plus minus node node gain          (a voltage that follows that between two nodes)
+//   Gname from to node node siemens          (a current that does)
+//   Fname from to Vname gain                 (a current that follows that through a voltage source)
+//   Hname plus minus Vname ohms              (a voltage that does)
+//   Xname nodes subcircuit                   (one node for each of its pins)
 // where source is one of
 //   [DC] value
 //   SIN(offset amplitude frequency)
 //   PULSE(low high delay rise fall width period)
 // with or without "AC amplitude [degrees]" after it. "AC ..." alone means 0 at DC,
 // Models, which may come before or after the parts that use them, are
-//   .model name D(IS=amperes N=number RS=ohms BV=volts IBV=amperes TT=seconds CJO=farads VJ=volts M=number)
-//   .model name NPN(IS=amperes BF=number BR=number TF=seconds TR=seconds
+//   .model name D(IS=amperes N=number RS=ohms BV=volts IBV=amperes TT=seconds CJO=farads VJ=volts M=number FC=number)
+//   .model name NPN(IS=amperes BF=number BR=number NF=number NR=number VAF=volts VAR=volts IKF=amperes IKR=amperes
+//                   ISE=amperes NE=number ISC=amperes NC=number RB=ohms RC=ohms RE=ohms
+//                   TF=seconds TR=seconds XTF=number VTF=volts ITF=amperes FC=number
 //                   CJE=farads VJE=volts MJE=number CJC=farads VJC=volts MJC=number), or PNP
 //   .model name NMOS(VTO=volts KP=amperes/volt^2 LAMBDA=1/volts CGS=farads CGD=farads), or PMOS
 //   .model name OPAMP(GAIN=number LOW=volts HIGH=volts GBW=hertz SR=volts/second ROUT=ohms IMAX=amperes VOS=volts)
@@ -292,7 +332,12 @@ struct ParseResult {
 //   .model name TIMER(ROUT=ohms TD=seconds)          Uname gnd trig out reset ctrl thr dis vcc
 // where r is a reset that acts at once when high. Inputs switch at half of VDD, and those of SCHMITT at two thirds
 // going up and one third going down.
-// Other model parameters are refused rather than ignored.
+// Other model parameters are refused rather than ignored. To read a manufacturer's file, see import.hpp.
+// A subcircuit is a circuit to be used as a part. It has parts, models and subcircuits of its own, whose names mean
+// nothing outside. Only ground is the same node everywhere.
+//   .subckt name pins
+//   ...
+//   .ends [name]
 // "*" starts a comment line and ";" a comment at the end of a line. Ground is
 // "0" or "gnd". ".tran step stop [uic]" asks for a transient analysis,
 // ".ac dec|oct|lin points start stop" for a frequency sweep, ".op" is

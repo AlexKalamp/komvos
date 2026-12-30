@@ -1,4 +1,4 @@
-import type { Equations, Job, Place, Request, Response, Result } from "./protocol";
+import type { Equations, ImportedModels, Job, Place, Request, Response, Result } from "./protocol";
 
 export class Cancelled extends Error {}
 
@@ -6,7 +6,7 @@ export class Cancelled extends Error {}
 export class Solver {
   #worker = this.#start();
   #nextId = 0;
-  #pending: { id: number; resolve: (r: Result | Equations) => void; reject: (e: Error) => void } | undefined;
+  #pending: { id: number; resolve: (r: Result | Equations | ImportedModels) => void; reject: (e: Error) => void } | undefined;
 
   /** progress: called after each run of a sweep. */
   constructor(readonly progress: (done: number, of: number) => void = () => {}) {}
@@ -21,7 +21,12 @@ export class Solver {
     return this.#run({ job, explain: at }) as Promise<Equations>;
   }
 
-  #run(request: Omit<Request, "id">): Promise<Result | Equations> {
+  /** What is in a manufacturer's model file. */
+  readModels(text: string): Promise<ImportedModels> {
+    return this.#run({ models: text }) as Promise<ImportedModels>;
+  }
+
+  #run(request: { job: Job; explain?: Place } | { models: string }): Promise<Result | Equations | ImportedModels> {
     this.cancel();
     return new Promise((resolve, reject) => {
       const id = this.#nextId++;

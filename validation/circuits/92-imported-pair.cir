@@ -1,0 +1,11 @@
+* An NPN and a PNP from a model file, as a high-side switch
+.include ../models/small-signal.lib
+V1 vcc 0 12
+V2 in 0 3.3
+R1 in b 10k
+X1 c b 0 K3904_N
+R2 c b2 1k
+R3 vcc b2 10k
+X2 out b2 vcc K3906_P
+R4 out 0 150
+.end

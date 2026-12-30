@@ -33,10 +33,15 @@ inline constexpr double negligible_current = 1e-18;  // amperes
 //   I(v) = IS (exp(v / (N Vt)) - 1).
 //   Diode:  i = I(v) + gmin v, and with a breakdown voltage also
 //           -IBV (exp(-(BV + v) / (N Vt)) - exp(-BV / (N Vt))), which is -IBV at v = -BV and zero at 0 V
-//   Transistor (Ebers-Moll, transport form), with F = I(vbe) and R = I(vbc):
-//     ic = F - R - R / BR - gmin vbc
-//     ib = F / BF + R / BR + gmin vbe + gmin vbc
+//   Transistor (Gummel and Poon, as in SPICE), with F = I(vbe), R = I(vbc) and N = NF and NR in them:
+//     ic = (F - R) / qb - R / BR - Lc - gmin vbc
+//     ib = F / BF + Le + R / BR + Lc + gmin vbe + gmin vbc
 //     ie = -(ic + ib)
+//   Le = ISE (exp(vbe / (NE Vt)) - 1) and Lc = ISC (exp(vbc / (NC Vt)) - 1) are lost in the junctions. They matter at low current.
+//   qb is the charge of the base, compared with that at 0 V:
+//     qb = q1 / 2 (1 + sqrt(1 + 4 q2)),   q1 = 1 / (1 - vbc / VAF - vbe / VAR),   q2 = F / IKF + R / IKR
+//   q1 is the Early effect: a wider junction leaves a thinner base. q2 is the crowd of carriers at high current.
+//   Without any of these qb = 1, and this is the model of Ebers and Moll. RB, RC and RE are resistors around it.
 //   A PNP is the mirror image: turn the sign of every voltage and current. Its junctions are
 //   counted from emitter and collector to base, so that here too a positive voltage conducts.
 // MOSFET (square law, SPICE level 1), with x = vgs - VTO and y = vgd - VTO, each zero if negative:
@@ -59,15 +64,18 @@ inline constexpr double negligible_current = 1e-18;  // amperes
 // Output stage: a resistor ROUT whose current never passes IMAX,
 //   i = IMAX tanh(v / (ROUT IMAX)) + gmin v
 //
-// Charge. Each junction, gate-to-source and gate-to-drain pair holds a charge q(v) that depends only on
+// Charge. Each junction, gate-to-source and gate-to-drain pair holds a charge q(v) that depends on
 // the voltage across it, and the current dq/dt flows between those two terminals:
 //   Junction:  q = transit I(v) + the area under C(v) from 0 to v: see Depletion
+//   Emitter junction of a transistor, while it conducts: its first term depends on the collector junction as well,
+//              q = TF F (1 + XTF (F / (F + ITF))^2 exp(vbc / (1.44 VTF))) / qb + the same area
 //   Gate:      q = CGS vgs, and q = CGD vgd
 // Working with q rather than with C(v) dv/dt means that charge is never lost or made, however long the step.
 struct Charge {
     double coulombs = 0.0;
     double farads = 0.0;  // its slope, never negative
     double fixed = 0.0;   // the part of farads that is there without any current: see Depletion
+    double across = 0.0;  // of an emitter junction: its slope with the voltage of the collector junction. May be negative
 };
 
 class Devices {
@@ -134,10 +142,11 @@ private:
 
     // The current that charges voltage i when it is v, with its slope and possible rounding.
     struct ChargingCurrent {
-        double amperes = 0.0, slope = 0.0, rounding = 0.0;
+        double amperes = 0.0, slope = 0.0, across = 0.0, rounding = 0.0;
     };
-    ChargingCurrent charging(std::size_t i, double v, const Terms& terms) const;
-    Charge charge(std::size_t i, double v) const;
+    // other: voltage i + 1, for the first of the two of a transistor.
+    ChargingCurrent charging(std::size_t i, double v, double other, const Terms& terms) const;
+    Charge charge(std::size_t i, double v, double other) const;
 
     enum class Curve { Junction, Gate, OpAmp, Stage };
     struct Control {
@@ -145,7 +154,7 @@ private:
         std::size_t index;  // of the part
         Curve kind;
         NodeId plus, minus;
-        double scale;             // volts: N Vt for a junction, half / GAIN for an op-amp, ROUT IMAX for an output stage; +1 or -1 for an NMOS or PMOS
+        double scale;             // volts: N Vt for a junction, with NF or NR for N in a transistor, half / GAIN for an op-amp, ROUT IMAX for an output stage; +1 or -1 for an NMOS or PMOS
         double saturation = 0.0;  // the rest is for junctions: amperes
         double knee = 0.0;        // volts; where the curve bends most. A MOSFET's threshold. The middle of an op-amp's curve
         bool starts_on = false;

@@ -84,6 +84,28 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 73-opamp-overloaded | solved | 5 | 6.8e-16 V | 2.4e-19 A | 3.4e-16 | pass |
 | 74-opamp-drives-led | solved | 6 | 2.3e-15 V | 4.1e-18 A | 1.3e-15 | pass |
 | 75-opamp-boosted | solved | | | | | no formula |
+| 76-voltage-gain | solved | 6 | 0.0e+00 V | 6.8e-19 A | 7.6e-17 | pass |
+| 77-transconductance | solved | 4 | 5.2e-17 V | 1.3e-20 A | 1.1e-16 | pass |
+| 78-current-gain | solved | 4 | 0.0e+00 V | 1.0e-20 A | 2.1e-17 | pass |
+| 79-transresistance | solved | 4 | 8.9e-16 V | 2.4e-18 A | 1.9e-16 | pass |
+| 80-controlled-loop | solved | 13 | 1.0e-15 V | 4.3e-19 A | 1.8e-15 | pass |
+| 81-early-effect | solved | 4 | 2.2e-17 V | 4.4e-18 A | 4.5e-15 | pass |
+| 82-early-mirror | solved | | | | | no formula |
+| 83-high-current | solved | 5 | 2.9e-15 V | 2.0e-15 A | 2.4e-14 | pass |
+| 84-low-current | solved | | | | | no formula |
+| 85-saturated-real | solved | | | | | no formula |
+| 86-inside-resistances | solved | | | | | no formula |
+| 87-real-npn-amplifier | solved | | | | | no formula |
+| 88-real-pnp-switch | solved | | | | | no formula |
+| 89-subcircuit-twice | solved | | | | | no formula |
+| 90-subcircuit-nested | solved | | | | | no formula |
+| 91-imported-diode | solved | | | | | no formula |
+| 92-imported-pair | solved | | | | | no formula |
+| 93-imported-mosfet | solved | | | | | no formula |
+| 94-imported-power-mosfet | solved | | | | | no formula |
+| 95-imported-opamp | solved | | | | | no formula |
+| 96-imported-opamp-clips | solved | | | | | no formula |
+| 97-imported-regulator | solved | | | | | no formula |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -168,6 +190,28 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 73-opamp-overloaded | solved | 5 | 1.2e-09 V | 1.2e-11 A | 6.0e-10 | pass |
 | 74-opamp-drives-led | solved | 6 | 6.3e-07 V | 2.9e-11 A | 3.4e-07 | pass |
 | 75-opamp-boosted | solved | 7 | 2.7e-07 V | 1.5e-11 A | 4.6e-08 | pass |
+| 76-voltage-gain | solved | 6 | 0.0e+00 V | 1.7e-18 A | 1.9e-16 | pass |
+| 77-transconductance | solved | 4 | 5.6e-17 V | 0.0e+00 A | 3.4e-16 | pass |
+| 78-current-gain | solved | 4 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
+| 79-transresistance | solved | 4 | 0.0e+00 V | 3.5e-18 A | 1.9e-16 | pass |
+| 80-controlled-loop | solved | 13 | 8.9e-16 V | 4.3e-19 A | 2.8e-15 | pass |
+| 81-early-effect | solved | 4 | 0.0e+00 V | 8.3e-09 A | 8.5e-06 | pass |
+| 82-early-mirror | solved | 4 | 2.3e-07 V | 5.6e-11 A | 3.4e-07 | pass |
+| 83-high-current | solved | 5 | 3.9e-06 V | 3.3e-06 A | 4.1e-05 | pass |
+| 84-low-current | solved | 4 | 2.0e-07 V | 5.2e-13 A | 3.5e-07 | pass |
+| 85-saturated-real | solved | 6 | 2.6e-07 V | 2.6e-10 A | 3.8e-07 | pass |
+| 86-inside-resistances | solved | 7 | 3.2e-07 V | 6.8e-09 A | 2.1e-07 | pass |
+| 87-real-npn-amplifier | solved | 5 | 9.8e-07 V | 4.5e-10 A | 1.7e-07 | pass |
+| 88-real-pnp-switch | solved | 6 | 2.9e-07 V | 2.0e-09 A | 7.4e-08 | pass |
+| 89-subcircuit-twice | solved | 10 | 2.5e-07 V | 4.3e-10 A | 3.3e-07 | pass |
+| 90-subcircuit-nested | solved | 5 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
+| 91-imported-diode | solved | 5 | 2.2e-07 V | 6.8e-10 A | 3.3e-07 | pass |
+| 92-imported-pair | solved | 14 | 2.8e-07 V | 4.7e-10 A | 3.4e-07 | pass |
+| 93-imported-mosfet | solved | 14 | 2.3e-07 V | 2.3e-09 A | 3.1e-07 | pass |
+| 94-imported-power-mosfet | solved | 9 | 3.6e-14 V | 5.0e-14 A | 1.3e-14 | pass |
+| 95-imported-opamp | solved | 13 | 5.5e-10 V | 3.0e-11 A | 1.8e-08 | pass |
+| 96-imported-opamp-clips | solved | 13 | 2.1e-07 V | 4.0e-11 A | 1.8e-08 | pass |
+| 97-imported-regulator | solved | 6 | 8.0e-09 V | 1.2e-10 A | 3.3e-09 | pass |
 
 Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current given here, IBV = 5 uA at 1000 V. It judges it too small for a diode with IS = 1 nA, and lets breakdown start from IS instead, which moves the voltage by 0.4 V in 1000. Komvos uses the numbers as given and agrees with the exact formula above.
 
@@ -177,6 +221,7 @@ Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current gi
 |---|---|---|
 | bad-switch | invalid-value, syntax | pass |
 | bad-values | duplicate-name, invalid-value, unsupported | pass |
+| controlled-by-nothing | unknown-part | pass |
 | coupling-too-strong | invalid-value, unknown-part | pass |
 | couplings-contradict | invalid-value | pass |
 | floating-current-source | floating-node | pass |
@@ -189,4 +234,6 @@ Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current gi
 | opamp-outputs-tied | voltage-source-loop | pass |
 | parallel-sources | voltage-source-loop | pass |
 | source-loop | voltage-source-loop | pass |
+| subcircuit-inside-itself | invalid-value | pass |
+| subcircuit-pins | syntax | pass |
 | transformer-floating | floating-node | pass |

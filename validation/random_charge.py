@@ -12,22 +12,25 @@ five of them stores none.
 AC: the same circuits, from 1 kHz to 1 GHz.
 """
 
+import os
 import random
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 from make_ac_reference import read_raw as read_response
 from make_reference import OPTIONS, ngspice_version
 from make_transient_reference import OPTIONS as TRANSIENT_OPTIONS
 from make_transient_reference import read_raw as read_waves
-from ngspice_deck import current_name, for_ngspice, is_added
+from ngspice_deck import current_name, is_added
 from random_circuits import SAME
 from random_opamps import komvos, ngspice
 from validate import NGSPICE_FLOOR, NGSPICE_RELATIVE
-from validate_transient import FLOOR, JUMP_WINDOW, NGSPICE_LIMIT, interpolate
+from validate_transient import FLOOR, JUMP_WINDOW, NGSPICE_LIMIT, interpolate, nearest
 
 STEPS = 50000
+FIRST = int(os.environ.get("FIRST_SEED", 0))
 SWEEP = "ac dec 7 1k 1g"
 
 
@@ -77,14 +80,21 @@ def make_circuit(seed):
     return "\n".join(lines) + "\n", stop
 
 
-def waves(circuit, stop, steps):
-    """The worst difference as a share of the range, or a reason why there is none."""
+def of_ours(result, name):
+    """Our values for an ngspice vector."""
+    part = current_name(name)
+    ours, wanted = (result["currents"], part) if part else (result["voltages"], re.sub(r"^v\((\w+)\)$", r"\1", name))
+    return next(values for key, values in ours.items() if key.lower() == wanted.lower())
+
+
+def waves(circuit, stop, steps, window=0.0):
+    """The worst difference as a share of the range, or a reason why there is none. window: how much earlier or later ours may be, in seconds."""
     ours = komvos(f"{circuit}.tran {stop / 100:g} {stop:.17g}\n")
     if ours["status"] == "failed":
         return float("inf"), ours["diagnostics"][0]["message"]
     if any(d["code"] == "unrealistic" for d in ours["diagnostics"]):
         return None, "Komvos warned that nothing limits a current"
-    theirs = ngspice(for_ngspice(circuit, edge=1e-6 * stop), TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:.17g} 0 {stop / steps:g}", read_waves)
+    theirs = ngspice(circuit, TRANSIENT_OPTIONS, f"tran {stop / 2000:g} {stop:.17g} 0 {stop / steps:g}", read_waves, edge=1e-6 * stop)
     if theirs is None or theirs["time"][-1] < 0.999 * stop:
         return None, "ngspice did not finish"
     times, worst = theirs.pop("time"), (0.0, "")
@@ -94,21 +104,22 @@ def waves(circuit, stop, steps):
         if is_added(name):
             continue
         part = current_name(name)
-        mine = ours["currents"][part.upper()] if part else ours["voltages"][re.sub(r"^v\((\w+)\)$", r"\1", name)]
+        mine = of_ours(ours, name)
         spread, largest = max(wave) - min(wave), max(abs(max(wave)), abs(min(wave)))
         if spread <= FLOOR["A" if part else "V"]:
             continue
         for k in range(20, len(times), 53):
             if any(abs(times[k] - flip) < JUMP_WINDOW * stop for flip in flips):
                 continue
-            error = abs(interpolate(ours["times"], mine, times[k]) - wave[k])
+            value = nearest(ours["times"], mine, times[k], window, wave[k]) if window else interpolate(ours["times"], mine, times[k])
+            error = abs(value - wave[k])
             if error > SAME * largest:
                 worst = max(worst, (error / spread, f"{name} at {times[k]:.4g} s"))
     return worst
 
 
-def check_waves(seed):
-    circuit, stop = make_circuit(seed)
+def check_waves(seed, make):
+    circuit, stop = make(seed)
     worst = waves(circuit, stop, STEPS)
     # A mismatch only counts if ngspice repeats it with finer steps.
     if worst[0] is not None and NGSPICE_LIMIT < worst[0] < float("inf"):
@@ -116,15 +127,20 @@ def check_waves(seed):
     return *worst, f"* seed {seed}\n{circuit}.tran {stop / 100:g} {stop:.17g}\n"
 
 
-def check_response(seed):
-    circuit, _ = make_circuit(seed)
+def check_response(seed, make):
+    circuit, _ = make(seed)
     deck = f"* seed {seed}\n{circuit}.{SWEEP}\n"
     ours = komvos(deck)
     if ours["status"] == "failed":
         return float("inf"), ours["diagnostics"][0]["message"], deck
-    theirs = ngspice(for_ngspice(circuit), OPTIONS, SWEEP, read_response)
-    if theirs is None:
+    log = []
+    theirs = ngspice(circuit, OPTIONS, SWEEP, read_response, log=log)
+    if theirs is None or "frequency" not in theirs:  # it then writes a list of constants
         return None, "ngspice found no solution", deck
+    if "source stepping failed" in log[0]:
+        # ngspice then runs the circuit over time until it rests. The voltages are right, but its AC analysis works with slopes left over from
+        # that run. In two circuits they were 4% and 44% off, while the slope between two of its own DC answers agreed with Komvos to six digits.
+        return None, "ngspice could not solve the operating point directly", deck
     if any(d["code"] == "several-states" for d in ours["diagnostics"]):
         return None, "the circuit can rest in more than one state", deck
     theirs.pop("frequency")
@@ -133,7 +149,7 @@ def check_response(seed):
         if is_added(name):
             continue
         part = current_name(name)
-        mine = ours["currents"][part.upper()] if part else ours["voltages"][re.sub(r"^v\((\w+)\)$", r"\1", name)]
+        mine = of_ours(ours, name)
         for f, a, b in zip(ours["frequencies"], mine, wave):
             error, size = abs(complex(*a) - complex(*b)), abs(complex(*b))
             if error > NGSPICE_FLOOR["A" if part else "V"]:
@@ -141,23 +157,29 @@ def check_response(seed):
     return *worst, deck
 
 
-def main():
-    count = int(sys.argv[1]) if len(sys.argv) > 1 else 200
+def report(title, count, checks):
+    """checks: (name, function of a seed, limit). Prints the misses and a summary. Returns the exit code."""
     ok, summary = True, []
-    for title, check, limit in (("transient", check_waves, NGSPICE_LIMIT), ("AC", check_response, NGSPICE_RELATIVE)):
+    for name, check, limit in checks:
         with ProcessPoolExecutor(6) as pool:
-            results = list(pool.map(check, range(count)))
+            results = list(pool.map(check, range(FIRST, FIRST + count), chunksize=4))
         compared = sorted(r[0] for r in results if r[0] is not None)
         bad = [r for r in results if r[0] is not None and not r[0] <= limit]
         for error, where, deck in bad:
-            print(f"{title}, {100 * error:.2g}%: {where}\n{deck}")
+            print(f"{name}, {100 * error:.2g}%: {where}\n{deck}")
         ok &= not bad
         reasons = [r[1] for r in results if r[0] is None]
-        summary.append(f"{count} {title} circuits: {len(compared)} compared, {len(bad)} over {100 * limit:g}%, worst {100 * compared[-1]:.2g}%, "
+        summary.append(f"{count} {name} circuits: {len(compared)} compared, {len(bad)} over {100 * limit:g}%, worst {100 * compared[-1]:.2g}%, "
                        f"median {100 * compared[len(compared) // 2]:.2g}%" + "".join(f", {reasons.count(r)} not compared because {r}" for r in sorted(set(reasons))))
-    print(f"Random circuits that store charge, against ngspice {ngspice_version()}")
+    print(f"{title}, against ngspice {ngspice_version()}")
     print("\n".join(summary))
     return 0 if ok else 1
+
+
+def main():
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 200
+    return report("Random circuits that store charge", count,
+                  (("transient", partial(check_waves, make=make_circuit), NGSPICE_LIMIT), ("AC", partial(check_response, make=make_circuit), NGSPICE_RELATIVE)))
 
 
 if __name__ == "__main__":

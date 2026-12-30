@@ -279,7 +279,7 @@ describe("diodes and transistors", () => {
       `.model NPN1 NPN(${NPN})\n.model NPN2 NPN(IS=10f BF=50 BR=1)\n.model DIODE3 D(${DIODE})\n.end\n`);
   });
   test("their numbers are read, written and checked", () => {
-    expect(splitSpec("Q", NPN)!.texts).toEqual(["10f", "100", "1", "", "", "", ""]);
+    expect(splitSpec("Q", NPN)!.texts).toEqual(["10f", "100", "1", "", "", "", "", "", ""]);
     expect(joinSpec("Q", splitSpec("Q", NPN)!)).toBe(NPN);
     expect(joinSpec("D", { shape: "dc", texts: ["1n", "2"] })).toBe("IS=1n N=2");
     expect(valueProblem("D", DIODE)).toBeUndefined();

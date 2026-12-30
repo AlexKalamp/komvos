@@ -1,0 +1,10 @@
+* A PNP emitter follower and a load that asks for a lot of current at once
+V1 vee 0 -12
+V2 in 0 PULSE(0 -6 20n 5n 5n 100n 250n)
+R1 in b 50
+Q1 vee b e QX
+R2 e 0 220
+C1 e 0 100p
+.model QX PNP(IS=1.4f BF=180 VAF=18.7 IKF=80m BR=5 RB=10 RC=2.5 CJC=9.7p MJC=0.57 CJE=8p MJE=0.37 TR=34n TF=180p XTF=6 VTF=4 ITF=0.4)
+.tran 0.5n 250n
+.end

@@ -1,0 +1,14 @@
+* The same circuit used twice, each with nodes, parts and a model of its own
+V1 vcc 0 10
+X1 vcc a 0 HALF
+X2 a b 0 HALF
+R1 a 0 10k
+D1 b 0 M1
+.subckt HALF in out com
+R1 in mid 1k
+D1 mid out M1
+R2 out com 4.7k
+.model M1 D(IS=1n N=1.8)
+.ends
+.model M1 D(IS=1f)
+.end

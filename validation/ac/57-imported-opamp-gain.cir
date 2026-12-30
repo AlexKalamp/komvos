@@ -1,0 +1,11 @@
+* The op-amp from a file at a gain of 11, up to where it can do no more
+.include ../models/bipolar-opamp.sub
+V1 vp 0 15
+V2 vm 0 -15
+V3 in 0 AC 1
+X1 in n vp vm out KOP741
+R1 n 0 1k
+R2 out n 10k
+R3 out 0 2k
+.ac dec 10 1 10meg
+.end

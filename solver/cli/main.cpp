@@ -1,13 +1,17 @@
 // Command-line program: komvos [--json | --csv] file.cir
 // A netlist with a .tran line gets a transient analysis, one with an .ac line a
 // frequency sweep, one with a .dc line a DC sweep, and any other DC. With .step or .mc the
-// analysis is repeated. A .four line asks for the harmonics of the waves instead of the waves. A netlist with any of the last three gives {"runs": [...]} as JSON.
+// analysis is repeated. ".include FILE" brings in a manufacturer's model file: see import.hpp. komvos --models FILE
+// says what is in one. A .four line asks for the harmonics of the waves instead of the waves. A netlist with any of the last three gives {"runs": [...]} as JSON.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <iostream>
+#include <optional>
+#include <sstream>
 #include <iterator>
 #include <numbers>
 #include <string>
@@ -15,6 +19,7 @@
 #include "komvos/ac.hpp"
 #include "komvos/dc.hpp"
 #include "komvos/fourier.hpp"
+#include "komvos/import.hpp"
 #include "komvos/sweep.hpp"
 #include "komvos/transient.hpp"
 
@@ -380,11 +385,76 @@ int print(const komvos::ParseResult& parsed, Form form, Solve&& solve) {
     return all_solved ? 0 : 1;
 }
 
+std::optional<std::string> read(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::string text(std::istreambuf_iterator<char>(file), {});
+    if (!file.is_open() || file.bad()) return std::nullopt;
+    return text;
+}
+
+std::string json(const std::vector<std::string>& words) {
+    std::string out = "[";
+    for (const auto& w : words) out += (out.size() > 1 ? ", " : "") + json(w);
+    return out + "]";
+}
+
+int list_models(const komvos::ImportedModels& all, bool as_json) {
+    std::string out = "[";
+    for (const auto& m : all.models) {
+        if (as_json) {
+            out += (out.size() > 1 ? ",\n " : "") + ("{\"name\": " + json(m.name)) + ", \"pins\": " + json(m.pins) + ", \"problem\": " + json(m.problem) + ", \"missing\": " + json(m.missing) +
+                   ", \"unused\": " + json(m.unused) + ", \"netlist\": " + json(m.netlist) + "}";
+            continue;
+        }
+        std::string pins;
+        for (const auto& pin : m.pins) pins += " " + pin;
+        std::printf("%s%s\n", m.name.c_str(), m.problem.empty() ? pins.c_str() : (" cannot be used: " + m.problem).c_str());
+        for (const auto& line : m.missing) std::printf("  missing: %s\n", line.c_str());
+        for (const auto& line : m.unused) std::printf("  no matter: %s\n", line.c_str());
+    }
+    if (as_json) std::puts((out + "]").c_str());
+    if (!all.note.empty()) std::fprintf(stderr, "komvos: %s\n", all.note.c_str());
+    return all.models.empty() ? 1 : 0;
+}
+
+// Puts the models of every .include line before the .end line, so that all other lines keep their numbers.
+void include_models(std::string& text, const std::filesystem::path& folder) {
+    std::istringstream lines(text);
+    std::string out, models, line;
+    std::size_t end = std::string::npos;
+    while (std::getline(lines, line)) {
+        std::istringstream words(line);
+        std::string command, name;
+        words >> command;
+        std::transform(command.begin(), command.end(), command.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+        if (command == ".end" && end == std::string::npos) end = out.size();
+        if (command == ".include") {
+            std::getline(words >> std::ws, name);
+            while (!name.empty() && (name.back() == '\r' || name.back() == ' ' || name.back() == '"')) name.pop_back();
+            if (!name.empty() && name.front() == '"') name.erase(0, 1);
+            const auto file = read(folder / name);
+            if (!file) {
+                std::fprintf(stderr, "komvos: cannot read %s\n", (folder / name).string().c_str());
+                out += line + "\n";  // for the parser to refuse
+                continue;
+            }
+            for (const auto& m : komvos::read_models(*file).models) {
+                models += m.netlist;
+                if (!m.problem.empty()) std::fprintf(stderr, "komvos: %s: %s cannot be used: %s\n", name.c_str(), m.name.c_str(), m.problem.c_str());
+                for (const auto& what : m.missing) std::fprintf(stderr, "komvos: %s: %s is approximate, %s\n", name.c_str(), m.name.c_str(), what.c_str());
+            }
+            line.clear();
+        }
+        out += line + "\n";
+    }
+    if (!models.empty()) text = end == std::string::npos ? out + models : out.substr(0, end) + models + out.substr(end);
+}
+
 }  // namespace
 
 // Exit code: 0 solved (perhaps with a warning), 1 if any run failed, 2 wrong usage.
 int main(int argc, char** argv) {
-    bool as_json = false, as_csv = false;
+    bool as_json = false, as_csv = false, models_only = false;
     komvos::DcSettings checks;
     std::string path;
     bool usage_ok = argc > 1;
@@ -392,6 +462,7 @@ int main(int argc, char** argv) {
         const std::string arg = argv[i];
         if (arg == "--json") as_json = true;
         else if (arg == "--csv") as_csv = true;
+        else if (arg == "--models") models_only = true;
         else if (arg == "--dense") checks.linear = komvos::LinearSolver::Dense;
         else if (arg == "--sparse") checks.linear = komvos::LinearSolver::Sparse;
         else if (path.empty() && (arg == "-" || !arg.starts_with("-"))) path = arg;
@@ -399,20 +470,22 @@ int main(int argc, char** argv) {
     }
     if (!usage_ok || path.empty() || (as_json && as_csv)) {
         std::fputs("usage: komvos [--json | --csv] [--dense | --sparse] FILE\n  FILE is a netlist, or - to read standard input\n  --csv needs a .tran, .ac or .dc line in the netlist\n"
-                   "  --dense, --sparse: how to solve the equations, instead of choosing by size\n", stderr);
+                   "  --models: say which parts a manufacturer's model file has, instead\n  --dense, --sparse: how to solve the equations, instead of choosing by size\n", stderr);
         return 2;
     }
     std::string text;
     if (path == "-") {
         text.assign(std::istreambuf_iterator<char>(std::cin), {});
     } else {
-        std::ifstream file(path, std::ios::binary);
-        text.assign(std::istreambuf_iterator<char>(file), {});
-        if (!file.is_open() || file.bad()) {
+        const auto file = read(path);
+        if (!file) {
             std::fprintf(stderr, "komvos: cannot read %s\n", path.c_str());
             return 2;
         }
+        text = *file;
     }
+    if (models_only) return list_models(komvos::read_models(text), as_json);
+    include_models(text, std::filesystem::path(path).parent_path());
     const auto parsed = komvos::parse_netlist(text);
     const Form form = as_json ? Form::Json : as_csv ? Form::Csv : Form::Text;
     if (auto settings = komvos::transient_settings(parsed)) {

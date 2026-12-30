@@ -1,0 +1,8 @@
+* A current that follows the current of a source
+I1 0 a 2m
+R1 a 0 1k
+V1 a b 0
+R2 b 0 3k
+F1 0 out V1 40
+R3 out 0 100
+.end

@@ -1,6 +1,7 @@
 // The solver's answer at one moment, arranged for the drawing and side panel.
 import { CHIPS, isChip } from "../circuit/chips";
 import { type Kind, type Part, type Point, isBipolar, isMosfet, key, pins } from "../circuit/drawing";
+import { mainPin, pinTitles, readPlaced, withoutModels } from "../circuit/imported";
 import { type Nets, drawnParts } from "../circuit/netlist";
 import { type SweepPlan, presentValue, showValue, sweepUnit } from "../circuit/sweep";
 import { isClosed, numberOf, parseValue } from "../circuit/value";
@@ -35,6 +36,9 @@ export interface PartReading {
   readonly logic?: ReadonlyMap<string, boolean>;
   /** Only for a chip with several outputs, or one: the voltage and current of each, into the output. The current of a timer is not known. */
   readonly outputs?: readonly { readonly label: string; readonly volts: number; readonly amperes?: number }[];
+  /** Only for an imported part: every pin with its voltage against ground and the current into it. The numbers above
+   *  are then those of its main pin, if it has one. Phases in degrees, only in an AC sweep. */
+  readonly pins?: readonly { readonly label: string; readonly volts: number; readonly amperes: number; readonly phase?: { readonly volts: number; readonly amperes: number } }[];
   /** Only in an AC sweep, in degrees. The numbers above are then amplitudes. */
   readonly phase?: { readonly volts: number; readonly amperes: number };
 }
@@ -102,7 +106,7 @@ export const worthListing = (id: string, silent: boolean): boolean => !/^I\(M\w*
 export function firstVoltages(all: readonly string[], netlist: string): string[] {
   const outputs = netlist.split("\n").flatMap((line) => {
     const words = line.split(/\s+/), kind = words.at(-1)!;
-    const nodes = /^X/i.test(line) ? [words[3]] : /^U/i.test(line) && isChip(kind) ? CHIPS[kind].pins.flatMap((p, i) => (p.logic === "out" && p.name !== "nq" ? [words[i + 1]] : [])) : [];
+    const nodes = /^X/i.test(line) && /^AMP\d+$/i.test(kind) ? [words[3]] : /^U/i.test(line) && isChip(kind) ? CHIPS[kind].pins.flatMap((p, i) => (p.logic === "out" && p.name !== "nq" ? [words[i + 1]] : [])) : [];
     return nodes.map((node) => `v(${node?.toLowerCase()})`);
   });
   const ordered = new Set([...all.slice(0, 1), ...all.filter((id) => outputs.includes(id.toLowerCase())), ...all]);
@@ -217,7 +221,7 @@ export class DcCurve implements Played {
   /** What each resistor turns into heat. Which load takes the most is a classic question. */
   #powers(signals: Waves["signals"]): Waves["signals"] {
     const values = new Map(signals.map((s) => [s.id.toLowerCase(), s.values]));
-    return [...this.netlist.matchAll(/^(R\w+) (\w+) (\w+) /gm)].flatMap(([, name, a, b]) => {
+    return [...withoutModels(this.netlist).matchAll(/^(R\w+) (\w+) (\w+) /gm)].flatMap(([, name, a, b]) => {
       const amperes = values.get(`i(${name})`.toLowerCase());
       if (!amperes) return [];
       const volts = (node: string, i: number) => (node === "0" ? 0 : values.get(`v(${node})`.toLowerCase())![i]!);
@@ -373,7 +377,7 @@ export class Curves implements Played {
       if (!m) return [];
       const lines = m.csv().trimEnd().split("\n");
       // The first tolerance run has every part as drawn, and no list of values.
-      const given = new Map([...this.netlist.matchAll(/^(\w+) \w+ \w+ (\S+)/gm)].map(([, name, value]) => [name!, value!]));
+      const given = new Map([...withoutModels(this.netlist).matchAll(/^(\w+) \w+ \w+ (\S+)/gm)].map(([, name, value]) => [name!, value!]));
       const lead = of ? [values[run]] : [run, ...names.map((name, k) => (run === 0 ? parseValue(given.get(name) ?? "") : values[(run - 1) * names.length + k]))];
       return lines.map((line, i) => (i === 0 ? [...heading, line] : [...lead, line]).join());
     });
@@ -567,6 +571,7 @@ export class Readings {
       return volts === undefined ? undefined : { volts, amperes: 0, flow: [0, 0] };
     }
     if (isChip(part.kind)) return this.#chip(part, CHIPS[part.kind].pins);
+    if (part.kind === "SUB") return this.#imported(part);
     const transistor = isBipolar(part.kind), mosfet = isMosfet(part.kind);
     const main = transistor ? `${part.name}.c` : mosfet ? `${part.name}.d` : part.kind === "A" ? `V${part.name}` : part.name;
     const amperes = this.moment.amperes.get(main);
@@ -614,6 +619,25 @@ export class Readings {
       return [{ label: name === "nq" ? "Not Q" : label, volts: this.netVolts(this.nets.at.get(key(at[i]!))) ?? 0, ...(amperes !== undefined && { amperes }) }];
     });
     return { volts: outputs[0]!.volts, amperes: outputs[0]!.amperes ?? 0, flow: [0, 0], logic, outputs };
+  }
+
+  #imported(part: Part): PartReading | undefined {
+    const placed = readPlaced(part.value), at = pins(part), { moment } = this, { ac } = moment;
+    if (!placed || placed.pins.some((pin) => !moment.amperes.has(`${part.name}.${pin}`))) return undefined;
+    const titles = pinTitles(placed), net = (i: number) => this.nets.at.get(key(at[i]!)) ?? "0";
+    const all = placed.pins.map((pin, i) => {
+      const name = `${part.name}.${pin}`, label = titles[i]!;
+      if (!ac) return { label, volts: this.netVolts(net(i)) ?? 0, amperes: moment.amperes.get(name)! };
+      const volts = ac.across(net(i), "0"), current = ac.through(name);
+      return { label, volts: volts.size, amperes: current.size, phase: { volts: volts.degrees, amperes: current.degrees } };
+    });
+    const main = mainPin(part);
+    if (main === undefined) return { volts: 0, amperes: 0, flow: [0, 0], pins: all };
+    const { volts, amperes, phase } = all[main]!;
+    // Through the part: from a diode's anode to its cathode, from collector to emitter. For an op-amp in its output.
+    const toward = placed.look.startsWith("OPAMP") ? undefined : at[at.length - 1]!, sign = Math.sign(amperes), from = at[main]!;
+    const [dx, dy] = toward ? [toward[0] - from[0], toward[1] - from[1]] : [part.x - from[0], part.y - from[1]];
+    return { volts, amperes, flow: ac ? [0, 0] : [sign * Math.sign(dx), sign * Math.sign(dy)], pins: all, ...(phase && { phase }) };
   }
 
   /** A transformer or potentiometer, which the netlist writes as two parts. */
@@ -701,7 +725,7 @@ export function opampState(reading: PartReading, value: string): string {
 
 /** Power is positive when the part absorbs it. */
 export function powerWords(part: Part, reading: PartReading): string {
-  const watts = reading.volts * reading.amperes + (reading.base ? reading.base.volts * reading.base.amperes : 0) + (reading.gate ?? 0) * (reading.gateCurrent ?? 0)
+  const watts = reading.pins ? reading.pins.reduce((all, pin) => all + pin.volts * pin.amperes, 0) : reading.volts * reading.amperes + (reading.base ? reading.base.volts * reading.base.amperes : 0) + (reading.gate ?? 0) * (reading.gateCurrent ?? 0)
     + (reading.second ? reading.second.volts * reading.second.amperes : 0);
   const amount = engineering(Math.abs(watts), "W", 3);
   if (part.kind === "R" || watts === 0) return amount;

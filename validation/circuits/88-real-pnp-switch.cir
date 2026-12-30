@@ -1,0 +1,8 @@
+* A PNP switch with the same settings, driven hard
+V1 vcc 0 9
+V2 in 0 4
+R1 in b 330
+R2 c 0 33
+Q1 c b vcc QX
+.model QX PNP(IS=1.4f BF=180 VAF=18.7 IKF=80m ISE=10f NE=1.5 BR=4.98 RB=10 RC=2.5 RE=0.1)
+.end
