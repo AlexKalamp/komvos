@@ -179,7 +179,7 @@ export class Importer {
     }
     const place = make("button", { type: "button", className: "main", id: "place-model", textContent: m.missing.length > 0 ? "Use it anyway, marked as approximate" : "Place it" });
     place.addEventListener("click", () => this.events.place(writePlaced({ model: m.name, look, pins }), { name: m.name, netlist: m.netlist, missing: m.missing.map((x) => x.slice(0, 400)).slice(0, 60), notice: m.notice.slice(0, 1000) }));
-    add(place);
+    add(make("div", { className: "place" }, place));
     if (m.unused.length > 0) add(make("details", {}, make("summary", { textContent: "Settings that change nothing here" }), make("ul", {}, ...m.unused.map((textContent) => make("li", { textContent })))));
     if (m.notice) add(make("p", { className: "quiet", textContent: `The file says: ${m.notice}` }));
   }

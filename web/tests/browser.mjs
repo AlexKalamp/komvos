@@ -1567,6 +1567,23 @@ const checks = {
     assert.equal(await page.locator("#panel").getByLabel("Collector").inputValue(), "c");
   },
 
+  async "import: the button has its own strip on a low screen, so pins never show through beside it"() {
+    const { page } = await visit({ width: 1100, height: 560 });
+    await page.keyboard.press("j");
+    await page.locator("#import input[type=file]").setInputFiles(new URL("../../validation/models/bipolar-opamp.sub", import.meta.url).pathname);
+    await page.locator("#place-model").waitFor();
+    const seen = await page.evaluate(() => {
+      const box = document.querySelector("#import"), button = document.querySelector("#place-model").getBoundingClientRect();
+      box.scrollTop = 0;
+      const end = box.getBoundingClientRect();
+      const under = [];
+      for (let y = button.top; y < end.bottom - 2; y += 3) under.push(document.elementFromPoint(button.right + 40, y)?.className);
+      return { scrolls: box.scrollHeight > box.clientHeight + 20, under: [...new Set(under)] };
+    });
+    assert.deepEqual(seen, { scrolls: true, under: ["place"] });
+    if (shots) await page.screenshot({ path: `${shots}/import-low.png` });
+  },
+
   async "import: what cannot be used says why, and what lacks something stays marked"() {
     const { page, click, says, example, part } = await visit();
     await example("Blank circuit");
