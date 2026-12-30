@@ -9,13 +9,13 @@ covers amplitude and phase together: 0.1% is at most 0.0087 dB or 0.057 degrees.
 """
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
 
 from exact_ac import EXACT
 from validate import EXACT_FLOOR, EXACT_RELATIVE, NGSPICE_FLOOR, NGSPICE_RELATIVE, solve
+from ngspice_deck import fingerprint
 
 HERE = Path(__file__).resolve().parent
 
@@ -65,7 +65,7 @@ def against_ngspice(result, reference):
             abs(a / b - 1) > 1e-9 for a, b in zip(frequencies, reference["frequencies"])):
         sys.exit("ngspice solved other frequencies")
     # ngspice saves the currents of voltage sources, inductors and op-amps only.
-    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlLxX"}
+    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlLxXeEhH"}
     for unit, letter, ours, theirs in (("V", "V", lower(result["voltages"]), reference["voltages"]),
                                        ("A", "I", ours_i, reference["currents"])):
         same_names(ours, theirs)
@@ -97,7 +97,7 @@ def main():
         else:
             exact_rows.append(f"{row} | | | no formula |")
         reference = json.loads((HERE / "ac" / "reference" / f"{path.stem}.json").read_text())
-        if reference["circuit_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+        if reference["circuit_sha256"] != fingerprint(path.read_text()):
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_ac_reference.py")
         versions.add(reference["ngspice_version"])
         worst = against_ngspice(result, reference)

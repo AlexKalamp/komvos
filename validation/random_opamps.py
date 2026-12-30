@@ -41,11 +41,14 @@ def komvos(deck):
     return json.loads(done.stdout)
 
 
-def ngspice(circuit, options, command, read):
+def ngspice(circuit, options, command, read, edge=1e-9, log=None):
+    """edge: see for_ngspice, which this applies to the circuit. log: a list that gets what ngspice says."""
     with tempfile.TemporaryDirectory() as folder:
-        Path(folder, "deck.cir").write_text(f"random\n{for_ngspice(circuit)}{options}\n.control\nset filetype=ascii\n{command}\nwrite out.raw\nquit\n.endc\n.end\n")
+        Path(folder, "deck.cir").write_text(f"random\n{for_ngspice(circuit, edge)}{options}\n.control\nset filetype=ascii\n{command}\nwrite out.raw\nquit\n.endc\n.end\n")
         try:
-            subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, timeout=20)
+            done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=20)
+            if log is not None:
+                log.append(done.stdout + done.stderr)
             return read(Path(folder, "out.raw"))
         except (subprocess.TimeoutExpired, FileNotFoundError):
             return None

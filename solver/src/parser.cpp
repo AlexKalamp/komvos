@@ -580,6 +580,9 @@ private:
             resistor.name = part.name + ".r" + terminal;
             resistor.line = part.line;
             resistor.value = ohms;
+            // Some files give microohms. That current would drown in the rounding of two almost equal voltages,
+            // so solve for it, as for a closed switch: see Mna.
+            if (ohms < 1e-3) resistor.kind = PartKind::Switch;
             resistor.a = circuit.nodes.size();
             resistor.b = end;
             if (part.model.most_current > 0.0) {

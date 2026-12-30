@@ -4,7 +4,6 @@
 Never edit the saved files by hand. Usage: python3 validation/make_ac_reference.py
 """
 
-import hashlib
 import json
 import re
 import subprocess
@@ -13,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import OPTIONS, ngspice_version
-from ngspice_deck import current_name, for_ngspice, is_added
+from ngspice_deck import current_name, fingerprint, for_ngspice, is_added
 
 HERE = Path(__file__).resolve().parent
 
@@ -59,7 +58,7 @@ def run(circuit, version):
     return {
         "ngspice_version": version,
         "options": options,
-        "circuit_sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "circuit_sha256": fingerprint(text),
         "frequencies": frequencies,
         "voltages": voltages,  # by node, one [real, imaginary] per frequency
         "currents": currents,

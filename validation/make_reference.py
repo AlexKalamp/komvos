@@ -5,7 +5,6 @@ The saved files let the comparison run where ngspice is not installed. Never
 edit them by hand. Usage: python3 validation/make_reference.py
 """
 
-import hashlib
 import json
 import re
 import subprocess
@@ -13,7 +12,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ngspice_deck import current_name, for_ngspice, is_added
+from ngspice_deck import current_name, fingerprint, for_ngspice, is_added
 
 HERE = Path(__file__).resolve().parent
 # Diodes and transistors are solved by iteration, and ngspice stops within 0.1% by
@@ -68,7 +67,7 @@ def run(circuit, version):
     return {
         "ngspice_version": version,
         "options": OPTIONS,
-        "circuit_sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "circuit_sha256": fingerprint(text),
         "voltages": volts,
         "currents": amps,
     }

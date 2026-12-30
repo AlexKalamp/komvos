@@ -8,7 +8,6 @@ The limits are those of the single analyses: validate.py, validate_transient.py 
 """
 
 import argparse
-import hashlib
 import json
 import sys
 from decimal import Decimal
@@ -18,6 +17,7 @@ import validate_ac
 import validate_transient
 from exact_sweeps import EXACT
 from validate import EXACT_FLOOR, EXACT_RELATIVE, NGSPICE_FLOOR, NGSPICE_RELATIVE, solve
+from ngspice_deck import fingerprint
 
 HERE = Path(__file__).resolve().parent
 # A computed step such as 0.05 ends at 4.99999999999999 in ngspice.
@@ -47,7 +47,7 @@ def lower(d):
 def compare_dc(run, points, worst):
     """points: (swept value, voltages, currents), one for each of ours."""
     ours_v = lower(run["voltages"])
-    ours_i = {k.lower(): v for k, v in run["currents"].items() if k[0] in "vVxXlL"}
+    ours_i = {k.lower(): v for k, v in run["currents"].items() if k[0] in "vVxXlLeEhH"}
     for k, (at, volts, amps) in enumerate(points):
         for unit, letter, ours, theirs in (("V", "V", ours_v, lower(volts)), ("A", "I", ours_i, lower(amps))):
             if ours.keys() != theirs.keys():
@@ -103,7 +103,7 @@ def main():
     ok, exact_rows, ngspice_rows, versions = True, [], [], set()
     for path in sorted((HERE / "sweeps").glob("*.cir")):
         reference = json.loads((HERE / "sweeps" / "reference" / f"{path.stem}.json").read_text())
-        if reference["circuit_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+        if reference["circuit_sha256"] != fingerprint(path.read_text()):
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_sweep_reference.py")
         versions.add(reference["ngspice_version"])
         result = solve(options.komvos, path).get("runs", [])

@@ -9,5 +9,5 @@ R3 vcc c 4.7k
 R4 e 0 1k
 C2 e 0 10u
 X1 c b e K3904_N
-.ac dec 10 10 300meg
+.ac dec 10 10 100meg
 .end

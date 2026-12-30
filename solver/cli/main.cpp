@@ -418,8 +418,7 @@ int list_models(const komvos::ImportedModels& all, bool as_json) {
 }
 
 // Puts the models of every .include line before the .end line, so that all other lines keep their numbers.
-// Returns false, and says why, if a file cannot be read.
-bool include_models(std::string& text, const std::filesystem::path& folder) {
+void include_models(std::string& text, const std::filesystem::path& folder) {
     std::istringstream lines(text);
     std::string out, models, line;
     std::size_t end = std::string::npos;
@@ -436,7 +435,8 @@ bool include_models(std::string& text, const std::filesystem::path& folder) {
             const auto file = read(folder / name);
             if (!file) {
                 std::fprintf(stderr, "komvos: cannot read %s\n", (folder / name).string().c_str());
-                return false;
+                out += line + "\n";  // for the parser to refuse
+                continue;
             }
             for (const auto& m : komvos::read_models(*file).models) {
                 models += m.netlist;
@@ -448,7 +448,6 @@ bool include_models(std::string& text, const std::filesystem::path& folder) {
         out += line + "\n";
     }
     if (!models.empty()) text = end == std::string::npos ? out + models : out.substr(0, end) + models + out.substr(end);
-    return true;
 }
 
 }  // namespace
@@ -486,7 +485,7 @@ int main(int argc, char** argv) {
         text = *file;
     }
     if (models_only) return list_models(komvos::read_models(text), as_json);
-    if (!include_models(text, std::filesystem::path(path).parent_path())) return 2;
+    include_models(text, std::filesystem::path(path).parent_path());
     const auto parsed = komvos::parse_netlist(text);
     const Form form = as_json ? Form::Json : as_csv ? Form::Csv : Form::Text;
     if (auto settings = komvos::transient_settings(parsed)) {

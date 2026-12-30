@@ -41,8 +41,6 @@ void add_part(std::vector<std::string>& names, const std::string& name) {
 bool fixes_voltage(const Part& p) {
     return p.kind == PartKind::VoltageSource || p.kind == PartKind::OpAmp || p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::VoltageByCurrent || p.kind == PartKind::Pin;
 }
-// A controlled current that follows the voltage across itself is a resistor.
-bool follows_itself(const Part& p) { return p.kind == PartKind::CurrentByVoltage && std::minmax(p.a, p.b) == std::minmax(p.c, p.d); }
 
 std::string list(const std::vector<std::string>& names) {
     constexpr std::size_t shown = 8;
@@ -54,9 +52,10 @@ std::string list(const std::vector<std::string>& names) {
 
 void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<Diagnostic>& out) {
     // A current source fixes a current, not a voltage, so it does not join
-    // nodes. Neither does a capacitor in DC, where it carries no current.
+    // nodes. Neither does a capacitor in DC, where it carries no current. A controlled current may well set a
+    // voltage, by way of what it follows. If it does not, the equations have no solution, and that is reported.
     const auto joins = [analysis](const Part& p) {
-        return p.kind != PartKind::CurrentSource && p.kind != PartKind::CurrentByCurrent && (p.kind != PartKind::CurrentByVoltage || follows_itself(p)) && !(p.kind == PartKind::Capacitor && analysis == Analysis::Dc);
+        return p.kind != PartKind::CurrentSource && !(p.kind == PartKind::Capacitor && analysis == Analysis::Dc);
     };
     // An op-amp fixes its output against ground, and its inputs connect to nothing. Nor does
     // a MOSFET's gate.

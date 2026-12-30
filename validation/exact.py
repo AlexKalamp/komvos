@@ -396,6 +396,61 @@ def transformer_dc():
     return {"in": F(5), "p": F(10, 102), "s": F(0)}, {"V1": F(-5, 102), "L1": F(5, 102), "L2": F(0)}
 
 
+def voltage_gain():
+    # 6 V across 1k + 2k + 3k: 1 mA. E1 multiplies the 2 V on the 2k.
+    out = F(-9, 2) * 2
+    return {"in": F(6), "a": F(5), "b": F(3), "out": out}, {"V1": F(-1, 1000), "E1": -out / 1000}
+
+
+def transconductance():
+    # G1 pushes 2 mS times V(g) into g itself: a conductance of -2 mS.
+    g = F(3, 10000) / (F(1, 10000) + F(1, 22000) - F(2, 1000))
+    return {"in": F(3), "g": g, "d": -g * 2 * F(1500, 1000)}, {"V1": -(3 - g) / 10000}
+
+
+def current_gain():
+    # 2 mA divides between 1k and 3k; F1 pushes 40 times the smaller part into 100 ohms.
+    i = F(2, 1000) / 4
+    return {"a": 3000 * i, "b": 3000 * i, "out": 40 * i * 100}, {"V1": i}
+
+
+def transresistance():
+    # out = 250 ohms times the current that V1 delivers, and that depends on out.
+    out = 250 * (F(9, 470) + F(9, 1000)) / (1 + F(250, 470))
+    through = (9 - out) / 470
+    return {"in": F(9), "out": out}, {"V1": -through - F(9, 1000), "H1": through}
+
+
+def controlled_loop():
+    # With a = V(a): b = 3a, 3a mA through V2, d = 3a, 3a mA through V3, g = 0.9a. The sum of currents at a gives a.
+    a = 1 / (1 + F(1, 10) / 2)
+    ma = 3 * a / 1000
+    return ({"in": F(1), "a": a, "b": 3 * a, "c": F(0), "d": 3 * a, "e": 6 * a, "f": F(0), "g": a * 9 / 10},
+            {"V1": -(1 - a) / 1000, "E1": -ma, "V2": ma, "V3": ma, "H1": a / 10 / 2000})
+
+
+def real_npn(vbe, vbc, bf, early=None, knee=None):
+    """Gummel and Poon's collector current of a forward transistor, into the collector: the simple one divided by qb."""
+    def ideal(volts):
+        return D("1e-14") * ((volts / THERMAL).exp() - 1)
+    q1 = 1 / (1 - vbc / D(early)) if early else D(1)
+    qb = q1 * (1 + (1 + 4 * ideal(vbe) / D(knee)).sqrt()) / 2 if knee else q1
+    leak = D("1e-12")
+    back = ideal(vbc) + leak * vbc  # BR is 1
+    return (ideal(vbe) - ideal(vbc)) / qb - back, ideal(vbe) / bf + leak * vbe + back
+
+
+def early_effect():
+    ic, ib = real_npn(D("0.65"), D("0.65") - 10, 150, early=50)
+    return {"b": D("0.65"), "c": D(10)}, {"V1": -ib, "V2": -ic}
+
+
+def high_current():
+    vb = D("0.9")
+    c = root(lambda c: real_npn(vb, vb - c, 200, knee="0.02")[0] - (5 - c) / 10, 0, 5)
+    return {"vcc": D(5), "b": vb, "c": c}, {"V1": -(5 - c) / 10, "V2": -real_npn(vb, vb - c, 200, knee="0.02")[1]}
+
+
 EXACT = {
     "01-divider": divider,
     "02-parallel-resistors": parallel_resistors,
@@ -449,4 +504,11 @@ EXACT = {
     "72-opamp-output-resistance": opamp_output_resistance,
     "73-opamp-overloaded": opamp_overloaded,
     "74-opamp-drives-led": opamp_drives_led,
+    "76-voltage-gain": voltage_gain,
+    "77-transconductance": transconductance,
+    "78-current-gain": current_gain,
+    "79-transresistance": transresistance,
+    "80-controlled-loop": controlled_loop,
+    "81-early-effect": early_effect,
+    "83-high-current": high_current,
 }

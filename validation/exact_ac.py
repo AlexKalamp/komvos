@@ -405,6 +405,27 @@ def output_impedance(f):
     return {"n": out / 2, "out": out}, {"I1": 1, "R1": -out / 2e4, "R2": out / 2e4, "X1": 1 - out / 2e4}
 
 
+def controlled_gyrator(f):
+    # Two controlled currents of 1 mS turn C1 into a coil of C1 / (1 mS)^2 = 0.1 H, beside C2.
+    s, r, g, c1, c2 = 2j * pi * f, 1e3, 1e-3, 100e-9, 10e-9
+    a = parallel(r, 1 / (s * c2), s * c1 / g**2) / r
+    b = g * a / (s * c1)
+    i = (1 - a) / r
+    return {"in": 1, "a": a, "b": b}, {"V1": -i, "R1": i, "G1": g * b, "G2": g * a, "C1": g * a, "C2": s * c2 * a}
+
+
+def current_feedback(f):
+    s = 2j * pi * f
+    a = 1 / (1 + s * 1e-6 * 100)
+    i = s * 1e-6 * a
+    c = 500 * i
+    # The coil brings (c - d) / sL to d, and F1 takes 0.2 i away.
+    d = (c / (s * 10e-3) - 0.2 * i) / (1 / (s * 10e-3) + 1e-3)
+    coil, out = (c - d) / (s * 10e-3), 2 * (d - a)
+    return ({"in": 1, "a": a, "b": a, "c": c, "d": d, "out": out},
+            {"V1": -i, "R1": i, "VS": i, "C1": i, "H1": -coil, "L1": coil, "R2": d / 1e3, "F1": 0.2 * i, "E1": -out / 1e3, "R3": out / 1e3})
+
+
 EXACT = {
     "01-rc-low-pass": rc_low_pass,
     "02-rc-high-pass": rc_high_pass,
@@ -441,4 +462,6 @@ EXACT = {
     "46-sallen-key-slow-opamp": sallen_key_slow,
     "47-opamp-capacitive-load": capacitive_load,
     "48-opamp-output-impedance": output_impedance,
+    "50-gyrator": controlled_gyrator,
+    "51-current-feedback": current_feedback,
 }

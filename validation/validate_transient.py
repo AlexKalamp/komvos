@@ -11,7 +11,6 @@ only the fixed limit applies.
 
 import argparse
 import bisect
-import hashlib
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +18,7 @@ from pathlib import Path
 
 from exact_transient import EXACT
 from validate import solve
+from ngspice_deck import fingerprint
 
 HERE = Path(__file__).resolve().parent
 
@@ -128,7 +128,7 @@ def against_ngspice(result, reference, window_at):
     worst = Worst(NGSPICE_LIMIT)
     ours_v = {k.lower(): v for k, v in result["voltages"].items()}
     # ngspice saves the currents of voltage sources, inductors and op-amps only.
-    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlLxX"}
+    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlLxXeEhH"}
     for unit, ours, theirs in (("V", ours_v, reference["voltages"]), ("A", ours_i, reference["currents"])):
         if ours.keys() != theirs.keys():
             sys.exit(f"names differ: {sorted(ours.keys() ^ theirs.keys())}")
@@ -167,7 +167,7 @@ def main():
         else:
             exact_rows.append(f"{row} | | | no formula |")
         reference = json.loads((HERE / "transient" / "reference" / f"{path.stem}.json").read_text())
-        if reference["circuit_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+        if reference["circuit_sha256"] != fingerprint(path.read_text()):
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_transient_reference.py")
         versions.add(reference["ngspice_version"])
         worst = against_ngspice(result, reference, lambda t, window=window: window)

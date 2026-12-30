@@ -175,3 +175,10 @@ TEST_CASE("a copyright note stays with the model", "[import]") {
     CHECK_THAT(only(note + ".model A D(IS=1f)").notice, ContainsSubstring("Acme"));
     CHECK(only("* Nothing of note\n.model A D(IS=1f)").notice == "");
 }
+
+TEST_CASE("microohms inside a part do not spoil a small current", "[import]") {
+    // The diode blocks behind 24 V, while 10 uA is all that flows.
+    const auto r = solve_dc("V1 a 0 24\nR1 a b 1\nX1 b F\n.subckt F p\nR1 p 0 2.4meg\nR2 p m 1\nD1 0 m MD\n.model MD D(IS=1e-10 N=0.4 RS=3e-6)\n.ends");
+    REQUIRE(r.status == Status::Solved);
+    CHECK(r.estimated_error < DcSettings{}.warn_error);
+}

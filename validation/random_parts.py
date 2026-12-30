@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 import random_charge
 from make_reference import OPTIONS, ngspice_version
 from make_reference import read_raw as read_point
-from ngspice_deck import current_name, for_ngspice, is_added
+from ngspice_deck import current_name, is_added
 from random_opamps import komvos, ngspice
 from validate import NGSPICE_FLOOR, NGSPICE_RELATIVE
 from validate_transient import NGSPICE_LIMIT
@@ -77,7 +77,7 @@ def check_point(seed):
     if any(d["code"] == "several-states" for d in ours["diagnostics"]):
         return None, "the circuit can rest in more than one state", circuit
     # At one point there is nothing to sweep, so the reader is another.
-    theirs = ngspice(for_ngspice(circuit), OPTIONS, "op", read_point)
+    theirs = ngspice(circuit, OPTIONS, "op", read_point)
     if theirs is None:
         return None, "ngspice found no solution", circuit
     worst = (0.0, "")
