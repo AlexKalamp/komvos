@@ -286,8 +286,9 @@ std::string Formula::text(const std::function<std::string(const Input&)>& name) 
     for (const Step& s : steps_) {
         const std::size_t count = operands(s.op), first = stack.size() - count;
         Piece out{"", 9};
+        // Two comparisons in a row need brackets too.
         const auto between = [&](const char* sign, int strength, bool left_first = true) {
-            out = {bracket(stack[first], left_first ? strength : strength + 1) + sign + bracket(stack[first + 1], strength + 1), strength};
+            out = {bracket(stack[first], left_first && strength != 3 ? strength : strength + 1) + sign + bracket(stack[first + 1], strength + 1), strength};
         };
         switch (s.op) {
             case Op::Number: out = {exact_number(s.number), std::signbit(s.number) ? 0 : 9}; break;
@@ -390,6 +391,7 @@ private:
     }
 
     static bool is_number(const Steps& s) { return s.size() == 1 && s[0].op == Op::Number; }
+    static bool is_condition(const Steps& s) { return s.back().op >= Op::Less && s.back().op <= Op::Not; }
     static Step number(double v) {
         Step s;
         s.number = v;
@@ -449,6 +451,8 @@ private:
             if (op == Op::Number) return out;
             const Steps next = sum();
             apply(out, op, {&next});
+            const char c = peek();
+            if (c == '<' || c == '>' || c == '=' || text_.substr(at_).starts_with("!=")) throw FormulaError("two comparisons in a row: use brackets, and & between them");
         }
     }
     Steps sum() {
@@ -480,8 +484,16 @@ private:
             return out;
         }
         Steps out = single();
-        if (take("**") || take("^")) {
+        const bool stars = take("**");
+        if (stars || take("^")) {
             const Steps exponent = signed_one();
+            if (!stars && names_.caret_unclear) {
+                if (is_condition(out) && is_condition(exponent)) {
+                    apply(out, Op::NotEqual, {&exponent});
+                    return out;
+                }
+                if (!is_number(exponent)) throw FormulaError("^ may be a power or an exclusive or here, which programs read differently");
+            }
             apply(out, Op::Power, {&exponent});
         }
         return out;
@@ -607,7 +619,7 @@ private:
         Formula::Input input{current, std::string(trim(inside.substr(0, comma))), comma == inside.npos ? "" : std::string(trim(inside.substr(comma + 1)))};
         if (input.plus.empty() || (comma != inside.npos && input.minus.empty()) || (current && comma != inside.npos) || input.minus.find(',') != std::string::npos)
             throw FormulaError(current ? "expected the name of a voltage source, as in I(V1)" : "expected one node or two, as in V(a) or V(a,b)");
-        if (current && upper(input.plus).front() != 'V') throw FormulaError("I(" + input.plus + "): only the current through a voltage source can be used");
+        if (current && !names_.any_current && upper(input.plus).front() != 'V') throw FormulaError("I(" + input.plus + "): only the current through a voltage source can be used");
         auto& inputs = target_->inputs_;
         const auto same = [&](const Formula::Input& i) { return i.current == current && upper(i.plus) == upper(input.plus) && upper(i.minus) == upper(input.minus); };
         auto it = std::find_if(inputs.begin(), inputs.end(), same);

@@ -10,6 +10,7 @@
 //   sgn stp(x) or u(x) (1 above 0) uramp(x)=max(x,0) buf inv int floor ceil round hypot
 //   pi, temp (27) and numbers such as 4.7k
 //
+// Two comparisons in a row, as in 1 < x < 2, are refused: they do not mean what they seem to.
 // A negative number has a power only if the exponent is a whole number.
 #include <functional>
 #include <memory>
@@ -96,6 +97,10 @@ struct FormulaNames {
         std::string body;
     };
     std::function<const Function*(const std::string&)> function;
+    // In some programs ^ is a power, and in others an exclusive or. If this is set, it is the second between two
+    // conditions, and refused where nothing tells which one is meant.
+    bool caret_unclear = false;
+    bool any_current = false;  // I(R1) too, for whoever puts a source there afterwards
 };
 
 // Throws FormulaError, with a sentence that says what is wrong.
