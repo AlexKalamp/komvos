@@ -57,6 +57,8 @@ EXPECTED_ERRORS = {
     "controlled-by-nothing": {"unknown-part"},
     "subcircuit-inside-itself": {"invalid-value"},
     "subcircuit-pins": {"syntax"},
+    "formula-without-value": {"no-convergence"},
+    "formula-that-jumps": {"no-convergence"},
     "bad-switch": {"syntax", "invalid-value"},
     "bad-values": {"invalid-value", "duplicate-name", "unsupported"},
 }

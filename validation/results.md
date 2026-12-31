@@ -248,6 +248,8 @@ Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current gi
 | couplings-contradict | invalid-value | pass |
 | floating-current-source | floating-node | pass |
 | floating-island | floating-node | pass |
+| formula-that-jumps | no-convergence | pass |
+| formula-without-value | no-convergence | pass |
 | missing-model | unknown-model | pass |
 | mosfet-body | unsupported | pass |
 | mosfet-gate-floating | floating-node | pass |
