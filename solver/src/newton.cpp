@@ -41,6 +41,15 @@ bool Newton::solve(const Terms& base, const std::vector<double>& guess, const st
         ((may_try(Help::GminStepping) && step_gmin(base, guess)) || (may_try(Help::SourceStepping) && step_sources(base, guess)) ||
          (may_try(Help::Settling) && settle(base, guess))))
         return true;
+    // Each way so far moves in small steps. A formula that feeds back on itself can have its only solution far away, with
+    // nothing on the way there. Large steps may land on it.
+    if (help && settings_.help && settings_.only == Help::None && devices_.formulas() > 0) {
+        used = Help::None;
+        full_steps_ = true;
+        const bool found = converge(base, guess, from);
+        full_steps_ = false;
+        if (found) return true;
+    }
     // Volts too many across a junction can overflow the numbers. The junction is what the user can change.
     if (!asked_.empty() && !devices_.overdriven(asked_).empty()) failure = Code::NoConvergence;
     return false;
@@ -62,6 +71,7 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
     std::vector<double> before;  // node voltages of the previous iteration
     double last_change = INFINITY;
     Limits limits(at.size());
+    limits.full_steps = full_steps_;
     const bool steep = devices_.opamps() > 0 || devices_.formulas() > 0;
     for (int i = 0; i < settings_.max_iterations; ++i) {
         failure = Code::SingularMatrix;

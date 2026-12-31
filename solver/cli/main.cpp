@@ -398,17 +398,27 @@ std::string json(const std::vector<std::string>& words) {
     return out + "]";
 }
 
+std::string brief(double value) {
+    char text[40];
+    std::snprintf(text, sizeof text, "%.6g", value);
+    return text;
+}
+
 int list_models(const komvos::ImportedModels& all, bool as_json) {
     std::string out = "[";
     for (const auto& m : all.models) {
+        std::string settings;
         if (as_json) {
+            for (const auto& [name, value] : m.settings) settings += (settings.empty() ? "" : ", ") + json(name) + ": " + json(value);
             out += (out.size() > 1 ? ",\n " : "") + ("{\"name\": " + json(m.name)) + ", \"pins\": " + json(m.pins) + ", \"problem\": " + json(m.problem) + ", \"missing\": " + json(m.missing) +
-                   ", \"unused\": " + json(m.unused) + ", \"netlist\": " + json(m.netlist) + "}";
+                   ", \"unused\": " + json(m.unused) + ", \"settings\": {" + settings + "}, \"netlist\": " + json(m.netlist) + "}";
             continue;
         }
         std::string pins;
         for (const auto& pin : m.pins) pins += " " + pin;
         std::printf("%s%s\n", m.name.c_str(), m.problem.empty() ? pins.c_str() : (" cannot be used: " + m.problem).c_str());
+        for (const auto& [name, value] : m.settings) settings += " " + name + "=" + brief(value);
+        if (!settings.empty()) std::printf("  settings:%s\n", settings.c_str());
         for (const auto& line : m.missing) std::printf("  missing: %s\n", line.c_str());
         for (const auto& line : m.unused) std::printf("  no matter: %s\n", line.c_str());
     }
@@ -421,6 +431,7 @@ int list_models(const komvos::ImportedModels& all, bool as_json) {
 void include_models(std::string& text, const std::filesystem::path& folder) {
     std::istringstream lines(text);
     std::string out, models, line;
+    bool included = false;
     std::size_t end = std::string::npos;
     while (std::getline(lines, line)) {
         std::istringstream words(line);
@@ -444,10 +455,11 @@ void include_models(std::string& text, const std::filesystem::path& folder) {
                 for (const auto& what : m.missing) std::fprintf(stderr, "komvos: %s: %s is approximate, %s\n", name.c_str(), m.name.c_str(), what.c_str());
             }
             line.clear();
+            included = true;
         }
         out += line + "\n";
     }
-    if (!models.empty()) text = end == std::string::npos ? out + models : out.substr(0, end) + models + out.substr(end);
+    if (included) text = end == std::string::npos ? out + models : out.substr(0, end) + models + out.substr(end);
 }
 
 }  // namespace

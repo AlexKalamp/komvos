@@ -64,6 +64,9 @@ TEST_CASE("the functions of a formula", "[formula]") {
     CHECK(number("limit(7, 5, 0)") == 5);
     CHECK_THAT(number("ln(exp(1))+log(exp(1))+log10(100)"), WithinRel(4.0, 1e-15));
     CHECK(number("pwr(-2,2)+pwrs(-2,2)") == 0);
+    CHECK_THAT(number("pwr(-4,1.5)"), WithinRel(8.0, 1e-15));
+    CHECK_THAT(number("pwrs(-4,1.5)"), WithinRel(-8.0, 1e-15));
+    CHECK(number("pwrs(-2,3)") == -8);
     CHECK(number("table(1.5, 1,10, 2,20, 3,0)") == 15);
     CHECK(number("table(-1, 1,10, 2,20)") == 10);
     CHECK(number("table(9, 1,10, 2,20)") == 20);
@@ -190,6 +193,10 @@ TEST_CASE("steep, bent and jumping formulas are solved", "[formula]") {
     const double v = node(diode, "a");
     CHECK_THAT(1e-14 * std::expm1(v / 0.02585), WithinRel((50 - v) / 100, 1e-7));
     CHECK_THAT(node(solve_dc("V1 a 0 3\nB1 b 0 V=V(a)>2.5 ? 5 : 0\nR1 b 0 1k\n"), "b"), WithinRel(5.0, 1e-12));
+    // x = 1 + 0.3 x |x| has no solution near 1. The only one is on the other side of 0.
+    const auto far = solve_dc("B1 x 0 V=1+0.3*pwrs(V(x),2)\nR1 x 0 1k\n");
+    REQUIRE(far.status != Status::Failed);
+    CHECK_THAT(node(far, "x"), WithinRel((-1 - std::sqrt(2.2)) / 0.6, 1e-9));
 }
 
 TEST_CASE("a formula without a value at the solution is never shown", "[formula]") {

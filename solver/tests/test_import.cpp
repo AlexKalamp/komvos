@@ -399,6 +399,14 @@ TEST_CASE("switches that the circuit controls", "[import]") {
     CHECK_THAT(ohms(".model SX VSWITCH(RON=1 ROFF=1meg VON=1 VOFF=3)", 5), WithinRel(1e6, 1e-6));
     CHECK_THAT(ohms(".model SX SW(RON=2 ROFF=1k VT=2)", 2.5), WithinRel(2.0, 1e-9));
     CHECK_THAT(ohms(".model SX SW(RON=2 ROFF=1k VT=2)", 1.5), WithinRel(1e3, 1e-9));
+    // Between them, along the curve of PSpice's manual: log R = m + 3 r t / 2 - 2 r t^3, with t from -1/2 to 1/2 and r = ln(RON / ROFF).
+    const auto curve = [](double t) { return std::exp(std::log(std::sqrt(1.0 * 1e6)) + std::log(1e-6) * (1.5 * t - 2 * t * t * t)); };
+    CHECK_THAT(ohms(smooth, 1.4), WithinRel(curve(-0.3), 1e-9));
+    CHECK_THAT(ohms(smooth, 2.5), WithinRel(curve(0.25), 1e-9));
+    // One that follows a current does the same.
+    const auto follows = only(".subckt S p c g\nVS c x 0\nR1 x g 1k\nW1 p g VS SX\n.ends\n.model SX ISWITCH(RON=1 ROFF=1meg ION=3m IOFF=1m)");
+    REQUIRE(follows.problem.empty());
+    CHECK_THAT(-current("V1 p 0 1\nV2 c 0 1.4\nX1 p c 0 S\n" + follows.netlist, "V1"), WithinRel(1.0 / curve(-0.3), 1e-8));
     const auto late = only(".subckt S p c g\nS1 p g c g SX\n.ends\n.model SX SW(VT=2 VH=0.5)");
     CHECK_THAT(joined(late.missing), ContainsSubstring("VH"));
 }

@@ -29,7 +29,7 @@ from make_reference import OPTIONS, ngspice_version
 from make_reference import read_raw as read_point
 from make_transient_reference import OPTIONS as TRANSIENT_OPTIONS
 from make_transient_reference import read_raw as read_waves
-from ngspice_deck import current_name, for_ngspice, is_added
+from ngspice_deck import current_name, for_ngspice, is_added, mode
 from validate_transient import JUMP_WINDOW, NGSPICE_LIMIT, nearest
 
 KOMVOS = Path(os.environ.get("KOMVOS", Path(__file__).resolve().parent.parent / "build" / "komvos")).resolve()
@@ -41,12 +41,29 @@ def komvos(deck):
     return json.loads(done.stdout)
 
 
+def compared_only(deck):
+    """A line that keeps ngspice from writing down the nodes inside parts. Formulas have many, and the files would fill the memory."""
+    nodes, currents, depth = {}, [], 0
+    for line in deck.splitlines():
+        words = line.split()
+        depth += line.lower().startswith(".subckt")
+        if depth == 0 and words and words[0][0] in "vVrRcClLbB":
+            nodes |= {f"v({n})": None for n in words[1:3] if n != "0" and "_added" not in n}
+            if words[0][0] in "vVlL" or words[0][0] in "bB" and words[3].upper().startswith("V"):
+                currents.append(f"i({words[0]})")
+        depth -= line.lower().startswith(".ends")
+    return "".join(f".save {name}\n" for name in [*nodes, *currents])
+
+
 def ngspice(circuit, options, command, read, edge=1e-9, log=None):
     """edge: see for_ngspice, which this applies to the circuit. log: a list that gets what ngspice says."""
+    deck = for_ngspice(circuit, edge)
+    if mode(circuit):
+        deck += compared_only(deck)
     with tempfile.TemporaryDirectory() as folder:
-        Path(folder, "deck.cir").write_text(f"random\n{for_ngspice(circuit, edge)}{options}\n.control\nset filetype=ascii\n{command}\nwrite out.raw\nquit\n.endc\n.end\n")
+        Path(folder, "deck.cir").write_text(f"random\n{deck}{options}\n.control\nset filetype=ascii\n{command}\nwrite out.raw\nquit\n.endc\n.end\n")
         try:
-            done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=20)
+            done = subprocess.run(["ngspice", "-n", *mode(circuit), "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=20)
             if log is not None:
                 log.append(done.stdout + done.stderr)
             return read(Path(folder, "out.raw"))

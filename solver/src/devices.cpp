@@ -568,7 +568,7 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, 
     for (std::size_t i = 0; i < controls_.size(); ++i) {
         const Control& j = controls_[i];
         if (j.kind == Curve::Formula) {
-            if (i == 0 || controls_[i - 1].index != j.index) held_back |= limit_formula(j.index, i, at, wanted, limits);
+            if (!limits.full_steps && (i == 0 || controls_[i - 1].index != j.index)) held_back |= limit_formula(j.index, i, at, wanted, limits);
             continue;
         }
         if (j.kind == Curve::Gate) {

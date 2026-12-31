@@ -84,6 +84,7 @@ struct Charge {
 
 // What limiting has to remember from one iteration to the next.
 struct Limits {
+    bool full_steps = false;  // for formulas: go wherever the tangents point
     explicit Limits(std::size_t voltages) : turned(voltages, false), step(voltages, 0.0), most(voltages, INFINITY), clipped(voltages, 0), held(voltages, 0) {}
     std::vector<char> turned;  // by voltage; whether an op-amp has already swung over
     // For the voltages that a formula looks at:

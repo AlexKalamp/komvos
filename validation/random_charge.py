@@ -87,8 +87,9 @@ def of_ours(result, name):
     return next(values for key, values in ours.items() if key.lower() == wanted.lower())
 
 
-def waves(circuit, stop, steps, window=0.0):
-    """The worst difference as a share of the range, or a reason why there is none. window: how much earlier or later ours may be, in seconds."""
+def waves(circuit, stop, steps, window=0.0, same=SAME):
+    """The worst difference as a share of the range, or a reason why there is none. window: how much earlier or later ours may be, in seconds.
+    same: differences below this share of the largest value do not count."""
     ours = komvos(f"{circuit}.tran {stop / 100:g} {stop:.17g}\n")
     if ours["status"] == "failed":
         return float("inf"), ours["diagnostics"][0]["message"]
@@ -113,7 +114,7 @@ def waves(circuit, stop, steps, window=0.0):
                 continue
             value = nearest(ours["times"], mine, times[k], window, wave[k]) if window else interpolate(ours["times"], mine, times[k])
             error = abs(value - wave[k])
-            if error > SAME * largest:
+            if error > same * largest:
                 worst = max(worst, (error / spread, f"{name} at {times[k]:.4g} s"))
     return worst
 
@@ -153,7 +154,7 @@ def check_response(seed, make):
         for f, a, b in zip(ours["frequencies"], mine, wave):
             error, size = abs(complex(*a) - complex(*b)), abs(complex(*b))
             if error > NGSPICE_FLOOR["A" if part else "V"]:
-                worst = max(worst, (error / size, f"{name} at {f:.3g} Hz"))
+                worst = max(worst, (error / size if size else 1e300, f"{name} at {f:.3g} Hz"))
     return *worst, deck
 
 

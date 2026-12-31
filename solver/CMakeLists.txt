@@ -45,7 +45,7 @@ if(EMSCRIPTEN)
   target_link_libraries(komvos_wasm PRIVATE komvos_solver komvos_options)
   target_link_options(komvos_wasm PRIVATE
     -lembind -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker
-    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB
+    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB -sSTACK_SIZE=1MB
     # Lets the tests load the .wasm file in Node, which cannot fetch it.
     -sINCOMING_MODULE_JS_API=wasmBinary
     --emit-tsd ${WEB_OUT}/komvos.d.mts)
@@ -56,7 +56,7 @@ if(EMSCRIPTEN)
   target_include_directories(komvos_bench PRIVATE src)
   target_link_libraries(komvos_bench PRIVATE komvos_solver komvos_options)
   target_link_options(komvos_bench PRIVATE -lembind -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker,node
-    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB)
+    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB -sSTACK_SIZE=1MB)
   set_target_properties(komvos_bench PROPERTIES SUFFIX .mjs)
   return()
 endif()
