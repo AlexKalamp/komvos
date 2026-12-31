@@ -65,7 +65,23 @@ export interface Example {
 const example = (source: string, title: string, parts: Part[], wires: Wire[], stop?: string, start: "zero" | "steady" = "zero"): Example =>
   ({ source, drawing: { title, parts, wires, analysis: stop === undefined ? DC : { ...DC, type: "transient", stop, start } } });
 
-const withModel = (model: Model, { drawing, ...rest }: Example): Example => ({ ...rest, drawing: { ...drawing, models: [model] } });
+/** From validation/models/behavioural.lib, a switch and a varistor. */
+const KSW: Model = { name: "KSW", missing: [], notice: "", netlist: `.subckt KSW p n c
+BS1 p n I=V(p,n)*exp(-(8.05904782547916+(-17.269388197455342)*limit((V(c)-2)/2,-0.5,0.5)-(-23.025850929940457)*limit((V(c)-2)/2,-0.5,0.5)^3))
+RC c 0 1000000
+.ends
+` };
+const KMOV: Model = { name: "KMOV", missing: [], notice: "", netlist: `.subckt KMOV 1 2
+BG1 1 2 I=1.953125e-15*pwrs(V(1,2),9)
+R1 1 2 100000000
+.ends
+`, choices: { original: "KMOV", settings: [{ name: "VN", value: 20, text: "" }, { name: "ALPHA", value: 9, text: "" }], source: `.subckt KMOV 1 2  PARAMS:  VN=20 ALPHA=9
+.param k={1m/VN**ALPHA}
+G1 1 2 VALUE={k*pwrs(V(1,2),ALPHA)}
+R1 1 2 100meg
+.ends
+` } };
+const withModels = (models: readonly Model[], { drawing, ...rest }: Example): Example => ({ ...rest, drawing: { ...drawing, models } });
 
 /** The same drawing as an AC sweep between two frequencies. */
 const sweep = ({ source, drawing }: Example, from: string, to: string): Example =>
@@ -443,11 +459,15 @@ export const EXAMPLES: readonly Example[] = [
       part("R3", 22, 11, 1, "1k"), part("G1", 14, 16)],
     [[0, 0, 15, 0], [0, 0, 0, 6], [4, 0, 4, 2], [13, 0, 13, 4], [15, 0, 15, 4], [4, 6, 10, 6], [4, 10, 10, 10], [9, 8, 9, 10], [9, 8, 10, 8], [18, 8, 22, 8], [22, 8, 22, 9],
       [0, 10, 0, 15], [4, 14, 4, 15], [14, 12, 14, 15], [14, 15, 14, 16], [22, 13, 22, 15], [0, 15, 22, 15]], "1m"),
-  withModel(KOP741, example("transient/97-imported-opamp-slews", "From a model file: an op-amp that cannot keep up",
+  withModels([KOP741], example("transient/97-imported-opamp-slews", "From a model file: an op-amp that cannot keep up",
     [part("V1", -2, 12, 1, "15"), part("V3", 4, 12, 1, "PULSE(-5 5 10u 0.1u 0.1u 60u 200u)"), as("SUB", "X1", 14, 8, 0, "KOP741 OPAMP5 1,2,3,4,5"), part("V2", 14, 13, 1, "-15"),
       part("R1", 20, 12, 1, "2k"), part("C1", 24, 12, 1, "100p"), part("G1", 14, 16)],
     [[-2, 4, -2, 10], [-2, 4, 14, 4], [14, 4, 14, 6], [4, 9, 4, 10], [4, 9, 12, 9], [14, 10, 14, 11], [10, 7, 12, 7], [10, 2, 10, 7], [10, 2, 18, 2], [18, 2, 18, 8], [16, 8, 24, 8], [20, 8, 20, 10],
       [24, 8, 24, 10], [-2, 14, -2, 15], [4, 14, 4, 15], [-2, 15, 24, 15], [20, 14, 20, 15], [24, 14, 24, 15], [14, 15, 14, 16]], "150u", "steady")),
+  withModels([KSW, KMOV], example("transient/104-imported-surge", "From a model file: a varistor stops a surge",
+    [part("V1", 0, 10, 1, "12"), part("V2", 6, 13, 1, "PULSE(5 0 100u 1u 1u 1m 2m)"), part("L1", 22, 2, 1, "10m"), as("SUB", "X1", 16, 11, 0, "KSW BOX c,n,p"), as("SUB", "X2", 28, 4, 1, "KMOV BOX 2,1"),
+      part("C1", 28, 11, 1, "1n"), part("G1", 14, 17)],
+    [[0, 0, 28, 0], [0, 0, 0, 8], [22, 4, 22, 10], [20, 10, 22, 10], [22, 8, 28, 8], [28, 8, 28, 9], [6, 10, 12, 10], [6, 10, 6, 11], [6, 15, 6, 17], [12, 12, 12, 17], [0, 12, 0, 17], [0, 17, 28, 17], [28, 13, 28, 17]], "400u", "steady")),
   { live: true, ...example("live/17-two-switches-one-lamp", "Live: two switches for one lamp",
     [part("V1", 0, 9, 1, "5"), part("S1", 4, 0, 0, "OPEN"), part("R1", 8, 2, 1, "10k"), part("S2", 4, 7, 0, "OPEN"), part("R2", 8, 9, 1, "10k"), as("XOR", "U1", 16, 3, 0, GATE),
       part("R3", 22, 3, 0, "220"), as("E", "D1", 26, 6, 1, "IS=1e-18 N=1.8 RS=4"), part("G1", 13, 12), part("G2", 8, 4)],

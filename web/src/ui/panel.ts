@@ -7,7 +7,7 @@ import { NAMED_PARTS, namedPart } from "../circuit/named";
 import {
   type Field, type Shape, fieldProblem, fieldsOf, hasValue, isRealOpAmp, isSource, numberOf, joinSpec, parseValue, reshape, splitSpec, storesCharge, tidyValue, valueProblem,
 } from "../circuit/value";
-import { engineering, plain } from "../format";
+import { brief, engineering, plain } from "../format";
 import { type PartReading, flowWords, mosfetState, opampState, powerWords, transistorState } from "./results";
 
 export function make<K extends keyof HTMLElementTagNameMap>(
@@ -63,6 +63,8 @@ function modelNote(part: Part): string {
 export interface PanelEvents {
   value(name: string, change: (value: string) => string): void;
   valueDone(): void;
+  /** Gives an imported part another value for one of its settings, or the file's own if the text is empty. Says why if it cannot. */
+  setting(name: string, setting: string, text: string): Promise<string | undefined>;
   rotate(): void;
   remove(): void;
   copy(): void;
@@ -200,8 +202,9 @@ export class Panel {
   }
 
   #showImported(part: Part, model: Model | undefined): void {
-    const placed = readPlaced(part.value), shown = part.value + (model?.missing.length ?? "");
+    const placed = readPlaced(part.value), shown = part.value + (model?.missing.length ?? "") + JSON.stringify(model?.choices?.settings ?? "");
     if (!placed || !model || this.#imported.dataset.shown === shown) return;
+    const focused = this.#imported.contains(document.activeElement) ? document.activeElement : undefined;
     this.#imported.dataset.shown = shown;
     const menus = pinRows("part", placed, pinsOf(model), (pins) => {
       this.events.value(part.name, (now) => writePlaced({ ...readPlaced(now)!, pins }));
@@ -209,8 +212,41 @@ export class Panel {
     });
     this.#imported.replaceChildren(make("p", { textContent: `Model: ${model.name}. Symbol: ${LOOKS[placed.look].title.toLowerCase().replace(/^[np](pn|np|mos)/, (k) => k.toUpperCase())}.` }),
       ...(model.missing.length > 0 ? [make("p", { className: "warn", textContent: "Approximate. Komvos leaves out:" }), make("ul", {}, ...model.missing.map((textContent) => make("li", { textContent })))] : []),
+      ...this.#settings(part.name, model),
       ...(menus.length > 0 ? [make("details", { className: "pins" }, make("summary", { textContent: "Pins of the model" }), ...menus)] : []),
       ...(model.notice ? [make("p", { className: "quiet", textContent: `Its file says: ${model.notice}` })] : []));
+    // Working the model out again takes a moment. The reader may be typing in the next box by then.
+    const same = focused?.id ? document.getElementById(focused.id) : undefined;
+    if (same instanceof HTMLInputElement && focused instanceof HTMLInputElement && focused.dataset.typing) same.value = focused.value;
+    same?.focus();
+  }
+
+  /** The numbers that the author of a model lets a circuit choose. */
+  #settings(name: string, model: Model): HTMLElement[] {
+    const settings = model.choices?.settings ?? [];
+    if (settings.length === 0) return [];
+    const note = make("p", { className: "bad", id: "setting-note" });
+    note.setAttribute("aria-live", "polite");
+    const rows = settings.map((setting, i) => {
+      const id = `setting-${i}`, now = setting.text || brief(setting.value), input = make("input", { id, type: "text", value: now, autocomplete: "off", spellcheck: false, autocapitalize: "off", maxLength: 100 });
+      input.setAttribute("aria-describedby", "setting-note");
+      input.addEventListener("input", () => { input.dataset.typing = "yes"; });
+      input.addEventListener("change", async () => {
+        delete input.dataset.typing;
+        const text = input.value.trim();
+        if (text === now) return;
+        note.textContent = "";
+        const problem = await this.events.setting(name, setting.name, text).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+        input.classList.toggle("bad", problem !== undefined);
+        if (problem) note.textContent = `${setting.name} stays ${now}: ${problem.replace(`${setting.name}: `, "")}.`;
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { input.value = now; input.blur(); }
+      });
+      return make("p", { className: "field" }, make("label", { htmlFor: id, textContent: setting.name }), input);
+    });
+    return [make("details", { className: "pins settings", open: settings.length <= 6 }, make("summary", { textContent: "Settings of the model" }), ...rows, note,
+      make("p", { className: "quiet", textContent: "They change this part only. An empty box takes the file's own value." }))];
   }
 
   #build(part: Part, shape: Shape, ac: boolean): void {

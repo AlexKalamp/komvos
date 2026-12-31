@@ -381,6 +381,8 @@ TEST_CASE("sources with formulas, in all their spellings", "[import]") {
     // The current through a resistor that is not a source, twice, and what LTspice puts beside a source.
     CHECK_THAT(current_at(".subckt S a b\nR1 a b 10\nB1 a b I=I(R1)*2+I(r1) Rpar=5\n.ends", 1), WithinRel(0.4 + 0.2, 1e-12));
     CHECK_THAT(current_at(".subckt S a b\nV1 a c 0\nR1 c b 10\nF1 a b V1 2\nH1 d b POLY(1) V1 0 0 100\nR2 d b 1\nG1 a b d b 1\n.ends", 1), WithinRel(0.1 + 0.2 + 1.0, 1e-9));
+    // Nothing is measured that nobody asks for.
+    CHECK_THAT(only(".subckt S a b\nV1 a c 0\nR1 c b 10\nF1 a b V1 2\nH1 a d V1 3\nR2 d b 1\n.ends").netlist, !ContainsSubstring("_i"));
     // Whether ^ is a power or an exclusive or shows only between conditions.
     CHECK_THAT(current_at(".subckt S a b\nB1 a b I=if((V(a)>1)^(V(a)>2),1,3)\n.ends", 3), WithinRel(3.0, 1e-12));
 }

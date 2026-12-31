@@ -795,7 +795,7 @@ private:
                 metered_.insert(std::string(trim(std::string_view(text).substr(at + 2, text.find(')', at) - at - 2))));
             }
             if (text.front() == 'F' || text.front() == 'H')
-                for (const auto& word : line.words) metered_.insert(upper(word));
+                for (std::size_t i = 3; i < line.words.size(); ++i) metered_.insert(upper(line.words[i]));  // after its name and nodes
         }
     }
 

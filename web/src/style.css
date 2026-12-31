@@ -298,6 +298,9 @@ h2 { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 600; }
 #panel label, dt { color: var(--quiet); }
 #panel label { display: block; }
 #panel input, #panel select { width: 100%; margin-bottom: 0.25rem; }
+#panel .settings .field { display: grid; grid-template-columns: minmax(4rem, max-content) 1fr; align-items: center; gap: 0.5rem; margin: 0 0 0.25rem; }
+#panel .settings label { overflow-wrap: anywhere; }
+#panel .settings input { margin: 0; }
 #panel summary { padding: 0.35rem 0; margin-bottom: 0.25rem; cursor: pointer; }
 dl { margin: 1rem 0; }
 dd { margin: 0 0 0.6rem; font-size: 1.15rem; font-weight: 500; }

@@ -1,4 +1,4 @@
-import type { Equations, ImportedModels, Job, Place, Request, Response, Result } from "./protocol";
+import type { Again, Equations, ImportedModels, Job, Place, Request, Response, Result } from "./protocol";
 
 export class Cancelled extends Error {}
 
@@ -26,7 +26,12 @@ export class Solver {
     return this.#run({ models: text }) as Promise<ImportedModels>;
   }
 
-  #run(request: { job: Job; explain?: Place } | { models: string }): Promise<Result | Equations | ImportedModels> {
+  /** One of them with other settings. */
+  readModel(model: Again): Promise<ImportedModels> {
+    return this.#run({ model }) as Promise<ImportedModels>;
+  }
+
+  #run(request: { job: Job; explain?: Place } | { models: string } | { model: Again }): Promise<Result | Equations | ImportedModels> {
     this.cancel();
     return new Promise((resolve, reject) => {
       const id = this.#nextId++;

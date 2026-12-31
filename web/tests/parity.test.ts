@@ -1,5 +1,6 @@
 // Runs the same circuits through the native program and the WebAssembly build.
 // Both are compiled from the same source, and must agree.
+import { keptModel } from "../src/circuit/imported";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
@@ -743,10 +744,11 @@ test.each(EXAMPLES.filter((e) => !isSwept(e)))("the drawing of $source matches t
   });
 });
 
-test("the example with a model holds what the importer makes of the file", () => {
-  const [model] = EXAMPLES.flatMap((e) => e.drawing.models ?? []);
-  const found = m.readModels(readFileSync(new URL("validation/models/bipolar-opamp.sub", root), "utf8")).models[0]!;
-  expect({ name: found.name, netlist: found.netlist, missing: found.missing, notice: found.notice }).toEqual(model);
+test("the examples with models hold what the importer makes of the files", () => {
+  const models = EXAMPLES.flatMap((e) => e.drawing.models ?? []);
+  expect(models.map((x) => x.name)).toEqual(["KOP741", "KSW", "KMOV"]);
+  const found = ["bipolar-opamp.sub", "behavioural.lib"].flatMap((file) => m.readModels(readFileSync(new URL(`validation/models/${file}`, root), "utf8")).models);
+  for (const model of models) expect(keptModel(found.find((x) => x.name === model.name)!)).toEqual(model);
 });
 
 test("the browser and the native program find the same in every model file", () => {
@@ -754,7 +756,7 @@ test("the browser and the native program find the same in every model file", () 
   for (const file of readdirSync(folder)) {
     const path = new URL(file, folder);
     const theirs = JSON.parse(execFileSync(native, ["--models", path.pathname, "--json"], { encoding: "utf8" })) as object[];
-    expect(m.readModels(readFileSync(path, "utf8")).models.map(({ name, pins, problem, missing, unused, netlist }) => ({ name, pins, problem, missing, unused, netlist })), file).toEqual(theirs);
+    expect(m.readModels(readFileSync(path, "utf8")).models.map(({ name, pins, problem, missing, unused, settings, netlist }) => ({ name, pins, problem, missing, unused, settings: Object.fromEntries(settings.map((s) => [s.name, s.value])), netlist })), file).toEqual(theirs);
   }
 });
 

@@ -1,6 +1,7 @@
 // The window that imports parts from manufacturers' model files: open or paste, choose, check the pins, place.
-import { type FoundModel, type LookName, type Model, LOOKS, guessLook, looksFor, pinTitles, writePlaced } from "../circuit/imported";
+import { type FoundModel, type LookName, type Model, LOOKS, guessLook, keptModel, looksFor, pinTitles, writePlaced } from "../circuit/imported";
 import type { ImportedModels } from "../wasm/komvos.mjs";
+import { brief } from "../format";
 import { make } from "./panel";
 
 export interface ImporterEvents {
@@ -177,8 +178,9 @@ export class Importer {
       add(make("p", { className: "quiet", textContent: `The author of the file chose the order of these pins, so check them. ${notes.length > 0 ? "The file says:" : "The file or the data sheet should say which is which."}` }));
       if (notes.length > 0) add(make("pre", { textContent: notes.join("\n") }));
     }
+    if (m.settings.length > 0) add(make("p", { className: "quiet", id: "model-settings", textContent: `You can change these numbers once it is placed: ${m.settings.slice(0, 12).map((s) => `${s.name} = ${brief(s.value)}`).join(", ")}${m.settings.length > 12 ? `, and ${m.settings.length - 12} more` : ""}.` }));
     const place = make("button", { type: "button", className: "main", id: "place-model", textContent: m.missing.length > 0 ? "Use it anyway, marked as approximate" : "Place it" });
-    place.addEventListener("click", () => this.events.place(writePlaced({ model: m.name, look, pins }), { name: m.name, netlist: m.netlist, missing: m.missing.map((x) => x.slice(0, 400)).slice(0, 60), notice: m.notice.slice(0, 1000) }));
+    place.addEventListener("click", () => this.events.place(writePlaced({ model: m.name, look, pins }), keptModel(m)));
     add(make("div", { className: "place" }, place));
     if (m.unused.length > 0) add(make("details", {}, make("summary", { textContent: "Settings that change nothing here" }), make("ul", {}, ...m.unused.map((textContent) => make("li", { textContent })))));
     if (m.notice) add(make("p", { className: "quiet", textContent: `The file says: ${m.notice}` }));
