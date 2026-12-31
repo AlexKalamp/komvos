@@ -19,6 +19,15 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 08-absorbing-source | solved | 4 | 0.0e+00 V | 7.2e-18 A | 1.0e-16 | pass |
 | 09-r2r-ladder | solved | 12 | 8.9e-16 V | 4.2e-20 A | 5.4e-16 | pass |
 | 10-extreme-values | warning | 4 | 1.7e-15 V | 1.7e-15 A | 8.3e-08 | **MISS** (known) |
+| 100-formula-diode | solved | 3 | 1.1e-15 V | 9.5e-19 A | 2.0e-15 | pass |
+| 101-formula-limits | solved | 7 | 6.4e-17 V | 1.0e-19 A | 5.3e-17 | pass |
+| 102-formula-of-currents | solved | 9 | 4.4e-16 V | 1.1e-18 A | 1.5e-16 | pass |
+| 103-formula-choice | solved | 8 | 0.0e+00 V | 5.6e-19 A | 3.7e-17 | pass |
+| 104-imported-settings | solved | 10 | 2.3e-12 V | 2.3e-15 A | 7.5e-13 | pass |
+| 105-imported-varistor | solved | 5 | 3.3e-13 V | 3.3e-16 A | 1.1e-14 | pass |
+| 106-imported-switches | solved | 15 | 1.0e-16 V | 6.0e-19 A | 1.0e-15 | pass |
+| 107-imported-formula-opamp | solved | 20 | 9.8e-16 V | 4.3e-19 A | 1.5e-12 | pass |
+| 108-imported-polynomial | solved | 13 | 8.1e-17 V | 1.6e-19 A | 1.4e-16 | pass |
 | 11-resistor-grid | solved | | | | | no formula |
 | 12-diode-forward | solved | 3 | 1.3e-16 V | 2.4e-20 A | 1.9e-16 | pass |
 | 13-diode-reverse | solved | 3 | 4.7e-16 V | 6.4e-19 A | 1.3e-07 | pass |
@@ -106,6 +115,8 @@ Limit: relative error 1e-09, or 1e-12 V / 1e-15 A for values near zero.
 | 95-imported-opamp | solved | | | | | no formula |
 | 96-imported-opamp-clips | solved | | | | | no formula |
 | 97-imported-regulator | solved | | | | | no formula |
+| 98-multiplier | solved | 6 | 0.0e+00 V | 3.1e-20 A | 2.1e-17 | pass |
+| 99-square-law-load | solved | 3 | 1.8e-15 V | 1.6e-18 A | 8.9e-16 | pass |
 
 Known miss, 10-extreme-values: V1's 20 nA is the difference between terms of 10 A. Neighbouring double-precision voltages near 10 V are 1.8e-15 V apart, which across 1 ohm is 1.8e-15 A, or 9e-8 of the answer. Komvos reports this circuit with a warning. Accepted on 2026-12-24.
 
@@ -125,6 +136,15 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 08-absorbing-source | solved | 4 | 0.0e+00 V | 1.4e-17 A | 2.0e-16 | pass |
 | 09-r2r-ladder | solved | 12 | 8.9e-16 V | 2.7e-20 A | 3.5e-16 | pass |
 | 10-extreme-values | warning | 4 | 1.8e-15 V | 1.7e-15 A | 8.6e-08 | pass |
+| 100-formula-diode | solved | 3 | 1.1e-15 V | 8.7e-19 A | 2.0e-15 | pass |
+| 101-formula-limits | solved | 7 | 8.9e-16 V | 2.2e-19 A | 2.5e-16 | pass |
+| 102-formula-of-currents | solved | 9 | 4.4e-16 V | 0.0e+00 A | 1.5e-16 | pass |
+| 103-formula-choice | solved | 8 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
+| 104-imported-settings | solved | 10 | 2.3e-12 V | 2.3e-15 A | 7.5e-13 | pass |
+| 105-imported-varistor | solved | 5 | 3.3e-13 V | 3.3e-16 A | 1.1e-14 | pass |
+| 106-imported-switches | solved | 15 | 4.3e-17 V | 1.8e-12 A | 1.0e-06 | pass |
+| 107-imported-formula-opamp | solved | 20 | 3.6e-15 V | 1.2e-13 A | 8.2e-10 | pass |
+| 108-imported-polynomial | solved | 13 | 2.2e-16 V | 6.5e-19 A | 4.5e-16 | pass |
 | 11-resistor-grid | solved | 25 | 2.7e-15 V | 2.6e-18 A | 5.6e-16 | pass |
 | 12-diode-forward | solved | 3 | 2.3e-07 V | 2.3e-10 A | 3.4e-07 | pass |
 | 13-diode-reverse | solved | 3 | 8.9e-16 V | 1.7e-19 A | 1.8e-16 | pass |
@@ -212,6 +232,8 @@ Limit: relative error 0.001, or 1e-06 V / 1e-09 A for values near zero.
 | 95-imported-opamp | solved | 13 | 5.5e-10 V | 3.0e-11 A | 1.8e-08 | pass |
 | 96-imported-opamp-clips | solved | 13 | 2.1e-07 V | 4.0e-11 A | 1.8e-08 | pass |
 | 97-imported-regulator | solved | 6 | 8.0e-09 V | 1.2e-10 A | 3.3e-09 | pass |
+| 98-multiplier | solved | 6 | 0.0e+00 V | 0.0e+00 A | 0.0e+00 | pass |
+| 99-square-law-load | solved | 3 | 1.8e-15 V | 1.7e-18 A | 8.9e-16 | pass |
 
 Known miss, 62-high-voltage-breakdown: ngspice replaces the breakdown current given here, IBV = 5 uA at 1000 V. It judges it too small for a diode with IS = 1 nA, and lets breakdown start from IS instead, which moves the voltage by 0.4 V in 1000. Komvos uses the numbers as given and agrees with the exact formula above.
 

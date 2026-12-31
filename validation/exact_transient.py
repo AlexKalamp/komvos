@@ -288,6 +288,18 @@ def opamp_slew_step(t):
     return {"in": vin, "out": 10 - left}, {"V1": 0.0, "RL": (10 - left) / 1e4, "X1": -(10 - left) / 1e4}
 
 
+def square_law_discharge(t):
+    # C dv/dt = -k v^2, so 1/v grows steadily.
+    v = 10 / (1 + 1e4 * t)
+    i = 1e-3 * v * v
+    return {"a": v}, {"C1": -i, "B1": i}
+
+
+def amplitude_modulation(t):
+    a, b = sin(2 * pi * 1e4 * t), 1 + 0.5 * sin(2 * pi * 1e3 * t)
+    return {"a": a, "b": b, "out": a * b}, {"V1": 0.0, "V2": 0.0, "B1": -a * b / 1e3, "R1": a * b / 1e3}
+
+
 EXACT = {
     "01-rc-charging": rc_charging,
     "02-rl-rise": rl_rise,
@@ -314,5 +326,7 @@ EXACT = {
     "74-555-astable": timer_astable,
     "80-opamp-small-step": opamp_small_step,
     "81-opamp-slew-step": opamp_slew_step,
+    "99-square-law-discharge": square_law_discharge,
+    "100-amplitude-modulation": amplitude_modulation,
     # 09, 10 and the other diodes and transistors have no formula here: compared with ngspice only.
 }

@@ -28,7 +28,7 @@ some time for each change: a thousandth of the chip's delay, half before and hal
 
 A subcircuit is the same in both, but our answer has the current into each of its pins. So ngspice gets a source of 0 V in
 front of every pin of an X part. A line ".include FILE" names a manufacturer's model file. ngspice gets that file as it is, not
-as Komvos rewrites it. There a single .model line is used through an X part too, so ngspice gets a subcircuit around it.
+as Komvos rewrites it, in its PSpice mode if the file has settings or formulas. There a single .model line is used through an X part too, so ngspice gets a subcircuit around it.
 
 The nodes and sources that this adds are left out of the
 saved answers, as are ngspice's own nodes inside parts: see is_added.
@@ -53,6 +53,12 @@ def included(text):
 def fingerprint(text):
     """Changes when a circuit, or a model file that it uses, does."""
     return hashlib.sha256((text + included(text)).encode()).hexdigest()
+
+
+def mode(text):
+    """What to start ngspice with. A model file with settings and formulas is written for PSpice, whose functions and switches
+    ngspice only knows if told so."""
+    return ["-D", "ngbehavior=psa"] if "{" in included(text) else []
 
 
 def value(text):
@@ -270,7 +276,8 @@ def with_pins(text, models):
         for line in re.sub(r"\n[+]", " ", where).splitlines():
             words = line.split()
             if words and words[0].lower() == ".subckt":
-                pins.setdefault(plain(words[1]).upper(), [plain(p) for p in words[2:]])
+                names = re.split(r"(?i)\bPARAMS:|\S+\s*=", line)[0].split()[2:]
+                pins.setdefault(plain(words[1]).upper(), [plain(p) for p in names])
                 original[plain(words[1]).upper()] = words[1]
                 depth += 1
             elif words and words[0].lower() == ".ends":
@@ -299,7 +306,7 @@ def with_pins(text, models):
 
 
 def op_amp(name, gain, low, high, vos=0.0, gbw=0.0, sr=0.0, rout=0.0, imax=0.0):
-    """Our op-amp as a subcircuit. Its current is that of B1, so B1 always drives it."""
+    """Our op-amp as a subcircuit. Its current is that of Bopamp, so Bopamp always drives it."""
     middle, half = (high + low) / 2, (high - low) / 2
     u = f"(V(p) - V(n) + {vos!r})" if vos else "(V(p) - V(n))"
     inside = "inside_added" if rout else "out"
@@ -307,15 +314,15 @@ def op_amp(name, gain, low, high, vos=0.0, gbw=0.0, sr=0.0, rout=0.0, imax=0.0):
     if gbw:
         # The voltage on C1 is the output. It moves until the input is the one that would hold it. Close to a limit
         # that input grows without end, which ngspice cannot follow, so a steep straight line takes over. With
-        # it, 1 V too much at the input moves C1 1 mV past the limit, and B1 cuts that off.
+        # it, 1 V too much at the input moves C1 1 mV past the limit, and Bopamp cuts that off.
         held = (f"({half / gain!r} * atanh(min(max((V(y_added) - {middle!r}) / {half!r}, -0.999999999), 0.999999999))"
                 f" + 1e3 * (max(V(y_added) - {high!r}, 0) + min(V(y_added) - {low!r}, 0)))")
         speed = f"{2 * math.pi * gbw!r} * ({u} - {held})"
         if sr:
             speed = f"{sr!r} * tanh({2 * math.pi * gbw / sr!r} * ({u} - {held}))"
-        lines += [f"B2 0 y_added I = 1e-9 * {speed}", f"C1 y_added 0 1n IC={min(max(0.0, low), high)!r}", f"B1 {inside} 0 V = min(max(V(y_added), {low!r}), {high!r})"]
+        lines += [f"B2 0 y_added I = 1e-9 * {speed}", f"C1 y_added 0 1n IC={min(max(0.0, low), high)!r}", f"Bopamp {inside} 0 V = min(max(V(y_added), {low!r}), {high!r})"]
     else:
-        lines.append(f"B1 {inside} 0 V = {middle!r} + {half!r} * tanh({gain / half!r} * {u})")
+        lines.append(f"Bopamp {inside} 0 V = {middle!r} + {half!r} * tanh({gain / half!r} * {u})")
     if imax:
         lines.append(f"B3 {inside} out I = {imax!r} * tanh(V({inside}, out) / {rout * imax!r})")
     elif rout:
@@ -337,12 +344,20 @@ def switch(match):
 
 def is_added(name):
     """Whether an ngspice vector belongs to something that is not in our netlist."""
-    return "_added" in name or "." in re.sub(r"^i\(b\..*|^b\.x\w+\.b1#branch$", "", name) or "#internal" in name or name.count("#") > ("#branch" in name)
+    return "_added" in name or "." in re.sub(r"^i\(b\.x\w+\.bopamp\)$|^b\.x\w+\.bopamp#branch$", "", name) or "#internal" in name or name.count("#") > ("#branch" in name)
 
 
 def current_name(name):
     """The part whose current an ngspice vector holds, or None if it is a voltage. X1.in is the pin of a subcircuit."""
     if pin := re.fullmatch(r"(?:i\()?vpin_(x[^_]*)_(\w+?)(?:\)|#branch)", name):
         return f"{pin[1]}.{pin[2]}"
-    match = re.fullmatch(r"i\((?:b\.)?(\w+)(?:\.b1)?\)|(?:b\.)?(\w+)(?:\.b1)?#branch", name)
+    match = re.fullmatch(r"i\((?:b\.)?(\w+)(?:\.bopamp)?\)|(?:b\.)?(\w+)(?:\.bopamp)?#branch", name)
     return match and (match[1] or match[2])
+
+
+def has_current(name, text):
+    """Whether ngspice gives this part's current: that of a source of voltage, a coil, a subcircuit's pin or an op-amp. A B source
+    is one of them only if its formula is a voltage."""
+    if name[0] in "bB":
+        return bool(re.search(rf"(?im)^{re.escape(name)}\s+\S+\s+\S+\s+V\s*=", text))
+    return name[0] in "vVxXlLeEhH"

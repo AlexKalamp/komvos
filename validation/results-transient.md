@@ -25,6 +25,11 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 08-inductor-start | solved | 71 | 213 | 0.0087% | I(R1) at 0.000318 s | pass |
 | 09-rc-pulse-train | solved | 748 | | | | no formula |
 | 10-rlc-fast-edges | solved | 1238 | | | | no formula |
+| 100-amplitude-modulation | solved | 2064 | 14448 | 1.5e-14% | I(B1) at 0.00013 s | pass |
+| 101-imported-chopper | solved | 1711 | | | | no formula |
+| 102-imported-comparator | solved | 826 | | | | no formula |
+| 103-imported-formula-opamp-slews | solved | 429 | | | | no formula |
+| 104-imported-surge | solved | 666 | | | | no formula |
 | 11-two-speeds | solved | 177 | 1416 | 0.011% | I(R2) at 0 s | pass |
 | 12-half-wave-rectifier | solved | 524 | | | | no formula |
 | 13-smoothed-rectifier | solved | 1073 | | | | no formula |
@@ -113,6 +118,7 @@ Limit: 0.1% of the range, at every time Komvos solved, for every voltage and cur
 | 96-imported-half-wave | solved | 2318 | | | | no formula |
 | 97-imported-opamp-slews | solved | 1182 | | | | no formula |
 | 98-imported-multivibrator | solved | 7557 | | | | no formula |
+| 99-square-law-discharge | solved | 226 | 678 | 0.0094% | V(a) at 0.000182 s | pass |
 
 ## Against ngspice 47
 
@@ -131,6 +137,11 @@ own points, as on the plot.
 | 08-inductor-start | solved | 71 | 966 | 0.022% | I(l1) at 2e-05 s | pass |
 | 09-rc-pulse-train | solved | 748 | 1644 | 0.043% | V(out) at 0.000513 s | pass |
 | 10-rlc-fast-edges | solved | 1238 | 2565 | 0.027% | I(l1) at 2.66e-05 s | pass |
+| 100-amplitude-modulation | solved | 2064 | 2898 | 0.021% | V(a) at 0.00147 s | pass |
+| 101-imported-chopper | solved | 1711 | 5427 | 0.051% | I(x1.n) at 0.000276 s | pass |
+| 102-imported-comparator | solved | 826 | 3864 | 0.013% | I(x1.out) at 8.34e-05 s | pass |
+| 103-imported-formula-opamp-slews | solved | 429 | 5928 | 0.0012% | V(out) at 1e-05 s | pass |
+| 104-imported-surge | solved | 666 | 5225 | 0.021% | I(x1.p) at 0.0001 s | pass |
 | 11-two-speeds | solved | 177 | 2000 | 0.036% | V(a) at 6.93e-08 s | pass |
 | 12-half-wave-rectifier | solved | 524 | 1449 | 0.054% | V(out) at 0.0214 s | pass |
 | 13-smoothed-rectifier | solved | 1073 | 1449 | 0.041% | V(out) at 0.0842 s | pass |
@@ -219,6 +230,7 @@ own points, as on the plot.
 | 96-imported-half-wave | solved | 2318 | 2435 | 0.0022% | V(out) at 1.26e-06 s | pass |
 | 97-imported-opamp-slews | solved | 1182 | 5988 | 0.014% | I(x1.2) at 9.08e-05 s | pass |
 | 98-imported-multivibrator | solved | 7557 | 6000 | 0.034% | I(x2.c) at 2.01e-10 s | pass |
+| 99-square-law-discharge | solved | 226 | 483 | 0.013% | V(a) at 2.29e-06 s | pass |
 
 Known miss, 60-flyback-converter: after every switching two coils ring at 15 MHz with next to nothing to damp them, and a tiny error in the frequency adds up over thousands of periods until the phase is lost. ngspice loses it too: with 4 and with 12 times as many steps, its own answers for V(s) differ by up to 24%. What the converter is for is not in doubt: V(out) agrees to 0.07%. 63-flyback-with-snubbers is the same converter with the damping that a real one has.
 Known miss, 67-gated-ring-oscillator: ngspice notices a crossing at the end of a time step, a little late, and the ring adds that up. Its half period is 251.415 ns with 2 million steps, ours 251.379 ns, and the exact one 251.380 ns (a native test checks that). After 60 of them ngspice is 2.4 ns behind, where 2 ns are allowed.

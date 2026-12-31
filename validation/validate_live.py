@@ -69,7 +69,7 @@ def main():
         window = JUMP_WINDOW * result["times"][-1]
         near = lambda t: window if path.stem in JUMPING or any(abs(t - change) <= window for change in changes) else 0.0
         known = KNOWN_MISSES.get(path.stem)
-        worst = against_ngspice(result, reference, near)
+        worst = against_ngspice(result, reference, near, path.read_text())
         ngspice_rows.append(f"{row} {worst.cells(known)} |")
         ok &= worst.acceptable(known)
         if known and worst.passed:

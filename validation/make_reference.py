@@ -12,7 +12,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ngspice_deck import current_name, fingerprint, for_ngspice, is_added
+from ngspice_deck import current_name, fingerprint, for_ngspice, is_added, mode
 
 HERE = Path(__file__).resolve().parent
 # Diodes and transistors are solved by iteration, and ngspice stops within 0.1% by
@@ -48,7 +48,7 @@ def run(circuit, version):
         body = for_ngspice(re.sub(r"(?im)^\.end\s*$", "", text)) + HINTS.get(circuit.stem, "")
         deck = Path(folder, "deck.cir")
         deck.write_text(f"{circuit.stem}\n{body}\n{OPTIONS}\n.control\nset filetype=ascii\nop\nwrite out.raw\nquit\n.endc\n.end\n")
-        done = subprocess.run(["ngspice", "-n", "-b", deck.name], cwd=folder, capture_output=True, text=True, timeout=30)
+        done = subprocess.run(["ngspice", "-n", *mode(text), "-b", deck.name], cwd=folder, capture_output=True, text=True, timeout=30)
         raw = Path(folder, "out.raw")
         if not raw.exists():
             raise RuntimeError(f"ngspice failed on {circuit.name}:\n{done.stdout}{done.stderr}")

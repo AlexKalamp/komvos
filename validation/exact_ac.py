@@ -426,6 +426,45 @@ def current_feedback(f):
             {"V1": -i, "R1": i, "VS": i, "C1": i, "H1": -coil, "L1": coil, "R2": d / 1e3, "F1": 0.2 * i, "E1": -out / 1e3, "R3": out / 1e3})
 
 
+def voltage_controlled_gain(f):
+    # Around in = 0 the square adds nothing, so what is left is the 4 V.
+    s = 2j * pi * f
+    out = 4 / (1 + s * 1e-4)
+    i = (4 - out) / 1e3
+    return {"in": 1, "gain": 0, "x": 4, "out": out}, {"V1": 0, "V2": 0, "B1": -i, "R1": i, "C1": i}
+
+
+def formula_diode_slope(f):
+    low, high = D(0), D(5)
+    for _ in range(100):
+        v = (low + high) / 2
+        low, high = (low, v) if D("1e-12") * ((v / D("0.025")).exp() - 1) > (5 - v) / 1000 else (v, high)
+    slope = float(D("1e-12") / D("0.025") * (v / D("0.025")).exp())
+    a = 1e-3 / (1e-3 + slope + 2j * pi * f * 1e-6)
+    i = (1 - a) / 1e3
+    return {"in": 1, "a": a}, {"V1": -i, "R1": i, "B1": slope * a, "C1": 2j * pi * f * 1e-6 * a}
+
+
+def imported_formula_opamp(f):
+    # GIN 6.2831853 GBW C1 into RX and CX, then 75 ohm. The feedback and the load are the 11k of R1 and R2.
+    c = 10e-9
+    g = 6.2831853 * 1e6 * c
+    gain = g / (g / 1e5 + 2j * pi * f * c)
+    share = 11e3 / (11e3 + 75)
+    out = gain * share / (1 + gain * share / 11)
+    i = out / 11e3
+    return ({"vp": 0, "vm": 0, "in": 1, "n": out / 11, "out": out},
+            {"V1": 0, "V2": 0, "V3": 0, "X1.inp": 0, "X1.inn": 0, "X1.vcc": 0, "X1.vee": 0, "X1.out": -i, "R1": i, "R2": i})
+
+
+def imported_switch_half_way(f):
+    # Half way between 1 V and 3 V the resistance is the root of 10 ohm times 1 Mohm.
+    s, r = 2j * pi * f, (10 * 1e6) ** 0.5
+    out = (1 / r) / (1 / r + 1e-4 + s * 1e-8)
+    i = (1 - out) / r
+    return {"in": 1, "c": 0, "out": out}, {"V1": -i, "V2": 0, "X1.p": i, "X1.n": -i, "X1.c": 0, "C1": s * 1e-8 * out, "R1": out / 1e4}
+
+
 EXACT = {
     "01-rc-low-pass": rc_low_pass,
     "02-rc-high-pass": rc_high_pass,
@@ -464,4 +503,8 @@ EXACT = {
     "48-opamp-output-impedance": output_impedance,
     "50-gyrator": controlled_gyrator,
     "51-current-feedback": current_feedback,
+    "58-voltage-controlled-gain": voltage_controlled_gain,
+    "59-formula-diode-slope": formula_diode_slope,
+    "60-imported-formula-opamp": imported_formula_opamp,
+    "61-imported-switch-half-way": imported_switch_half_way,
 }

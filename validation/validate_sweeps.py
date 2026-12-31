@@ -17,7 +17,7 @@ import validate_ac
 import validate_transient
 from exact_sweeps import EXACT
 from validate import EXACT_FLOOR, EXACT_RELATIVE, NGSPICE_FLOOR, NGSPICE_RELATIVE, solve
-from ngspice_deck import fingerprint
+from ngspice_deck import fingerprint, has_current
 
 HERE = Path(__file__).resolve().parent
 # A computed step such as 0.05 ends at 4.99999999999999 in ngspice.
@@ -44,10 +44,10 @@ def lower(d):
     return {k.lower(): v for k, v in d.items()}
 
 
-def compare_dc(run, points, worst):
+def compare_dc(run, points, worst, text):
     """points: (swept value, voltages, currents), one for each of ours."""
     ours_v = lower(run["voltages"])
-    ours_i = {k.lower(): v for k, v in run["currents"].items() if k[0] in "vVxXlLeEhH"}
+    ours_i = {k.lower(): v for k, v in run["currents"].items() if has_current(k, text)}
     for k, (at, volts, amps) in enumerate(points):
         for unit, letter, ours, theirs in (("V", "V", ours_v, lower(volts)), ("A", "I", ours_i, lower(amps))):
             if ours.keys() != theirs.keys():
@@ -57,7 +57,7 @@ def compare_dc(run, points, worst):
                 worst.add(f"{letter}({name})", unit, f"{float(at):.4g}" if at is not None else "the only point", mine, reference)
 
 
-def against_formula(run, formula):
+def against_formula(run, formula, text):
     values = run["values_set"]
     if "times" in run:
         return validate_transient.against_formula(run, lambda t: formula(t, values), 0.0)
@@ -65,25 +65,25 @@ def against_formula(run, formula):
         return validate_ac.against_formula(run, lambda f: formula(f, values))
     worst = Worst(EXACT_RELATIVE, EXACT_FLOOR)
     axis = [Decimal(v) for v in run["values"]] if "values" in run else [None]
-    compare_dc(run, [(at, *formula(at, values)) for at in axis], worst)
+    compare_dc(run, [(at, *formula(at, values)) for at in axis], worst, text)
     return worst
 
 
-def against_ngspice(run, reference):
+def against_ngspice(run, reference, text):
     if "times" in run:
-        return validate_transient.against_ngspice(run, reference, lambda t: 0.0)
+        return validate_transient.against_ngspice(run, reference, lambda t: 0.0, text)
     if "frequencies" in run:
-        return validate_ac.against_ngspice(run, reference)
+        return validate_ac.against_ngspice(run, reference, text)
     worst = Worst(NGSPICE_RELATIVE, NGSPICE_FLOOR)
     if "values" not in run:
-        compare_dc(run, [(None, reference["voltages"], reference["currents"])], worst)
+        compare_dc(run, [(None, reference["voltages"], reference["currents"])], worst, text)
         return worst
     axis, theirs = run["values"], reference["values"]
     span = max(axis) - min(axis)
     if len(axis) != len(theirs) or any(abs(a - b) > SAME_VALUE * span for a, b in zip(axis, theirs)):
         sys.exit("ngspice solved other values")
     compare_dc(run, [(at, {n: w[k] for n, w in reference["voltages"].items()}, {n: w[k] for n, w in reference["currents"].items()})
-                     for k, at in enumerate(axis)], worst)
+                     for k, at in enumerate(axis)], worst, text)
     return worst
 
 
@@ -116,7 +116,7 @@ def main():
         kind = "transient" if "times" in result[0] else "AC" if "frequencies" in result[0] else "DC"
         row = f"| {path.stem} | {kind} | {status} | {len(result)} |"
         if path.stem in EXACT:
-            cells, passed = summary([against_formula(run, EXACT[path.stem]) for run in result])
+            cells, passed = summary([against_formula(run, EXACT[path.stem], path.read_text()) for run in result])
             exact_rows.append(f"{row} {cells} |")
             ok &= passed
         else:
@@ -128,7 +128,7 @@ def main():
             for ours, theirs in zip(result, reference["runs"]))
         if not same:
             sys.exit(f"{path.name}: the runs have other part values than ngspice was given: run validation/make_sweep_reference.py")
-        cells, passed = summary([against_ngspice(*pair) for pair in zip(result, reference["runs"])])
+        cells, passed = summary([against_ngspice(*pair, path.read_text()) for pair in zip(result, reference["runs"])])
         ngspice_rows.append(f"{row} {cells} |")
         ok &= passed
 

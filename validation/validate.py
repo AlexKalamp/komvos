@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from exact import EXACT
-from ngspice_deck import fingerprint
+from ngspice_deck import fingerprint, has_current
 
 HERE = Path(__file__).resolve().parent
 
@@ -116,7 +116,7 @@ def main():
     exact_rows, ngspice_rows, versions = [], [], set()
     circuits = sorted((HERE / "circuits").glob("*.cir"))
     for path in circuits:
-        result = solve(options.komvos, path)
+        result, text = solve(options.komvos, path), path.read_text()
         status = result["status"]  # "warning" is usable: it must meet the same limits
         if status == "failed":
             ok = False
@@ -124,7 +124,7 @@ def main():
                 rows.append(f"| {path.stem} | failed | | | | | **FAIL** |")
             continue
         ours = ({k.lower(): v for k, v in result["voltages"].items()},
-                {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVxXlLeEhH"})
+                {k.lower(): v for k, v in result["currents"].items() if has_current(k, text)})
 
         if path.stem in EXACT:
             c = Comparison(ours, EXACT[path.stem](), EXACT_RELATIVE, EXACT_FLOOR)
@@ -137,7 +137,7 @@ def main():
             exact_rows.append(f"| {path.stem} | {status} | | | | | no formula |")
 
         reference = json.loads((HERE / "reference" / f"{path.stem}.json").read_text())
-        if reference["circuit_sha256"] != fingerprint(path.read_text()):
+        if reference["circuit_sha256"] != fingerprint(text):
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_reference.py")
         versions.add(reference["ngspice_version"])
         c = Comparison(ours, (reference["voltages"], reference["currents"]), NGSPICE_RELATIVE, NGSPICE_FLOOR)
