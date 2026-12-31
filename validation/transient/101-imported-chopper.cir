@@ -1,0 +1,10 @@
+* A switch from a file cuts a voltage into pieces, and a filter smooths them
+.include ../models/behavioural.lib
+V1 vcc 0 10
+V2 c 0 PULSE(0 5 5u 1u 1u 19u 50u)
+X1 vcc p c KSW
+R1 p 0 1k
+R2 p out 1k
+C1 out 0 100n
+.tran 1u 500u
+.end

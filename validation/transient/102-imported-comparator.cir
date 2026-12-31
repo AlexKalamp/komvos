@@ -1,0 +1,8 @@
+* A comparator from a file, which jumps, follows a sine
+.include ../models/behavioural.lib
+V1 in 0 SIN(0 1 1k)
+V2 ref 0 0.5
+X1 in ref out KCMP
+R1 out 0 10k
+.tran 5u 2m
+.end

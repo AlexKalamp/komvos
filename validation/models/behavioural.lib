@@ -1,0 +1,64 @@
+* Parts described by settings and formulas, in the styles of PSpice and LTspice. The numbers are made up.
+.param scale=1k
+.func par(a,b) {a*b/(a+b)}
+
+* A divider whose size can be set, used once more inside another with other settings
+.subckt KDIV a b c PARAMS: R1=1k RATIO=0.25
+Rtop a b {R1}
+Rlow b c {R1*RATIO/(1-RATIO)}
+.ends
+.subckt KDIV2 in out ref PARAMS: TOTAL={4*scale}
+X1 in mid ref KDIV PARAMS: R1={TOTAL/2} RATIO=0.5
+X2 mid out ref KDIV PARAMS: RATIO={1/3} R1={par(TOTAL,TOTAL)}
+.ends
+
+* A varistor: the current grows as a high power of the voltage
+.subckt KMOV 1 2 PARAMS: VN=20 ALPHA=9
+.param k={1m/VN**ALPHA}
+G1 1 2 VALUE={k*pwrs(V(1,2),ALPHA)}
+R1 1 2 100meg
+.ends
+
+* A switch that follows a voltage, from 1 V (off) to 3 V (on)
+.subckt KSW p n c
+S1 p n c 0 SWM
+RC c 0 1meg
+.model SWM VSWITCH(RON=10 ROFF=1meg VON=3 VOFF=1)
+.ends
+
+* A relay: its contact follows the current through its coil
+.subckt KRELAY a b p n PARAMS: IPULL=10m
+VS a x 0
+RCOIL x b 100
+W1 p n VS CONTACT
+.model CONTACT ISWITCH(RON=0.1 ROFF=100k ION={IPULL} IOFF={IPULL/2})
+.ends
+
+* An op-amp from formulas: a limited input stage, one pole, and an output that keeps away from the supplies
+.subckt KOPA inp inn vcc vee out PARAMS: GBW=1meg SR=2 GAIN=100k
+.param C1=10n
+GIN 0 x VALUE={LIMIT(V(inp,inn)*6.2831853*GBW*C1, -SR*1meg*C1, SR*1meg*C1)}
+RX x 0 {GAIN/(6.2831853*GBW*C1)}
+CX x 0 {C1}
+EOUT y 0 VALUE={MIN(MAX(V(x), V(vee)+1.5), V(vcc)-1.5)}
+ROUT y out 75
+GSUP vcc vee POLY(1) (vcc,vee) 1m 20u 1u
+.ends
+
+* A multiplier with offsets, as a polynomial of two voltages: 0.1 x y + 0.01 x^2
+.subckt KMUL x y z
+E1 z1 0 POLY(2) (x,0) (y,0) 0 0 0 0.01 0.1
+R1 z1 z 50
+RX x 0 100k
+RY y 0 100k
+.ends
+
+* A thermistor-like curve from a table, and a comparator
+.subckt KTAB a b
+G1 a b TABLE {V(a,b)} = (-10,-2m) (-1,-1m) (0,0) (1,1m) (10,2m)
+.ends
+.subckt KCMP inp inn out PARAMS: VH=5
+B1 y 0 V=if(V(inp)>V(inn), {VH}, 0)
+R1 y out 1k
+C1 out 0 100p
+.ends

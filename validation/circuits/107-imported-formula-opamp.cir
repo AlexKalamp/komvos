@@ -1,0 +1,13 @@
+* An op-amp made of formulas: gain -4, and one that meets its limit
+.include ../models/behavioural.lib
+V1 vp 0 12
+V2 vm 0 -12
+V3 in 0 1.5
+R1 in n 10k
+R2 n out 40k
+X1 0 n vp vm out KOPA
+R3 in m 10k
+R4 m top 100k
+X2 0 m vp vm top KOPA
+R5 top 0 2k
+.end

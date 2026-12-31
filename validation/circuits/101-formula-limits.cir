@@ -1,0 +1,8 @@
+* A high gain that stops at 0 and 5 V, with feedback and without
+V1 in 0 1.2
+B1 out 0 V=min(max(1e4*(V(in)-V(fb)), 0), 5)
+R1 out fb 2k
+R2 fb 0 1k
+B2 top 0 V=min(max(1e4*V(in), 0), 5)
+R3 top 0 1k
+.end

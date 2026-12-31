@@ -1,0 +1,5 @@
+* A load whose current is the square of its voltage
+V1 in 0 10
+R1 in out 1k
+B1 out 0 I=2m*V(out)^2
+.end

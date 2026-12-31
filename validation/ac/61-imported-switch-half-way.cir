@@ -1,0 +1,9 @@
+* A switch from a file half way, as a resistor in a filter
+.include ../models/behavioural.lib
+V1 in 0 2 AC 1
+V2 c 0 2
+X1 in out c KSW
+C1 out 0 10n
+R1 out 0 10k
+.ac dec 10 10 1meg
+.end

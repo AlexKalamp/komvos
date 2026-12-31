@@ -1,0 +1,5 @@
+* A capacitor emptied by a current that is the square of its voltage
+C1 a 0 1u IC=10
+B1 a 0 I=1m*V(a)^2
+.tran 10u 2m uic
+.end

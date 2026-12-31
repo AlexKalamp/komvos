@@ -1,0 +1,7 @@
+* An absolute value and a choice between two formulas
+V1 a 0 -3
+V2 b 0 2
+B1 x 0 V=abs(V(a))+V(b)
+B2 y 0 V=V(a)>V(b) ? 10 : V(a,b)*2
+R1 x y 1k
+.end

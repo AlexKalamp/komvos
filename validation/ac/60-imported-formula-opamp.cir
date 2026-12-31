@@ -1,0 +1,10 @@
+* The bandwidth of the op-amp made of formulas, at a gain of 11
+.include ../models/behavioural.lib
+V1 vp 0 12
+V2 vm 0 -12
+V3 in 0 0.1 AC 1
+X1 in n vp vm out KOPA
+R1 n 0 1k
+R2 out n 10k
+.ac dec 10 10 10meg
+.end

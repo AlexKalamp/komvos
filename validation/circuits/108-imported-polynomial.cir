@@ -1,0 +1,10 @@
+* A multiplier from a file, written as a polynomial, and a curve from a table
+.include ../models/behavioural.lib
+V1 x 0 4
+V2 y 0 3
+X1 x y z KMUL
+R1 z 0 1k
+V3 in 0 8
+R2 in t 2k
+X2 t 0 KTAB
+.end
