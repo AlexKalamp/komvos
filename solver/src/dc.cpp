@@ -155,7 +155,9 @@ DcResult solve_still(const Circuit& circuit, const DcSettings& settings, Capture
     }
     if (!solved && newton.failure == Code::SingularMatrix)
         return fail(std::move(result), Code::SingularMatrix,
-                    "the equations are singular to working precision; the part values are too far apart");
+                    std::string("the equations are singular to working precision: the part values are too far apart") +
+                        (std::any_of(circuit.parts.begin(), circuit.parts.end(), [](const Part& p) { return follows_formula(p) || follows_voltage(p) || follows_current(p); })
+                             ? ", or a controlled source leaves a voltage undecided" : ""));
     if (!solved)
         return fail(std::move(result), Code::Inaccurate, "the solution overflowed; the part values are too extreme");
 

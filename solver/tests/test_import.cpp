@@ -189,6 +189,11 @@ TEST_CASE("microohms inside a part do not spoil a small current", "[import]") {
     const auto r = solve_dc("V1 a 0 24\nR1 a b 1\nX1 b F\n.subckt F p\nR1 p 0 2.4meg\nR2 p m 1\nD1 0 m MD\n.model MD D(IS=1e-10 N=0.4 RS=3e-6)\n.ends");
     REQUIRE(r.status == Status::Solved);
     CHECK(r.estimated_error < DcSettings{}.warn_error);
+    // Nor do nanoohms that a file writes as a resistor, as thermistor models do.
+    const auto m = only(".subckt S a b\nR1 a m 1n\nR2 m b 1T\nR3 m b 1k\n.ends");
+    const auto small = solve_dc("V1 a 0 5\nR1 a b 1k\nX1 b 0 S\n" + m.netlist);
+    REQUIRE(small.status == Status::Solved);
+    CHECK(small.estimated_error < 1e-12);
 }
 
 TEST_CASE("damaged files are read or refused, but never do harm", "[import]") {
@@ -423,4 +428,15 @@ TEST_CASE("less usual lines", "[import]") {
     CHECK(coils.problem == "");
     CHECK_THAT(joined(coils.missing), ContainsSubstring("0.99999"));
     CHECK(std::count(coils.netlist.begin(), coils.netlist.end(), 'K') == 3);
+}
+
+TEST_CASE("the sign for micro is read, however the file writes it", "[import]") {
+    for (const std::string micro : {"\xC2\xB5", "\xCE\xBC", "\xB5", "u"}) {
+        const ImportedModel m = only(".subckt A 1 2\nC1 1 2 316" + micro + "F\nR1 1 2 {2*1" + micro + "*1Meg}\n.ends\n");
+        CAPTURE(micro, m.problem);
+        CHECK(m.problem.empty());
+        CHECK_THAT(m.netlist, ContainsSubstring("0.000316") && ContainsSubstring("R1 1 2 2\n"));
+    }
+    // Any other letter outside ASCII after a number is refused, not skipped.
+    CHECK_FALSE(only(".subckt A 1 2\nC1 1 2 316\xEF\xBF\xBD\n.ends\n").problem.empty());
 }

@@ -208,6 +208,23 @@ struct File {
     std::string notice;
 };
 
+// The sign for micro as a u: one of two letters in UTF-8, or a byte of its own in older files.
+std::string with_plain_micro(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const std::string_view two = text.substr(i, 2);
+        if (two == "\xC2\xB5" || two == "\xCE\xBC") {
+            out += 'u';
+            ++i;
+        } else {
+            const bool alone = text[i] == '\xB5' && (i == 0 || static_cast<unsigned char>(text[i - 1]) < 0x80);
+            out += alone ? 'u' : text[i];
+        }
+    }
+    return out;
+}
+
 // One line for each statement: without comments, and with its continuations.
 Words statements(std::string_view text, std::string& notice) {
     Words out;
@@ -282,7 +299,7 @@ void read_settings(const Words& words, std::size_t first, RawModel& out) {
 File read_file(std::string_view text) {
     File file;
     std::vector<std::size_t> open{0};
-    for (std::string& line : statements(text, file.notice)) {
+    for (std::string& line : statements(with_plain_micro(text), file.notice)) {
         // PARAMS:A=1
         for (std::size_t at = upper(line).find("PARAMS:"); at != line.npos; at = line.npos) line.replace(at, 7, " PARAMS: ");
         // X1 a b NAME {A=1 B=2} is how IsSpice writes them.
@@ -1054,6 +1071,8 @@ private:
         if (v == 0.0) return add(parts_.fresh("V" + own) + ends + "0");  // a wire
         // A source whose current follows its own voltage can have a resistance below zero. A resistor cannot.
         if (v < 0.0 && letter == 'R') return add(parts_.fresh("G" + own) + ends + from + " " + to + " " + number(1.0 / v));
+        // Across a nanoohm the voltage is lost in the rounding of its two ends. A closed switch has its current as an unknown.
+        if (v < 1e-3 && letter == 'R') return add(parts_.fresh("S" + own) + ends + "CLOSED RON=" + number(v));
         add(own + ends + number(v) + (options.contains("IC") ? " IC=" + number(value(name, options["IC"])) : ""));
     }
 
