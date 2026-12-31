@@ -28,7 +28,7 @@ MOSFETS = {p.stem for p in (ROOT / "validation" / "circuits").glob("*.cir")
 
 
 # Misses against ngspice that section 6.2 explains.
-NGSPICE_MISSES = {"DC": ["62-high-voltage-breakdown"], "AC": [],
+NGSPICE_MISSES = {"DC": ["62-high-voltage-breakdown"], "AC": ["61-imported-switch-half-way"],
                   "Transient": ["60-flyback-converter", "67-gated-ring-oscillator", "68-schmitt-oscillator", "74-555-astable", "79-slow-ramp"]}
 
 

@@ -21,23 +21,23 @@ After the first visit it also works without a connection, and can be installed a
 
 **Current state: version 1 is complete. Since then: op-amps, ideal or with the limits of real ones, N and P MOSFETs,
 charge storage, PNP transistors, Zener diodes, LEDs, switches, potentiometers, transformers,
-the numbers of 21 common parts, sweeps, harmonics and distortion, live mode with instruments, step-by-step equations, digital parts (gates, flip-flops, a counter and the 555 timer), and the import of manufacturers' SPICE models.**
+the numbers of 21 common parts, sweeps, harmonics and distortion, live mode with instruments, step-by-step equations, digital parts (gates, flip-flops, a counter and the 555 timer), and the import of manufacturers' SPICE models, with their settings, formulas and switches.**
 
 ## How accurate is it?
 
-252 circuits, chosen before their results were seen, against ngspice 47:
+273 circuits, chosen before their results were seen, against ngspice 47:
 
 | Analysis | Circuits | Worst difference | Limit |
 |---|---|---|---|
-| DC | 97 | 0.004% | 0.1% |
-| Transient | 98 | 0.85% of the signal's range | 1% |
-| AC | 57 | 0.05% | 0.1% |
+| DC | 108 | 0.004% | 0.1% |
+| Transient | 104 | 0.85% of the signal's range | 1% |
+| AC | 61 | 0.05% | 0.1% |
 
 The DC and AC worst cases are circuits 83 and 52, two single-transistor circuits. ngspice uses the 2014 values of the Boltzmann constant and
 the electron charge, 0.34 parts per million away from today's, and these two circuits magnify that. Given the same
 thermal voltage, ngspice agrees with Komvos on both to all six digits Komvos prints. Most other DC and AC circuits agree within 1 part in a million.
 
-Six of them miss, and are not counted in the table's worst differences:
+Seven of them miss, and are not counted in the table's worst differences:
 
 - **60-flyback-converter:** two coils ring at 15 MHz with nothing to damp them, and the two programs drift out of step. ngspice's own
   answers differ by 24% between two step sizes. The output voltage agrees to 0.07%, and with the damping of a
@@ -50,6 +50,8 @@ Six of them miss, and are not counted in the table's worst differences:
   right one. After that first moment (at most 100 ns) they agree, and both circuits match their exact formulas.
 - **79-slow-ramp:** the input starts exactly where the gate switches, so nothing says whether it is a 0 or a 1. The programs choose differently for
   the first 50 ns.
+- **61-imported-switch-half-way** (AC): a switch controlled by a voltage, half way between off and on. ngspice gets the sign of that control wrong over
+  frequency, and gives 1.46 V out of a divider that is fed with 1 V. Komvos matches the exact formula, and the slope between ngspice's own DC answers.
 
 **Sweeps** have 16 circuits of their own, with 154 runs in total. All agree with ngspice, and with the exact
 formula where there is one (8 circuits), within the same limits. They are [listed too](validation/results-sweeps.md).
@@ -62,7 +64,7 @@ formula where there is one (8 circuits), within the same limits. They are [liste
 on its tip. ngspice stays there until the first change; Komvos lets it fall to one side at once. After that change both agree. They are
 [listed here](validation/results-live.md).
 
-119 of the 252 circuits also have an exact formula, with much stricter limits. One misses: a source whose
+136 of the 273 circuits also have an exact formula, with much stricter limits. One misses: a source whose
 20 nA is the difference between terms of 10 A is off by 8 parts in 10^8, and Komvos warns
 about it. Circuits whose output jumps in no time, such as those with logic, are also allowed a tiny shift in time, as their
 table explains. Every result is listed for [DC](validation/results.md),
@@ -104,9 +106,11 @@ table explains. Every result is listed for [DC](validation/results.md),
   delay. You can set all three. Gates have no supply pins, their delay does not vary, and inputs take no current. Flip-flops and counters start at 0,
   where real ones may start at either. The 555 has supply pins, but does not take the current that a real one needs to run.
 - In AC a logic output is a fixed voltage. In DC, logic that never comes to rest is refused, with the advice to use a transient.
-- **Imported models** can be diodes, transistors, level 1 MOSFETs and circuits of them with linear controlled sources. Files that use formulas, settings of their own
-  (`PARAMS`), JFETs or newer MOSFET models are refused, with the reason. Of 64,791 models in a public collection, 44% can be used. If Komvos leaves out something that a file asks
+- **Imported models** can be diodes, transistors, level 1 MOSFETs, controlled sources, switches, and circuits of them, with settings (`PARAMS`) and formulas of voltages and
+  currents. Files with JFETs, newer MOSFET models, or formulas of time or frequency are refused, with the reason. Of 64,758 models in a public collection, 67.5% can be used. Of 491 placements of those with formulas, 95% agree with ngspice within 0.01%. If Komvos leaves out something that a file asks
   for, it says what, and the results stay marked as approximate. The equations are not shown for circuits with an imported part. No manufacturer's file comes with Komvos.
+- **A formula** can have no answer: one that jumps, or that needs the logarithm of a negative number. Then Komvos says so and shows no result. The same goes for a few
+  varistor files whose voltage jumps at zero current. At the exact corner of a formula, such as `abs(0)`, AC uses the slope of one side.
 - There are no converters, displays or memory chips.
 - **A copy** takes parts, wires and labels with it, but not probes or the settings of an analysis. Its labels keep their names, so they join it to the original.
 - Tested in Chrome on a computer. Not yet tested in Safari, Firefox or on a real phone.
@@ -141,7 +145,7 @@ npm run build && npm run test:browser   # needs Google Chrome; also tests offlin
 |---|---|
 | Place a part | `R` resistor, `K` potentiometer, `C` capacitor, `L` inductor, `T` transformer, `V` voltage source, `I` current source, `S` switch, `D` diode, `Z` Zener, `E` LED, `Q` NPN, `B` PNP, `M` NMOS, `P` PMOS, `X` op-amp, `G` ground, then click |
 | Place a logic chip | `1` inverter, `2` AND, `3` OR, `4` NAND, `5` NOR, `6` XOR, `7` Schmitt inverter, `8` D flip-flop, `9` JK flip-flop, `0` counter, `N` 555 timer |
-| Import a part | `J`, then open a model file (`.lib`, `.mod`, `.sub`...) or paste its text, check the pins and place it |
+| Import a part | `J`, then open a model file (`.lib`, `.mod`, `.sub`...) or paste its text, check the pins and place it. Its settings, if it has any, are in the side panel |
 | Measure in live mode | `O` oscilloscope, `U` voltmeter, `A` ammeter, then click a wire, or a part for the ammeter |
 | Wire | `W`, click a pin, click empty grid for corners, click the end |
 | Name a wire | `F`, click a wire or a pin, type the name. Labels with the same name are joined, with no wire between them. `GND` is ground |
@@ -255,7 +259,19 @@ R1 a b 1k
 .include parts.lib               ; brings in a manufacturer's file (the native program only; the site has its own window)
 ```
 
-`./build/komvos --models FILE` lists what a file holds, what cannot be used and why.
+Sources that follow a formula:
+
+```
+B1 out 0 V=if(V(in)>2, 5, V(a,b)*2)   ; a voltage
+B2 a 0 I=1e-12*(exp(V(a)/0.025)-1)    ; a current, from a to 0 through the source
+B3 p 0 V=V(x)*I(V1)                   ; I(...) is the current through a voltage source
+```
+
+A formula can use `+ - * / ^`, comparisons, `& | !`, `abs sqrt exp ln log log10 pow pwr pwrs min max limit sgn int`, the usual functions of angles, and
+`table(x, x1,y1, x2,y2, ...)`. As in SPICE, `log` is the natural logarithm. `pwr(x,y)` is |x|^y, and `pwrs` the same with the sign of x.
+
+`./build/komvos --models FILE` lists what a file holds, its settings, what cannot be used and why. The program itself reads `.param`, `.func`, `PARAMS:`, `{...}`, `VALUE`, `TABLE`,
+`POLY` and controlled switches only in such a file, and turns them into the lines above.
 
 To change a part while a transient runs, as live mode does:
 
@@ -330,6 +346,7 @@ python3 validation/random_mosfets.py        # needs ngspice: 400 random MOSFET c
 python3 validation/random_charge.py         # needs ngspice: 200 random circuits that store charge over time, 200 for AC
 python3 validation/random_parts.py          # needs ngspice: 600 random circuits with the newest parts: DC, over time and AC
 python3 validation/random_models.py         # needs ngspice: 200 random circuits with controlled sources, real transistors, subcircuits and model files
+python3 validation/random_formulas.py       # needs ngspice: 100 random circuits with formulas, settings, tables and controlled switches
 python3 validation/random_logic.py          # needs ngspice: 200 random logic circuits, compared by when each signal switches
 python3 validation/random_sweeps.py         # needs ngspice: 300 random DC sweeps
 python3 validation/make_sweep_reference.py  # needs ngspice

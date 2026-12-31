@@ -1321,9 +1321,58 @@ And 3,000 circuits inside each other overflowed the small stack that WebAssembly
 | Choice | Gain | Cost |
 |---|---|---|
 | Translate instead of run as written | Only checked, known parts reach the solver | A new dialect needs new code |
-| No formulas | A small importer that never guesses | Most newer files are refused |
+| No formulas (added in the next section) | A small importer that never guesses | Most newer files were refused |
 | "Use anyway", but marked | You decide, and nobody is misled | A longer message |
 | The model travels inside the drawing | A link or file works on its own | Large models do not fit in a link, and a licence may forbid sharing. The page says so |
 | No equations with an imported part | The maths stays readable | Dozens of hidden equations are not shown |
 
 Left out: temperature, noise, JFETs, MOSFET models above level 1, and importing on a phone (opening a circuit with such a part works there).
+
+## After version 1: formulas and settings in model files
+
+Before this, 44% of the models in a public collection could be used. Now it is 67.5%. Newer files describe a part with formulas, and give it settings, and Komvos now reads both.
+
+### What is new
+
+- **Settings.** A file can say `PARAMS: VMAX=275`, and use `{VMAX*1.1}` further down. The importer works these out and writes plain numbers. After you place the part,
+  its settings are in the side panel. Change one and the importer reads the file again with your value. An empty box means the value of the file.
+- **Formulas.** A source can follow a formula: `I = 0.001*V(a)*V(b)`, a choice such as `if(V(in)>2, 5, 0)`, a table of points, or a polynomial.
+- **Switches** controlled by a voltage or current. They do not jump. Between off and on their resistance changes along a smooth curve.
+
+### How a formula gets into the matrix (`formula.cpp`)
+
+The solver only knows straight lines. For a diode, Newton's method draws the tangent at the present guess, solves, and repeats. A formula works the same way, but needs its own
+slope, for each voltage and current it looks at.
+
+The usual shortcut is to move a voltage a little and see what changes. That is inexact, and bad for steep formulas. Komvos works the slopes out **exactly**, together with the
+value. Each step of the formula passes on its value and its slopes by the rules from school: the slope of a·b is a′b + ab′. This is called *automatic differentiation*.
+
+A steep formula can throw Newton's method far off. So its steps are limited at first, and the helps that diodes use (small conductances, sources turned up slowly) apply here too.
+If they all fail, Komvos tries once more with steps of any size, because a formula's only solution can be far away.
+
+### When there is no answer
+
+A diode always has an answer. A formula need not. "The output is 0 if it is above 1, and otherwise 2" has none. Nor has the logarithm of a negative voltage. Komvos then names the
+source, says why, and shows no numbers. Two of the test circuits are faulty on purpose, to check this.
+
+### Can it be trusted?
+
+- 21 new circuits, chosen before their results were seen: 11 for DC, 6 over time, 4 for AC. All that have an exact formula match it. One disagrees with ngspice (61, for AC).
+  There **ngspice is wrong**: it gives 1.46 V out of a divider that is fed with 1 V, and contradicts its own DC answers.
+- 100 random circuits of formulas and files, in all three analyses: no misses. In 3,000 more at DC, Komvos found no solution for one. Its only answer is 234 V, from a 5 V supply.
+- **Real files.** 900 random placements of models with formulas from the public collection, with ngspice reading the original file. ngspice or Komvos could not solve, or Komvos gave a
+  warning, in 409. Of the 491 compared, **467 (95%) agree within 0.01%**.
+- About ten of the other 24 were not traced. In three, the circuit has another valid state or ngspice stops at an absurd voltage, and it stays at Komvos's answer when started there. In the rest that
+  were traced, ngspice departs from the file: it takes a setting called `VT` for its own thermal voltage of 0.026 V, makes a broken power of a negative number 0, and scales a transistor's reverse current twice with its area.
+- Supplies were random, often the wrong way round. Thirteen of the parts that Komvos could not solve there were tried again in ordinary circuits, wired as intended. It solved all of them, two with a warning.
+
+### Main trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Exact slopes | Fewer iterations, and exact AC results | Every function needs its slope written down |
+| Settings become numbers at import | The solver knows nothing of settings | A change means reading the file again |
+| Refuse what programs read differently, such as `^`, which can be a power or an exclusive or | Never a silent mistake | Some usable files are refused |
+| No formulas of time or frequency | Every analysis stays valid | About 3% of the refused models need them |
+
+Left out: drawing a formula source by hand (you can write one in a netlist for the native program), JFETs, LTspice's own power MOSFET, and MOSFET models above level 1.
