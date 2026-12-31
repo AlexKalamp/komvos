@@ -88,7 +88,7 @@ public:
         for (const Part& p : circuit.parts) {
             if (!is_curved(p)) continue;
             if (newton_.devices().lags(control)) memories_.push_back({control, 1.0, Memory::Output, std::clamp(0.0, p.model.low, p.model.high)});
-            control += is_transistor(p) ? 2 : 1;
+            control += curve_voltages(p);
         }
         if (std::any_of(memories_.begin(), memories_.end(), [](const Memory& m) { return m.in_devices(); }))
             terms_.charging.resize(newton_.devices().size());
@@ -245,7 +245,9 @@ private:
         const auto same_part = [](const Part& p, const Part& q) {
             const bool may_change = p.kind == PartKind::Resistor || p.kind == PartKind::Switch || is_source(p);
             return p.kind == q.kind && p.name == q.name && p.a == q.a && p.b == q.b && p.c == q.c && p.model == q.model &&
-                   p.initial == q.initial && (may_change || p.value == q.value);
+                   p.initial == q.initial && !p.formula == !q.formula && (!p.formula || p.formula->same(*q.formula)) &&
+                   std::equal(p.follows.begin(), p.follows.end(), q.follows.begin(), q.follows.end(), [](const Part::Between& x, const Part::Between& y) { return x.plus == y.plus && x.minus == y.minus; }) &&
+                   (may_change || p.value == q.value);
         };
         const auto same_coupling = [](const Coupling& p, const Coupling& q) {
             return p.name == q.name && p.first == q.first && p.second == q.second && p.mutual == q.mutual;
@@ -878,7 +880,7 @@ private:
             // Straight across a source or an op-amp's output is different: it simply takes that voltage.
             const bool across_source = std::any_of(circuit_.parts.begin(), circuit_.parts.end(), [&](const Part& s) {
                 const auto [from, to] = current_path(s);
-                return (s.kind == PartKind::VoltageSource || s.kind == PartKind::OpAmp || s.kind == PartKind::VoltageByVoltage || s.kind == PartKind::VoltageByCurrent) &&
+                return (s.kind == PartKind::VoltageSource || s.kind == PartKind::OpAmp || s.kind == PartKind::VoltageByVoltage || s.kind == PartKind::VoltageByCurrent || s.kind == PartKind::VoltageByFormula) &&
                        ((from == p.a && to == p.b) || (from == p.b && to == p.a));
             });
             if (capacitor && across_source) continue;

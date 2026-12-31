@@ -61,7 +61,8 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
     guess_ = guess;
     std::vector<double> before;  // node voltages of the previous iteration
     double last_change = INFINITY;
-    std::vector<char> turned(at.size(), false);
+    Limits limits(at.size());
+    const bool steep = devices_.opamps() > 0 || devices_.formulas() > 0;
     for (int i = 0; i < settings_.max_iterations; ++i) {
         failure = Code::SingularMatrix;
         devices_.linearise(at, terms);
@@ -69,8 +70,8 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         if (!lu.factor(matrix)) return false;
         failure = Code::Inaccurate;
         right_side = mna_.right_side(guess, terms);
-        // An op-amp's gain puts numbers of very different size into the equations.
-        change = lu.needs_refinement() || devices_.opamps() > 0 ? lu.solve_refined(matrix, right_side.values) : lu.solve(right_side.values);
+        // The gain of an op-amp, or of a formula, puts numbers of very different size into the equations.
+        change = lu.needs_refinement() || steep ? lu.solve_refined(matrix, right_side.values) : lu.solve(right_side.values);
         if (!std::all_of(change.begin(), change.end(), [](double v) { return std::isfinite(v); })) return false;
         solution = mna_.unpack(guess, change, terms);
         if (devices_.empty()) return true;  // a linear circuit is solved in one go
@@ -87,7 +88,7 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
         before = solution.volts;
 
         std::vector<double> wanted = devices_.voltages(solution.volts);
-        const bool held_back = settings_.limit_junctions && devices_.limit(at, wanted, turned, terms);
+        const bool held_back = settings_.limit_junctions && devices_.limit(at, wanted, limits, terms);
         if (record) {
             const double gap = devices_.mismatch(mna_, solution, at, terms, settings_.device_tolerance).largest;
             record->push_back({{solution.volts.begin() + 1, solution.volts.end()}, change_now, gap, held_back, used});
@@ -112,14 +113,27 @@ bool Newton::iterate(const Terms& base, const std::vector<double>& guess, std::v
 // again, so look at every group of op-amps that affect each other separately.
 std::vector<std::size_t> Newton::unstable() const {
     std::vector<std::size_t> active;  // the others are at a limit, where nothing moves them
-    for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
-        if (circuit_.parts[k].kind == PartKind::OpAmp && terms.slope[k] > 1e-9) active.push_back(k);
+    std::vector<const FormulaLine*> line;     // of each, or null for an op-amp
+    for (std::size_t k = 0, formula = 0; k < circuit_.parts.size(); ++k) {
+        const Part& p = circuit_.parts[k];
+        const FormulaLine* f = follows_formula(p) ? &terms.formulas[formula++] : nullptr;
+        if (!(p.kind == PartKind::OpAmp && terms.slope[k] > 1e-9) && !(p.kind == PartKind::VoltageByFormula && f->steepest > 1e-9)) continue;
+        active.push_back(k);
+        line.push_back(f);
+    }
     const std::size_t n = active.size();
     if (n == 0) return {};
 
     // Everything else in the circuit, with the outputs held by fixed sources.
     Terms held = terms;
     for (std::size_t k : active) held.slope[k] = 0.0;
+    for (std::size_t k = 0, formula = 0; k < circuit_.parts.size(); ++k)
+        if (follows_formula(circuit_.parts[k])) {
+            FormulaLine& f = held.formulas[formula++];
+            if (circuit_.parts[k].kind != PartKind::VoltageByFormula) continue;
+            std::fill(f.slopes.begin(), f.slopes.end(), 0.0);
+            f.steepest = 0.0;
+        }
     const SparseMatrix a = mna_.matrix(held);
     Factors factors(solver_);
     if (!factors.factor(a)) return {};
@@ -132,7 +146,10 @@ std::vector<std::size_t> Newton::unstable() const {
         const auto volts = [&](NodeId node) { return node == ground ? 0.0 : moved[node - 1]; };
         for (std::size_t i = 0; i < n; ++i) {
             const Part& p = circuit_.parts[active[i]];
-            const double gain = terms.slope[active[i]] * (volts(p.a) - volts(p.b));
+            double gain = 0.0;
+            if (!line[i]) gain = terms.slope[active[i]] * (volts(p.a) - volts(p.b));
+            else
+                for (std::size_t m = 0; m < p.follows.size(); ++m) gain += line[i]->slopes[m] * (volts(p.follows[m].plus) - volts(p.follows[m].minus));
             loop(i, j) = (i == j ? 1.0 : 0.0) - gain;
             reaches[i * n + j] = i == j || std::abs(gain) > 1e-6;  // less is rounding
         }
@@ -160,11 +177,12 @@ std::vector<std::size_t> Newton::unstable() const {
     return {};
 }
 
-// The outputs are limited, so where such a solution exists there are always at
-// least two others that last. Find one by giving an op-amp a push.
+// The outputs of op-amps are limited, so where such a solution exists there are always at
+// least two others that last. Find one by giving an op-amp a push. A formula may have no limits. If nothing else
+// is found then, the solution stays.
 bool Newton::converge(const Terms& base, const std::vector<double>& guess, const std::vector<double>& at) {
     if (!iterate(base, guess, at)) return false;
-    for (std::size_t round = 0; round <= devices_.opamps(); ++round) {
+    for (std::size_t round = 0; round <= devices_.opamps() + devices_.formulas(); ++round) {
         const std::vector<std::size_t> group = unstable();
         if (group.empty()) return true;
         const std::vector<double> balanced = devices_.voltages(solution.volts);
@@ -173,7 +191,9 @@ bool Newton::converge(const Terms& base, const std::vector<double>& guess, const
             devices_.push(pushed, group.front(), side, base);
             return iterate(base, guess, pushed) && unstable() != group;
         };
-        if (!push(+1) && !push(-1)) break;
+        if (push(+1) || push(-1)) continue;
+        if (std::any_of(group.begin(), group.end(), [&](std::size_t k) { return follows_formula(circuit_.parts[k]); })) return iterate(base, guess, balanced);
+        break;
     }
     failure = Code::NoConvergence;
     return false;
@@ -262,8 +282,8 @@ bool Newton::follow(const Terms& base, const std::vector<double>& guess, const G
 
 bool Newton::leave_balance(const Terms& base, const std::vector<double>& guess) {
     // It takes two to hold each other.
-    const auto active = std::count_if(circuit_.parts.begin(), circuit_.parts.end(), [](const Part& p) { return is_transistor(p) || p.kind == PartKind::OpAmp; });
-    if (active < 2 || std::none_of(circuit_.parts.begin(), circuit_.parts.end(), is_transistor)) return false;
+    const auto active = std::count_if(circuit_.parts.begin(), circuit_.parts.end(), [](const Part& p) { return is_transistor(p) || p.kind == PartKind::OpAmp || follows_formula(p); });
+    if (active < 2 || std::none_of(circuit_.parts.begin(), circuit_.parts.end(), [](const Part& p) { return is_transistor(p) || p.kind == PartKind::CurrentByFormula; })) return false;
     const Help help = used;
     bool moved = false;
     // Each round frees at least one pair. If nothing else lasts either, keep what we have.
@@ -325,6 +345,7 @@ bool Newton::step_sources(const Terms& base, const std::vector<double>& guess) {
         const double next = std::min(1.0, share + step);
         for (std::size_t k = 0; k < circuit_.parts.size(); ++k)
             if (is_driven(circuit_.parts[k])) helped.offset[k] = next * base.offset[k];
+        helped.formula_share = next;
         if (iterate(next == 1.0 ? base : helped, guess, at)) {
             share = next;
             at = devices_.voltages(solution.volts);
@@ -381,9 +402,21 @@ Diagnostic Newton::explain(const std::string& when) const {
     std::string names;
     for (const std::string& p : parts) names += (names.empty() ? "" : ", ") + p;
     std::string message = "no solution found" + when;
-    const bool only_opamps = std::none_of(circuit_.parts.begin(), circuit_.parts.end(),
-                                          [](const Part& p) { return p.kind == PartKind::Diode || is_transistor(p); });
-    message += only_opamps     ? ": the op-amp outputs did not settle. Check the feedback around them"
+    if (parts.empty() && !asked_.empty()) {
+        for (const std::string& p : devices_.undefined(asked_)) {
+            names += (names.empty() ? "" : ", ") + p;
+            parts.push_back(p);
+        }
+        if (!parts.empty()) {
+            message += ": the formula of " + names + " has no value there, because it divides by zero or takes a root or logarithm of a negative number";
+            return {Severity::Error, Code::NoConvergence, std::move(message), 0, std::move(parts), {}};
+        }
+    }
+    const auto any = [&](auto is) { return std::any_of(circuit_.parts.begin(), circuit_.parts.end(), is); };
+    const bool only_opamps = !any([](const Part& p) { return p.kind == PartKind::Diode || is_transistor(p); });
+    message += only_opamps && any(follows_formula)
+                               ? ": the sources that follow a formula did not settle. A formula that jumps from one value to another may have no solution between them"
+               : only_opamps   ? ": the op-amp outputs did not settle. Check the feedback around them"
                : parts.empty() ? ": the diode and transistor currents did not settle. Check the values, or add resistance in series with the junctions"
                              : ": nothing limits the current through " + names + "; add a resistor in series";
     return {Severity::Error, Code::NoConvergence, std::move(message), 0, std::move(parts), {}};

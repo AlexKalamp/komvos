@@ -51,11 +51,19 @@ struct Charging {
     double before = 0.0;  // coulombs, or volts for the output of an op-amp with a GBW
 };
 
+// A source that follows a formula:  value + the sum of slope * (v - at) over the voltages it looks at.
+struct FormulaLine {
+    double value = 0.0;          // where the tangent touches; volts or amperes
+    double steepest = 0.0;       // of all slopes, in magnitude
+    std::vector<double> at, slopes;
+};
+
 struct Terms {
     std::vector<double> slope;
     std::vector<double> start;
     std::vector<double> offset;
     std::vector<TransistorLine> transistors;  // one per transistor, in netlist order
+    std::vector<FormulaLine> formulas;        // likewise, for the sources that follow one
     // One per coupling: what the current of either coil adds to the voltage of the other, in
     // ohms, on top of the lines above. For coils 1 and 2:  v1 = ... + mutual * (i2 - start2)
     std::vector<double> mutual;
@@ -65,7 +73,9 @@ struct Terms {
     std::vector<double> shunt_to;  // volts; empty means ground
     // Likewise: how far an op-amp's output gets from its voltage in shunt_to towards
     // its curve. 1 is all the way.
-    double opamp_share = 1.0;
+    double opamp_share = 1.0;  // and of a voltage that follows a formula
+    // And how much of its formula every source follows.
+    double formula_share = 1.0;
     // By voltage, as in Devices. Empty at DC, where no charge moves.
     std::vector<Charging> charging;
 };
@@ -90,6 +100,7 @@ struct Solution {
 //                resistance that its current would drown in the rounding of two almost equal voltages.
 //                For an op-amp:  V(c) - slope * (V(a) - V(b) - start) = offset,
 //                divided in the same way because of its huge gain.
+//                For a formula:  V(a) - V(b) - sum of slope * (v - at) = value, divided by the steepest slope.
 //                For coupled coils, mutual * (i - start) of the others is added to the drop.
 // We solve for the change from a guess: A * change = b - A * guess. The guess is
 // zero for DC and the previous time in a transient, where the change is small
@@ -116,7 +127,7 @@ public:
 
     // The same equations for AC, where voltages and currents are complex and a
     // capacitor or inductor is also a straight line, with an imaginary slope.
-    ComplexSparseMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const;
+    ComplexSparseMatrix ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<FormulaLine>& formulas, const std::vector<Complex>& mutual) const;
 
     // What each part adds to the matrix, one by one, for showing to people.
     // Here branch rows are not divided by their slope.
@@ -125,7 +136,7 @@ public:
         std::size_t row, col;
         Complex value;
     };
-    std::vector<Entry> entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const;
+    std::vector<Entry> entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<FormulaLine>& formulas, const std::vector<Complex>& mutual) const;
 
     // The unknown that is the current of this part, if it has one.
     std::optional<std::size_t> branch_row(std::size_t part) const {
@@ -179,11 +190,11 @@ private:
     // Calls add(part, row, column, value) for everything that the parts put in the matrix. Couplings
     // come after the parts, and are numbered on from them.
     template <class T, class Add>
-    void stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<T>& mutual, bool scaled, Add&& add) const;
+    void stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<FormulaLine>& formulas, const std::vector<T>& mutual, bool scaled, Add&& add) const;
 
     bool has_branch(const Part& p) const {
         return p.kind == PartKind::VoltageSource || p.kind == PartKind::Inductor || p.kind == PartKind::Switch || p.kind == PartKind::LogicOutput || p.kind == PartKind::OpAmp ||
-               p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::VoltageByCurrent || p.kind == PartKind::Pin || (capacitor_branches_ && p.kind == PartKind::Capacitor);
+               p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::VoltageByCurrent || p.kind == PartKind::VoltageByFormula || p.kind == PartKind::Pin || (capacitor_branches_ && p.kind == PartKind::Capacitor);
     }
 
     const Circuit& circuit_;
@@ -199,7 +210,9 @@ private:
 };
 
 // Parts that follow a curve, so that the circuit needs Newton's method.
-inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || is_transistor(p) || p.kind == PartKind::OpAmp || p.kind == PartKind::OutputStage; }
+inline bool is_curved(const Part& p) { return p.kind == PartKind::Diode || is_transistor(p) || p.kind == PartKind::OpAmp || p.kind == PartKind::OutputStage || follows_formula(p); }
+// How many voltages its curves depend on.
+inline std::size_t curve_voltages(const Part& p) { return is_transistor(p) ? 2 : follows_formula(p) ? p.follows.size() : is_curved(p) ? 1 : 0; }
 inline bool has_curves(const Circuit& circuit) { return std::any_of(circuit.parts.begin(), circuit.parts.end(), is_curved); }
 
 inline bool is_source(const Part& p) { return p.kind == PartKind::VoltageSource || p.kind == PartKind::CurrentSource; }

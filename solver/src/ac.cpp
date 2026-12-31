@@ -70,12 +70,13 @@ bool SmallSignal::prepare(const DcSettings& settings, std::vector<Diagnostic>& d
     devices.linearise(devices.voltages(volts), terms);
     curve_slopes_ = std::move(terms.slope);
     lines_ = std::move(terms.transistors);
+    formulas_ = std::move(terms.formulas);
     const std::vector<Charge> charges = devices.charges(devices.voltages(volts));
     std::size_t j = 0;
     for (const Part& p : circuit_.parts) {
         diode_capacitances_.push_back(p.kind == PartKind::Diode ? charges[j].farads : 0.0);
         if (is_transistor(p)) gate_capacitances_.insert(gate_capacitances_.end(), {charges[j].farads, charges[j + 1].farads, charges[j].across});
-        j += is_transistor(p) ? 2 : is_curved(p) ? 1 : 0;
+        j += curve_voltages(p);
     }
     return true;
 }
@@ -150,7 +151,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     const std::size_t size = mna.size(), voltages = circuit_.nodes.size() - 1;
     const std::vector<Complex> slope = slopes(frequency, capacitor_branches);
     const std::vector<ComplexTransistorLine> lines = transistors(frequency);
-    const ComplexSparseMatrix a = mna.ac_matrix(slope, lines, mutual(frequency));
+    const ComplexSparseMatrix a = mna.ac_matrix(slope, lines, formulas_, mutual(frequency));
     std::vector<Complex> b(size);
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
@@ -171,7 +172,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     point.volts.assign(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(voltages));
     point.volts.insert(point.volts.begin(), Complex{});
     const std::vector<Complex>& v = point.volts;
-    std::size_t transistor = 0;
+    std::size_t transistor = 0, formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         if (is_transistor(p)) {
@@ -179,7 +180,13 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
             const Complex vbe = v[p.b] - v[p.c], vbc = v[p.b] - v[p.a];
             const Complex collector = t.collector_vbe * vbe + t.collector_vbc * vbc, base = t.base_vbe * vbe + t.base_vbc * vbc;
             point.amperes.insert(point.amperes.end(), {collector, base, -collector - base});
+        } else if (p.kind == PartKind::CurrentByFormula) {
+            const FormulaLine& f = formulas_[formula++];
+            Complex amperes;
+            for (std::size_t j = 0; j < p.follows.size(); ++j) amperes += f.slopes[j] * (v[p.follows[j].plus] - v[p.follows[j].minus]);
+            point.amperes.push_back(amperes);
         } else if (const auto row = mna.branch_row(k)) {
+            formula += follows_formula(p);
             point.amperes.push_back(x[*row]);
         } else if (is_controlled(p)) {
             point.amperes.push_back(slope[k] * (p.kind == PartKind::CurrentByVoltage ? v[p.c] - v[p.d] : x[*mna.branch_row(p.control)]));
@@ -199,7 +206,7 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
         net[node] += amperes;
         terms[node] += term;
     };
-    transistor = 0;
+    transistor = formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         const std::size_t first = mna.first_current(k);
@@ -209,7 +216,10 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
             const NodeId nodes[] = {p.a, p.b, p.c};
             for (std::size_t i = 0; i < 3; ++i) leave(nodes[i], point.amperes[first + i], conductance * most_volts);
         } else {
-            const double term = mna.branch_row(k) ? 0.0 : std::abs(slope[k]) * (p.kind == PartKind::CurrentByCurrent ? most_amperes : most_volts);
+            double steepest = 0.0;
+            if (follows_formula(p))
+                for (double s : formulas_[formula++].slopes) steepest += std::abs(s);
+            const double term = mna.branch_row(k) ? 0.0 : p.kind == PartKind::CurrentByFormula ? steepest * most_volts : std::abs(slope[k]) * (p.kind == PartKind::CurrentByCurrent ? most_amperes : most_volts);
             const auto [from, to] = current_path(p);
             leave(from, point.amperes[first], term);
             leave(to, -point.amperes[first], term);
@@ -260,13 +270,18 @@ std::optional<SmallSignal::Point> SmallSignal::solve(double frequency, const DcS
     if (!(point.estimated_error <= settings.fail_error))
         return fail(Code::Inaccurate, "estimated rounding error " + number(point.estimated_error) + " is too large" + at + advice);
     point.volt_error = point.estimated_error * most_volts;
-    transistor = 0;
+    transistor = formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         if (is_transistor(circuit_.parts[k])) {
             const ComplexTransistorLine& t = lines[transistor++];
             const double conductance = t.steepness();
             point.ampere_errors.insert(point.ampere_errors.end(), 3, conductance * point.volt_error);
+        } else if (circuit_.parts[k].kind == PartKind::CurrentByFormula) {
+            double steepness = 0.0;
+            for (double s : formulas_[formula++].slopes) steepness += std::abs(s);
+            point.ampere_errors.push_back(steepness * point.volt_error);
         } else {
+            formula += follows_formula(circuit_.parts[k]);
             point.ampere_errors.push_back(mna.branch_row(k) ? point.estimated_error * most_amperes : std::abs(slope[k]) * (circuit_.parts[k].kind == PartKind::CurrentByCurrent ? point.estimated_error * most_amperes : point.volt_error));
         }
     }

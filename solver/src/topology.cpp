@@ -39,7 +39,7 @@ void add_part(std::vector<std::string>& names, const std::string& name) {
 }
 // Sets the voltage between its ends.
 bool fixes_voltage(const Part& p) {
-    return p.kind == PartKind::VoltageSource || p.kind == PartKind::OpAmp || p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::VoltageByCurrent || p.kind == PartKind::Pin;
+    return p.kind == PartKind::VoltageSource || p.kind == PartKind::OpAmp || p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::VoltageByCurrent || p.kind == PartKind::VoltageByFormula || p.kind == PartKind::Pin;
 }
 
 std::string list(const std::vector<std::string>& names) {
@@ -93,7 +93,7 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
                 return &p == &circuit.parts[c.first] || &p == &circuit.parts[c.second];
             });
             it->second.has_current_source |= !joins(p) && p.kind != PartKind::Capacitor && (groups.find(p.a) == group || groups.find(p.b) == group);
-            it->second.has_follower |= follows_voltage(p) && groups.find(p.a) != group && groups.find(p.b) != group;
+            it->second.has_follower |= (follows_voltage(p) || follows_formula(p)) && groups.find(p.a) != group && groups.find(p.b) != group;
             it->second.has_capacitor |= !joins(p) && p.kind == PartKind::Capacitor;
             it->second.has_opamp |= p.kind == PartKind::OpAmp;
             it->second.has_gate |= is_mosfet(p) && groups.find(p.a) != group;
@@ -101,6 +101,7 @@ void find_floating_nodes(const Circuit& circuit, Analysis analysis, std::vector<
         std::vector<std::size_t> touched;
         for (NodeId n : terminals(p)) touched.push_back(groups.find(n));
         if (follows_voltage(p)) touched.insert(touched.end(), {groups.find(p.c), groups.find(p.d)});
+        for (const auto& [plus, minus] : p.follows) touched.insert(touched.end(), {groups.find(plus), groups.find(minus)});
         std::sort(touched.begin(), touched.end());
         touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
         for (std::size_t group : touched) add(group);

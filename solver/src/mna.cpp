@@ -111,8 +111,11 @@ Mna::Mna(const Circuit& circuit, bool capacitor_branches)
     const std::vector<double> any(circuit.parts.size(), 1.0);
     const std::vector<TransistorLine> lines(static_cast<std::size_t>(
         std::count_if(circuit.parts.begin(), circuit.parts.end(), [](const Part& p) { return is_transistor(p); })));
+    std::vector<FormulaLine> formulas;
+    for (const Part& p : circuit.parts)
+        if (follows_formula(p)) formulas.push_back({0.0, 1.0, std::vector<double>(p.follows.size(), 0.0), std::vector<double>(p.follows.size(), 1.0)});
     const std::vector<double> mutual(circuit.couplings.size(), 1.0);
-    stamp(any, lines, mutual, true, [&](std::size_t, std::size_t row, std::size_t col, double) { columns[row].push_back(col); });
+    stamp(any, lines, formulas, mutual, true, [&](std::size_t, std::size_t row, std::size_t col, double) { columns[row].push_back(col); });
     Pattern pattern{size_, {0}, {}};
     for (auto& row : columns) {
         std::sort(row.begin(), row.end());
@@ -125,7 +128,7 @@ Mna::Mna(const Circuit& circuit, bool capacitor_branches)
         const auto last = pattern.column.begin() + static_cast<std::ptrdiff_t>(pattern.row_start[row + 1]);
         return static_cast<std::size_t>(std::lower_bound(first, last, col) - pattern.column.begin());
     };
-    stamp(any, lines, mutual, true, [&](std::size_t, std::size_t row, std::size_t col, double) { places_.push_back(place(row, col)); });
+    stamp(any, lines, formulas, mutual, true, [&](std::size_t, std::size_t row, std::size_t col, double) { places_.push_back(place(row, col)); });
     for (std::size_t i = 0; i < voltages_; ++i) diagonal_.push_back(place(i, i));
     pattern_ = std::make_shared<const Pattern>(std::move(pattern));
 }
@@ -142,10 +145,10 @@ Terms Mna::dc_terms() const {
 }
 
 template <class T, class Add>
-void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<T>& mutual, bool scaled, Add&& add_entry) const {
+void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<T>>& transistors, const std::vector<FormulaLine>& formulas, const std::vector<T>& mutual, bool scaled, Add&& add_entry) const {
     // Ground has no row or column: its voltage is 0 by definition and its
     // current balance follows from all the others.
-    std::size_t transistor = 0;
+    std::size_t transistor = 0, formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         const auto add = [&](NodeId row, NodeId col, T value) {
@@ -182,10 +185,19 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<
             const std::size_t followed = branch_row_[p.control];
             if (p.a != ground) add_entry(k, p.a - 1, followed, slope[k]);
             if (p.b != ground) add_entry(k, p.b - 1, followed, -slope[k]);
+        } else if (p.kind == PartKind::CurrentByFormula) {
+            const FormulaLine& f = formulas[formula++];
+            for (std::size_t j = 0; j < p.follows.size(); ++j) {
+                add(p.a, p.follows[j].plus, f.slopes[j]);
+                add(p.a, p.follows[j].minus, -f.slopes[j]);
+                add(p.b, p.follows[j].plus, -f.slopes[j]);
+                add(p.b, p.follows[j].minus, f.slopes[j]);
+            }
         } else if (has_branch(p)) {
             // The current leaves a and enters b.
             const std::size_t row = branch_row_[k];
-            const double scale = scaled ? row_scale(slope[k]) : 1.0;
+            const FormulaLine* f = p.kind == PartKind::VoltageByFormula ? &formulas[formula++] : nullptr;
+            const double scale = scaled ? f ? row_scale(f->steepest) : row_scale(slope[k]) : 1.0;
             if (p.a != ground) {
                 add_entry(k, p.a - 1, row, T(1.0));
                 add_entry(k, row, p.a - 1, T(scale));
@@ -195,7 +207,12 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<
                 add_entry(k, row, p.b - 1, T(-scale));
             }
             // On its own current, or on what it follows.
-            if (p.kind == PartKind::VoltageByVoltage) {
+            if (f) {
+                for (std::size_t j = 0; j < p.follows.size(); ++j) {
+                    if (p.follows[j].plus != ground) add_entry(k, row, p.follows[j].plus - 1, T(-f->slopes[j] * scale));
+                    if (p.follows[j].minus != ground) add_entry(k, row, p.follows[j].minus - 1, T(f->slopes[j] * scale));
+                }
+            } else if (p.kind == PartKind::VoltageByVoltage) {
                 if (p.c != ground) add_entry(k, row, p.c - 1, -slope[k] * scale);
                 if (p.d != ground) add_entry(k, row, p.d - 1, slope[k] * scale);
             } else {
@@ -220,21 +237,21 @@ void Mna::stamp(const std::vector<T>& slope, const std::vector<TransistorLineOf<
 SparseMatrix Mna::matrix(const Terms& terms) const {
     SparseMatrix a(pattern_);
     auto place = places_.begin();
-    stamp(terms.slope, terms.transistors, terms.mutual, true, [&](std::size_t, std::size_t, std::size_t, double value) { a.value(*place++) += value; });
+    stamp(terms.slope, terms.transistors, terms.formulas, terms.mutual, true, [&](std::size_t, std::size_t, std::size_t, double value) { a.value(*place++) += value; });
     for (std::size_t k : diagonal_) a.value(k) += terms.shunt;
     return a;
 }
 
-ComplexSparseMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const {
+ComplexSparseMatrix Mna::ac_matrix(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<FormulaLine>& formulas, const std::vector<Complex>& mutual) const {
     ComplexSparseMatrix a(pattern_);
     auto place = places_.begin();
-    stamp(slope, transistors, mutual, true, [&](std::size_t, std::size_t, std::size_t, Complex value) { a.value(*place++) += value; });
+    stamp(slope, transistors, formulas, mutual, true, [&](std::size_t, std::size_t, std::size_t, Complex value) { a.value(*place++) += value; });
     return a;
 }
 
-std::vector<Mna::Entry> Mna::entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<Complex>& mutual) const {
+std::vector<Mna::Entry> Mna::entries(const std::vector<Complex>& slope, const std::vector<ComplexTransistorLine>& transistors, const std::vector<FormulaLine>& formulas, const std::vector<Complex>& mutual) const {
     std::vector<Entry> out;
-    stamp(slope, transistors, mutual, false, [&](std::size_t part, std::size_t row, std::size_t col, Complex value) {
+    stamp(slope, transistors, formulas, mutual, false, [&](std::size_t part, std::size_t row, std::size_t col, Complex value) {
         const std::size_t parts = circuit_.parts.size();
         if (value != 0.0) out.push_back({part < parts ? circuit_.parts[part].name : circuit_.couplings[part - parts].name, row, col, value});
     });
@@ -249,7 +266,7 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
         b.values[node - 1] -= amperes;
         b.size[node - 1] += size;
     };
-    std::size_t transistor = 0;
+    std::size_t transistor = 0, formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         if (is_transistor(p)) {
@@ -266,7 +283,24 @@ Mna::RightSide Mna::right_side(const std::vector<double>& guess, const Terms& te
         }
         const double slope = terms.slope[k], v = volts(p.a) - volts(p.b);
         double leaving = 0.0, size = 0.0;  // current along its path that the guess gives
-        if (p.kind == PartKind::OpAmp) {
+        if (follows_formula(p)) {
+            const FormulaLine& f = terms.formulas[formula++];
+            double line = f.value;
+            size = std::abs(f.value);
+            for (std::size_t j = 0; j < p.follows.size(); ++j) {
+                const double u = volts(p.follows[j].plus), w = volts(p.follows[j].minus);
+                line += f.slopes[j] * (u - w - f.at[j]);
+                size += std::abs(f.slopes[j]) * (std::abs(u) + std::abs(w) + std::abs(f.at[j]));
+            }
+            leaving = line;
+            if (p.kind == PartKind::VoltageByFormula) {
+                const std::size_t row = branch_row_[k];
+                b.values[row] = (line - v) * row_scale(f.steepest);
+                b.size[row] = (size + std::abs(v)) * row_scale(f.steepest);
+                leaving = guess[row];
+                size = std::abs(leaving);
+            }
+        } else if (p.kind == PartKind::OpAmp) {
             const std::size_t row = branch_row_[k];
             const double rise = slope * (v - terms.start[k]);
             b.values[row] = (terms.offset[k] - (volts(p.c) - rise)) * row_scale(slope);
@@ -315,7 +349,7 @@ Solution Mna::unpack(const std::vector<double>& guess, const std::vector<double>
     for (std::size_t i = 0; i < voltages_; ++i) s.volts[i + 1] = guess[i] + change[i];
     const auto in = [](const std::vector<double>& x, NodeId node) { return node == ground ? 0.0 : x[node - 1]; };
     constexpr double epsilon = std::numeric_limits<double>::epsilon();
-    std::size_t transistor = 0;
+    std::size_t transistor = 0, formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         if (is_transistor(p)) {
@@ -333,7 +367,18 @@ Solution Mna::unpack(const std::vector<double>& guess, const std::vector<double>
             continue;
         }
         double amperes = terms.offset[k];  // all there is for a current source
-        if (has_branch(p)) {
+        const FormulaLine* f = follows_formula(p) ? &terms.formulas[formula++] : nullptr;
+        if (p.kind == PartKind::CurrentByFormula) {
+            amperes = f->value;
+            double size = std::abs(f->value);
+            for (std::size_t j = 0; j < p.follows.size(); ++j) {
+                const auto [plus, minus] = p.follows[j];
+                const double before = in(guess, plus) - in(guess, minus) - f->at[j];
+                amperes += f->slopes[j] * (before + (in(change, plus) - in(change, minus)));
+                size += std::abs(f->slopes[j]) * (std::abs(before) + std::abs(in(change, plus)) + std::abs(in(change, minus)));
+            }
+            s.line_rounding = std::max(s.line_rounding, size * epsilon);
+        } else if (has_branch(p)) {
             amperes = guess[branch_row_[k]] + change[branch_row_[k]];
         } else if (p.kind == PartKind::Resistor) {
             amperes = (s.volts[p.a] - s.volts[p.b]) / p.value;
@@ -380,7 +425,7 @@ Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vec
     std::vector<double> net(nodes, 0.0);        // current leaving each node
     std::vector<double> term_size(nodes, 0.0);  // size of the terms behind it
     std::vector<double> noise(nodes, floor * peak_current);      // size of rounding, at most
-    std::size_t transistor = 0;
+    std::size_t transistor = 0, formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         const double amperes = solution.amperes[first_current_[k]];
@@ -396,7 +441,12 @@ Mna::Checks Mna::check(const SparseMatrix& a, const RightSide& b, const std::vec
             continue;
         }
         double size = std::abs(amperes), part_noise = peak_current;
-        if (p.kind == PartKind::Resistor) {
+        const FormulaLine* f = follows_formula(p) ? &terms.formulas[formula++] : nullptr;
+        if (p.kind == PartKind::CurrentByFormula) {
+            size += std::abs(f->value);
+            part_noise = std::abs(f->value);
+            for (std::size_t j = 0; j < p.follows.size(); ++j) part_noise += std::abs(f->slopes[j]) * (volts_change + std::abs(f->at[j]));
+        } else if (p.kind == PartKind::Resistor) {
             size = terms.slope[k] * (std::abs(solution.volts[p.a]) + std::abs(solution.volts[p.b]));
             part_noise = terms.slope[k] * peak_voltage;
         } else if (p.kind == PartKind::CurrentByVoltage) {
