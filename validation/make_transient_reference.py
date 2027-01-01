@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import ngspice_version
-from ngspice_deck import current_name, fingerprint, for_ngspice, is_added, value
+from ngspice_deck import current_name, fingerprint, for_ngspice, is_added, mode, value
 
 HERE = Path(__file__).resolve().parent
 OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18"
@@ -29,17 +29,20 @@ OPTIONS = ".options method=trap reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18
 # the fast time constant of 11-two-speeds, and put V(a) 2.2% from the exact answer.
 STEPS = 200000
 # With 10 uF beside milliamperes, ngspice cannot get closer than a picoampere and never ends. It gives up on the power
-# MOSFET, whose file has diodes of 3 microohms, unless all of its limits are ten or a hundred times wider.
+# MOSFET, whose file has diodes of 3 microohms, unless all of its limits are ten or a hundred times wider. It gives up on the
+# surge too, 0.7 us after the switch opens and the clamp takes the coil's current. Six wider settings that did finish agree
+# on the peak voltage within 1 in 10 million.
 LESS_TIGHT = {"12-volume-control": OPTIONS.replace("abstol=1e-14", "abstol=1e-12"),
-              "95-imported-mosfet-gate": ".options method=gear reltol=1e-5 vntol=1e-8 abstol=1e-10 chgtol=1e-17"}
+              "95-imported-mosfet-gate": ".options method=gear reltol=1e-5 vntol=1e-8 abstol=1e-10 chgtol=1e-17",
+              "104-imported-surge": ".options method=gear reltol=1e-5 vntol=1e-8 abstol=1e-11 chgtol=1e-17"}
 # ngspice notices that a gate's input crosses at the end of a step, half a step late on average. A ring adds that up, over
 # 150 crossings here, until a tenth of a nanosecond has become seven.
 # The multivibrator starts with both capacitors forcing current into the transistors. They settle within a nanosecond, which
 # is one ordinary step: ngspice then shows ten times too much current at 0.2 ns, and less with every finer step.
 SMALL_STEPS = {"67-gated-ring-oscillator": 2000000, "98-imported-multivibrator": 1000000}
 # Large circuits get fewer, or the files ngspice writes would reach a gigabyte.
-# Both have a single, slow enough time scale: these steps are 1/40 of it or less.
-LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000, "95-imported-mosfet-gate": 40000}
+# The first two have a single, slow enough time scale: these steps are 1/40 of it or less.
+LARGE_STEPS = {"20-long-rc-line": 40000, "21-diode-line": 40000, "95-imported-mosfet-gate": 40000, "104-imported-surge": 40000}
 
 
 def read_raw(path):
@@ -79,7 +82,7 @@ def run(circuit, version):
     commands = f"set filetype=ascii\ntran {stop / 2000:g} {stop:g} 0 {stop / (SMALL_STEPS | LARGE_STEPS).get(circuit.stem, STEPS):g}{uic or ''}\nwrite out.raw\nquit"
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(f"{circuit.stem}\n{body}\n{options}\n.control\n{commands}\n.endc\n.end\n")
-        done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=200)
+        done = subprocess.run(["ngspice", "-n", *mode(text), "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=200)
         raw = Path(folder, "out.raw")
         if not raw.exists():
             raise RuntimeError(f"ngspice failed on {circuit.name}:\n{done.stdout}{done.stderr}")

@@ -1,0 +1,4 @@
+* The output is 0 V when it is above 1 V, and 2 V when it is not, so no voltage fits
+B1 out 0 V=if(V(out)>1,0,2)
+R1 out 0 1k
+.end

@@ -13,6 +13,12 @@ export function engineering(value: number, unit: string, digitsShown = 6): strin
   return `${scaled} ${prefix}${unit}`;
 }
 
+/** Rounded, the way a value is typed: 1000000 -> "1meg". */
+export function brief(value: number): string {
+  const [number, prefix = ""] = engineering(value, "").trim().split(" ") as [string, string?];
+  return number + (prefix === "M" ? "meg" : prefix.replace("µ", "u"));
+}
+
 /** Rounded, without a prefix, for units that take none: "-3.01 dB", "-45°". */
 export function plain(value: number, unit: string, digitsShown = 4): string {
   // An angle or level this small is only rounding.

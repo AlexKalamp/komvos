@@ -18,7 +18,7 @@ from pathlib import Path
 
 from exact_transient import EXACT
 from validate import solve
-from ngspice_deck import fingerprint
+from ngspice_deck import fingerprint, has_current
 
 HERE = Path(__file__).resolve().parent
 
@@ -123,12 +123,12 @@ def against_formula(result, formula, window):
     return worst
 
 
-def against_ngspice(result, reference, window_at):
+def against_ngspice(result, reference, window_at, text):
     """window_at: a function from a time to the window around it, or 0 for none."""
     worst = Worst(NGSPICE_LIMIT)
     ours_v = {k.lower(): v for k, v in result["voltages"].items()}
-    # ngspice saves the currents of voltage sources, inductors and op-amps only.
-    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlLxXeEhH"}
+    # ngspice saves the currents of sources of voltage, inductors and op-amps only.
+    ours_i = {k.lower(): v for k, v in result["currents"].items() if has_current(k, text)}
     for unit, ours, theirs in (("V", ours_v, reference["voltages"]), ("A", ours_i, reference["currents"])):
         if ours.keys() != theirs.keys():
             sys.exit(f"names differ: {sorted(ours.keys() ^ theirs.keys())}")
@@ -170,7 +170,7 @@ def main():
         if reference["circuit_sha256"] != fingerprint(path.read_text()):
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_transient_reference.py")
         versions.add(reference["ngspice_version"])
-        worst = against_ngspice(result, reference, lambda t, window=window: window)
+        worst = against_ngspice(result, reference, lambda t, window=window: window, path.read_text())
         known = KNOWN_MISSES.get(path.stem)
         ngspice_rows.append(f"{row} {worst.cells(known)} |")
         ok &= worst.acceptable(known)

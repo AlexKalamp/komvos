@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { type Drawing, type Part, EMPTY, normalise, pins } from "../src/circuit/drawing";
 import { BadFile, fromLink, parseFile, serialise, toLink } from "../src/circuit/file";
 import { copyGroup, groupOf, pasteText } from "../src/circuit/group";
-import { type FoundModel, type Model, LOOKS, addModel, boxPins, guessLook, looksFor, modelsInUse, pinsOf, readModel, readPlaced, shortfalls, withoutModels, writePlaced } from "../src/circuit/imported";
+import { type FoundModel, type Model, LOOKS, addModel, boxPins, changedModel, guessLook, keptModel, looksFor, modelsInUse, pinsOf, readModel, readPlaced, shortfalls, swapModel, withoutModels, writePlaced } from "../src/circuit/imported";
 import { drawnPart, findNets, toNetlist } from "../src/circuit/netlist";
 import { valueProblem } from "../src/circuit/value";
 import { commentsAt, decode } from "../src/ui/importer";
@@ -17,7 +17,7 @@ beforeAll(async () => {
   komvos = await createKomvos({ wasmBinary: readFileSync(new URL("../src/wasm/komvos.wasm", import.meta.url)) });
   library = readdirSync(folder).flatMap((file) => komvos.readModels(readFileSync(new URL(file, folder), "utf8")).models);
 });
-const taken = ({ name, netlist, missing, notice }: FoundModel): Model => ({ name, netlist, missing, notice });
+const taken = (m: FoundModel): Model => keptModel(m);
 const sub = (name: string, value: string, x = 0, y = 0): Part => ({ kind: "SUB", name, x, y, rot: 0, value });
 const RESISTOR: Model = { name: "TWO", netlist: ".subckt TWO a b\nR1 a b 1000\n.ends\n", missing: [], notice: "" };
 const with2k = (): Model => ({ ...RESISTOR, netlist: RESISTOR.netlist.replace("1000", "2000") });
@@ -98,6 +98,42 @@ describe("models with the same name", () => {
   });
 });
 
+describe("settings of a model", () => {
+  const divider = () => library.find((m) => m.name === "KDIV")!;
+  const again = (model: Model, changes: Record<string, string>): Model =>
+    changedModel(model, komvos.readModel(model.choices!.source, model.choices!.original, Object.entries(changes).flat()).models[0]!, new Map(Object.entries(changes)));
+  const two = () => {
+    const first = addModel(EMPTY, keptModel(divider()));
+    return { ...first.drawing, parts: [sub("X1", "KDIV BOX a,b,c"), sub("X2", "KDIV BOX a,b,c", 20)] };
+  };
+  test("one part gets its own version, and the other keeps the first", () => {
+    const d = two(), changed = swapModel(d, d.parts[0]!, again(d.models![0]!, { R1: "4.7k" }));
+    expect(changed.parts.map((p) => p.value)).toEqual(["KDIV_2 BOX a,b,c", "KDIV BOX a,b,c"]);
+    expect(changed.models!.map((m) => m.choices!.settings[0])).toEqual([{ name: "R1", value: 1000, text: "" }, { name: "R1", value: 4700, text: "4.7k" }]);
+    // Changing it again leaves no old versions behind, and the same change to the other makes them one again.
+    const twice = swapModel(changed, changed.parts[0]!, again(changed.models![1]!, { R1: "3k" }));
+    expect(twice.models!.map((m) => m.name)).toEqual(["KDIV", "KDIV_2"]);
+    const both = swapModel(twice, twice.parts[1]!, again(twice.models![0]!, { R1: "3k" }));
+    expect(both.parts.map((p) => p.value.split(" ")[0])).toEqual(["KDIV_2", "KDIV_2"]);
+    const back = swapModel(both, both.parts[0]!, again(both.models![0]!, {}));
+    expect(modelsInUse(back).map((m) => m.choices!.settings[0]!.value).sort()).toEqual([1000, 3000]);
+  });
+  test("they are saved, shared and copied along, and still work", async () => {
+    const start = two(), d = normalise(swapModel(start, start.parts[0]!, again(keptModel(divider()), { RATIO: "{1/3}" })));
+    const e = normalise({ ...d, parts: d.parts.slice(0, 1) });
+    for (const read of [parseFile(serialise(e)), await fromLink(await toLink(e)), pasteText(EMPTY, copyGroup(e, groupOf(e, ["X1"])), [0, 0]).drawing]) {
+      const model = modelsInUse(read)[0]!;
+      expect(model.choices!.settings.map((s) => s.text)).toEqual(["", "{1/3}"]);
+      expect(model.choices!.settings[1]!.value).toBeCloseTo(1 / 3, 15);
+      expect(again(model, {}).netlist).toBe(divider().netlist);
+    }
+  });
+  test("what makes no sense is refused with a reason", () => {
+    const { source, original } = divider();
+    for (const [changes, reason] of [[["R1", "lots"], "lots"], [["NONE", "1"], "no setting"], [["R1", ""], "R1"]] as const) expect(komvos.readModel(source, original, [...changes]).models[0]!.problem).toContain(reason);
+  });
+});
+
 describe("a file or link from anyone", () => {
   const row = (netlist: string, name = "TWO"): unknown[] => [name, netlist, [], ""];
   test("a good model is read", () => { expect(readModel(row(RESISTOR.netlist))).toEqual(RESISTOR); });
@@ -109,6 +145,10 @@ describe("a file or link from anyone", () => {
     ]) expect(readModel(row(bad)), bad.slice(0, 60)).toBeUndefined();
     for (const bad of [null, {}, [], ["TWO"], row(RESISTOR.netlist, "T O"), ["TWO", RESISTOR.netlist, [3], ""], ["TWO", RESISTOR.netlist, "x", ""], ["TWO", RESISTOR.netlist, [], 5], ["TWO", 5, [], ""], ["TWO", RESISTOR.netlist, ["x".repeat(401)], ""]])
       expect(readModel(bad)).toBeUndefined();
+    const good = ["TWO", "source", [["R", 1, ""]]];
+    expect(readModel([...row(RESISTOR.netlist), good])?.choices?.settings).toEqual([{ name: "R", value: 1, text: "" }]);
+    for (const bad of [null, 5, [], ["TWO", "source"], ["TWO", "source", []], ["TWO", 5, good[2]], [5, "source", good[2]], ["TWO", "source", [["R", "1", ""]]], ["TWO", "source", [["R <b>", 1, ""]]], ["TWO", "source", [["R", 1]]], ["TWO", "x".repeat(200_001), good[2]]])
+      expect(readModel([...row(RESISTOR.netlist), bad])).toBeUndefined();
   });
   test("so is a part without its model, or with other pins", () => {
     const data = JSON.parse(serialise(one())) as { models?: unknown };
@@ -145,7 +185,7 @@ test("the pins of an imported part read as formulas say, and its power is what i
 
 test("the browser build refuses with a reason, and survives damaged files", () => {
   // The native tests cover the reasons and 60,000 damaged files. What differs here is how the browser build throws.
-  for (const [text, why] of [[".subckt F a b\nE1 a 0 VALUE={V(b)*2}\n.ends\n", "formula"], [".subckt S a b\nX1 a b S\n.ends\n", "contains itself"], [".subckt J a b c\nJ1 a b c JM\n.model JM NJF(BETA=1m)\n.ends\n", "JFET"]] as const) {
+  for (const [text, why] of [[".subckt F a b\nE1 a 0 VALUE={ddt(V(b))*2}\n.ends\n", "ddt"], [".subckt S a b\nX1 a b S\n.ends\n", "contains itself"], [".subckt J a b c\nJ1 a b c JM\n.model JM NJF(BETA=1m)\n.ends\n", "JFET"]] as const) {
     const { models } = komvos.readModels(text);
     expect([models.length, models[0]!.problem.includes(why)], why).toEqual([1, true]);
   }

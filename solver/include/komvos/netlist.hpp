@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,11 +12,13 @@
 
 namespace komvos {
 
+class Formula;  // see formula.hpp
+
 // How many subcircuits may be inside each other. Reading them takes stack, of which a browser has little.
 inline constexpr std::size_t most_levels = 16;
 
 enum class PartKind { Resistor, Capacitor, Inductor, VoltageSource, CurrentSource, Diode, Npn, OpAmp, Nmos, Pmos, Pnp, Switch, LogicOutput, OutputStage,
-                      VoltageByVoltage, CurrentByVoltage, CurrentByCurrent, VoltageByCurrent, Pin };
+                      VoltageByVoltage, CurrentByVoltage, CurrentByCurrent, VoltageByCurrent, Pin, VoltageByFormula, CurrentByFormula };
 
 // Index into Circuit::nodes. Ground is always node 0.
 using NodeId = std::size_t;
@@ -102,6 +105,8 @@ struct Model {
 // Controlled sources have a gain as their value and follow something elsewhere in the circuit without disturbing it:
 //   VoltageByVoltage (E):  V(a) - V(b) = value (V(c) - V(d))     CurrentByVoltage (G):  i = value (V(c) - V(d))
 //   VoltageByCurrent (H):  V(a) - V(b) = value i(control)        CurrentByCurrent (F):  i = value i(control)
+// Others (B) follow a formula of any voltages, V(a) - V(b) = formula or i = formula. The parser turns a current in it into
+// the voltage of a node of its own, by way of a VoltageByCurrent of 1 ohm.
 // A pin is where the inside of a subcircuit meets the outside: a source of 0 V from a, outside, to b. So its
 // current is positive INTO the subcircuit, as for a transistor. The parser adds it.
 struct Part {
@@ -112,6 +117,11 @@ struct Part {
     NodeId c = ground;   // transistors, op-amps and sources controlled by a voltage only
     NodeId d = ground;   // the last of these only
     std::size_t control = 0;  // sources controlled by a current: the voltage source that it flows through, as an index in Circuit::parts
+    struct Between {
+        NodeId plus, minus;
+    };
+    std::shared_ptr<const Formula> formula;  // sources that follow one only,
+    std::vector<Between> follows;            // and the voltages it looks at: one for each of its inputs
     double value = 0.0;  // ohm, farad or henry, or the gain of a controlled source. Also of switches, logic outputs and output stages
     // Switches only: a switch is a resistor of "value" ohms that may change to another once, at this time in
     // a transient analysis. DC and AC take the starting position.
@@ -136,6 +146,8 @@ inline bool is_transistor(const Part& p) { return is_bipolar(p) || is_mosfet(p);
 // Sources that follow something else.
 inline bool follows_voltage(const Part& p) { return p.kind == PartKind::VoltageByVoltage || p.kind == PartKind::CurrentByVoltage; }
 inline bool follows_current(const Part& p) { return p.kind == PartKind::CurrentByCurrent || p.kind == PartKind::VoltageByCurrent; }
+inline bool follows_formula(const Part& p) { return p.kind == PartKind::VoltageByFormula || p.kind == PartKind::CurrentByFormula; }
+// By a gain.
 inline bool is_controlled(const Part& p) { return follows_voltage(p) || follows_current(p); }
 
 // The nodes a part is connected to: two, or three for a transistor or op-amp.
@@ -309,6 +321,8 @@ struct ParseResult {
 //   Gname from to node node siemens          (a current that does)
 //   Fname from to Vname gain                 (a current that follows that through a voltage source)
 //   Hname plus minus Vname ohms              (a voltage that does)
+//   Bname plus minus V=formula               (a voltage that follows a formula of others: see formula.hpp)
+//   Bname from to I=formula                  (a current that does)
 //   Xname nodes subcircuit                   (one node for each of its pins)
 // where source is one of
 //   [DC] value

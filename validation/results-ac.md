@@ -69,6 +69,10 @@ Limit: 1e-09 relative, or 1e-12 V / 1e-15 A for values near zero. Every voltage 
 | 55-imported-amplifier | solved | 71 | | | | no formula |
 | 56-imported-mosfet-stage | solved | 61 | | | | no formula |
 | 57-imported-opamp-gain | solved | 71 | | | | no formula |
+| 58-voltage-controlled-gain | solved | 41 | 369 | 1.8e-14 | I(R1) at 10 Hz | pass |
+| 59-formula-diode-slope | solved | 51 | 306 | 4.4e-14 | I(B1) at 5.01e+05 Hz | pass |
+| 60-imported-formula-opamp | solved | 61 | 915 | 6.5e-16 | I(R2) at 2.51e+03 Hz | pass |
+| 61-imported-switch-half-way | solved | 51 | 510 | 5.5e-16 | V(out) at 3.16e+04 Hz | pass |
 
 ## Against ngspice 47
 
@@ -133,3 +137,9 @@ Limit: 0.1% relative, or 1e-06 V / 1e-09 A for values near zero.
 | 55-imported-amplifier | solved | 71 | 710 | 5.4e-07 | I(x1.b) at 6.31e+05 Hz | pass |
 | 56-imported-mosfet-stage | solved | 61 | 549 | 9.8e-10 | I(x1.d) at 6.31e+03 Hz | pass |
 | 57-imported-opamp-gain | solved | 71 | 923 | 2.3e-07 | I(x1.2) at 7.94e+05 Hz | pass |
+| 58-voltage-controlled-gain | solved | 41 | 287 | 3.5e-14 | I(b1) at 10 Hz | pass |
+| 59-formula-diode-slope | solved | 51 | 153 | 3.9e-14 | V(a) at 126 Hz | pass |
+| 60-imported-formula-opamp | solved | 61 | 793 | 9.4e-13 | I(x1.out) at 15.8 Hz | pass |
+| 61-imported-switch-half-way | solved | 51 | 408 | 2.0e+00 | V(out) at 1e+06 Hz | **MISS** (known) |
+
+Known miss, 61-imported-switch-half-way: ngspice takes the conductance of a half-open VSWITCH with the wrong sign, in AC only. Its answer is 1.46 V out of a divider that is fed with 1 V. With the sign flipped the formula gives ngspice's V(out) to 1e-15, and the slope between ngspice's own DC answers is 0.7597, as here. Komvos agrees with the exact formula above.

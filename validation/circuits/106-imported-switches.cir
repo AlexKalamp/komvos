@@ -1,0 +1,10 @@
+* A switch from a file half way between off and on, and a relay that is on
+.include ../models/behavioural.lib
+V1 vcc 0 5
+V2 c 0 1.8
+R1 vcc p 1k
+X1 p 0 c KSW
+V3 coil 0 1.5
+X2 coil 0 q 0 KRELAY
+R2 vcc q 50
+.end

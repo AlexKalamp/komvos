@@ -1588,8 +1588,8 @@ const checks = {
     const { page, click, says, example, part } = await visit();
     await example("Blank circuit");
     await page.locator("#import-button").click();
-    await page.locator("#model-text").fill(".subckt F a b\nE1 a 0 VALUE={V(b)*2}\n.ends\n");
-    await page.getByText("Komvos cannot use this model: E1 has a formula").waitFor();
+    await page.locator("#model-text").fill(".subckt F a b\nE1 a 0 VALUE={ddt(V(b))*2}\n.ends\n");
+    await page.getByText("Komvos cannot use this model: E1").waitFor();
     assert.equal(await page.locator("#place-model").count(), 0);
     await page.locator("#model-text").fill("nothing of use");
     await page.locator("#import-note.bad").waitFor();
@@ -1637,9 +1637,58 @@ const checks = {
     await other.says("These results are approximate: X1 (DLACK)");
   },
 
+  async "import: the settings of a model change one part, with undo, and what makes no sense is explained"() {
+    const { page, says, example, part } = await visit();
+    await example("From a model file: a varistor");
+    await says("Solved from 0 to 400 µs");
+    await part("X2").first().click();
+    const box = (name) => page.locator("#panel .settings").getByLabel(name);
+    assert.deepEqual([await box("VN").inputValue(), await box("ALPHA").inputValue()], ["20", "9"]);
+    if (shots) await page.screenshot({ path: `${shots}/settings.png` });
+    const netlist = async () => {
+      await page.getByRole("button", { name: "Share" }).click();
+      const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download netlist" }).click()]);
+      await page.keyboard.press("Escape");
+      return readFileSync(await file.path(), "utf8");
+    };
+    assert.match(await netlist(), /I=1\.953125e-15\*/);
+    await box("VN").fill("40");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "setting-1");
+    await page.locator("#status", { hasText: "Solved from 0 to 400 µs" }).waitFor();
+    await page.waitForFunction(() => document.querySelector("#panel")?.textContent.includes("KMOV"));
+    // 1 mA / 40^9, twice as high a voltage for the same current.
+    assert.match(await netlist(), /I=3\.814697265625e-18\*/);
+    // In words that a file can hold too.
+    await box("VN").fill("{10*3}");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    assert.equal(await box("VN").inputValue(), "{10*3}");
+    await box("VN").fill("much");
+    await page.keyboard.press("Enter");
+    await page.locator("#setting-note", { hasText: "VN stays {10*3}" }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/settings-refused.png` });
+    // The file's own value again, and back.
+    await box("VN").fill("");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector("#setting-0").value === "20");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await part("X2").first().click();
+    assert.equal(await box("VN").inputValue(), "{10*3}");
+    // A file with settings says so before the part is placed.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("j");
+    await page.locator("#import input[type=file]").setInputFiles(model("behavioural.lib"));
+    await page.getByText("behavioural.lib: 9 models.").waitFor();
+    await page.locator("#models button", { hasText: "KOPA" }).click();
+    await page.locator("#model-settings", { hasText: "GBW = 1meg, SR = 2, GAIN = 100k" }).waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/settings-import.png` });
+  },
+
   async "import: the example with an op-amp from a file, live and on a phone in the dark"() {
     const { page, says, example, part, reading } = await visit();
-    await example("From a model file");
+    await example("From a model file: an op-amp");
     await says("Solved from 0 to 150 µs");
     await part("X1").first().click();
     assert.match(await reading("+ supply"), /^15 V, 1\.6\d+ mA in$/);
@@ -1648,7 +1697,7 @@ const checks = {
     await says("Running.");
     assert.equal(await page.getByText("approximate").count(), 0);
     const phone = await visit({ width: 390, height: 780, options: { colorScheme: "dark", hasTouch: true, isMobile: true } });
-    await phone.example("From a model file");
+    await phone.example("From a model file: an op-amp");
     await phone.says("Solved from 0 to 150 µs");
     assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (shots) await phone.page.screenshot({ path: `${shots}/import-phone.png` });

@@ -88,6 +88,7 @@ private:
     const NewtonSettings& settings_;
     Devices devices_;
     std::vector<double> guess_;  // of the last iteration
+    bool full_steps_ = false;    // see Limits
     std::vector<double> asked_;  // node voltages where plain iteration gave up
 };
 

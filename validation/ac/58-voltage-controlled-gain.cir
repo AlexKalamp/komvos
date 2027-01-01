@@ -1,0 +1,8 @@
+* A multiplier as an amplifier whose gain is a voltage
+V1 in 0 AC 1
+V2 gain 0 4
+B1 x 0 V=V(in)*V(gain)+0.1*V(in)^2
+R1 x out 1k
+C1 out 0 100n
+.ac dec 10 10 100k
+.end

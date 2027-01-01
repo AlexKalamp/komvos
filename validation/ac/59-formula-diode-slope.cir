@@ -1,0 +1,7 @@
+* A diode written as a formula, as the lower half of a divider
+V1 in 0 5 AC 1
+R1 in a 1k
+B1 a 0 I=1e-12*(exp(V(a)/0.025)-1)
+C1 a 0 1u
+.ac dec 10 10 1meg
+.end

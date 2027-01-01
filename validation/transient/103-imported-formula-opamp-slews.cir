@@ -1,0 +1,9 @@
+* The op-amp made of formulas follows a step as fast as it can
+.include ../models/behavioural.lib
+V1 vp 0 15
+V2 vm 0 -15
+V3 in 0 PULSE(-5 5 5u 0.1u 0.1u 30u 100u)
+X1 in out vp vm out KOPA
+R1 out 0 2k
+.tran 0.2u 60u
+.end

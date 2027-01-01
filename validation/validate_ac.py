@@ -15,9 +15,19 @@ from pathlib import Path
 
 from exact_ac import EXACT
 from validate import EXACT_FLOOR, EXACT_RELATIVE, NGSPICE_FLOOR, NGSPICE_RELATIVE, solve
-from ngspice_deck import fingerprint
+from ngspice_deck import fingerprint, has_current
 
 HERE = Path(__file__).resolve().parent
+
+# As in validate.py: they stay in the table as misses, and the run fails if one gets worse than "worst" or starts to pass.
+KNOWN_MISSES = {
+    "61-imported-switch-half-way": {
+        "worst": 2.01,
+        "reason": "ngspice takes the conductance of a half-open VSWITCH with the wrong sign, in AC only. Its answer is 1.46 V out "
+                  "of a divider that is fed with 1 V. With the sign flipped the formula gives ngspice's V(out) to 1e-15, and the slope "
+                  "between ngspice's own DC answers is 0.7597, as here. Komvos agrees with the exact formula above.",
+    },
+}
 
 
 class Worst:
@@ -34,8 +44,13 @@ class Worst:
         if abs(reference) > self.floor[unit] and error / abs(reference) > self.share:
             self.share, self.where = error / abs(reference), f"{name} at {f:.3g} Hz"
 
-    def cells(self):
-        return f"{self.count} | {self.share:.1e} | {self.where} | {'pass' if self.passed else '**FAIL**'}"
+    def acceptable(self, known):
+        """Passes, or is a known miss that still misses and is no worse."""
+        return self.passed if known is None else not self.passed and self.share <= known["worst"]
+
+    def cells(self, known=None):
+        verdict = "pass" if self.passed else "**MISS** (known)" if self.acceptable(known) else "**FAIL**"
+        return f"{self.count} | {self.share:.1e} | {self.where} | {verdict}"
 
 
 def lower(d):
@@ -58,14 +73,14 @@ def against_formula(result, formula):
     return worst
 
 
-def against_ngspice(result, reference):
+def against_ngspice(result, reference, text):
     worst = Worst(NGSPICE_RELATIVE, NGSPICE_FLOOR)
     frequencies = result["frequencies"]
     if len(frequencies) != len(reference["frequencies"]) or any(
             abs(a / b - 1) > 1e-9 for a, b in zip(frequencies, reference["frequencies"])):
         sys.exit("ngspice solved other frequencies")
-    # ngspice saves the currents of voltage sources, inductors and op-amps only.
-    ours_i = {k.lower(): v for k, v in result["currents"].items() if k[0] in "vVlLxXeEhH"}
+    # ngspice saves the currents of sources of voltage, inductors and op-amps only.
+    ours_i = {k.lower(): v for k, v in result["currents"].items() if has_current(k, text)}
     for unit, letter, ours, theirs in (("V", "V", lower(result["voltages"]), reference["voltages"]),
                                        ("A", "I", ours_i, reference["currents"])):
         same_names(ours, theirs)
@@ -100,9 +115,12 @@ def main():
         if reference["circuit_sha256"] != fingerprint(path.read_text()):
             sys.exit(f"{path.name} changed since ngspice ran: run validation/make_ac_reference.py")
         versions.add(reference["ngspice_version"])
-        worst = against_ngspice(result, reference)
-        ngspice_rows.append(f"{row} {worst.cells()} |")
-        ok &= worst.passed
+        worst = against_ngspice(result, reference, path.read_text())
+        known = KNOWN_MISSES.get(path.stem)
+        ngspice_rows.append(f"{row} {worst.cells(known)} |")
+        ok &= worst.acceptable(known)
+        if known and worst.passed:
+            print(f"{path.stem} now passes: remove it from KNOWN_MISSES")
 
     header = ("| Circuit | Status | Frequencies | Values compared | Worst relative error | Where | Result |\n"
               "|---|---|---|---|---|---|---|\n")
@@ -125,11 +143,13 @@ Limit: {EXACT_RELATIVE:g} relative, or {EXACT_FLOOR['V']:g} V / {EXACT_FLOOR['A'
 Limit: {100 * NGSPICE_RELATIVE:g}% relative, or {NGSPICE_FLOOR['V']:g} V / {NGSPICE_FLOOR['A']:g} A for values near zero.
 
 {header}{chr(10).join(ngspice_rows)}
+
+{chr(10).join(f"Known miss, {name}: {miss['reason']}" for name, miss in KNOWN_MISSES.items())}
 """
     print(report)
     if options.write:
         (HERE / "results-ac.md").write_text(report)
-    print("OK: every circuit passes" if ok else "FAILURES FOUND")
+    print("OK: no unexpected results" if ok else "FAILURES FOUND")
     return 0 if ok else 1
 
 

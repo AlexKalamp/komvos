@@ -1,0 +1,10 @@
+* A varistor from a file holds down the voltage of a coil that is cut off
+.include ../models/behavioural.lib
+V1 vcc 0 12
+V2 g 0 PULSE(5 0 100u 1u 1u 1m 2m)
+L1 vcc d 10m
+X1 d 0 g KSW
+X2 d vcc KMOV
+C1 d 0 1n
+.tran 1u 400u
+.end

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { complex, engineering, plain } from "../src/format";
+import { brief, complex, engineering, plain } from "../src/format";
 
 test.each([
   [7.5, "V", "7.5 V"],
@@ -16,6 +16,10 @@ test.each([
   [1e18, "V", "1e+18 V"],
 ])("%d %s is shown as %s", (value, unit, text) => {
   expect(engineering(value, unit)).toBe(text);
+});
+
+test("numbers as they are typed", () => {
+  expect([1e6, 4700, -0.0025, 1.5e-6, 0, 20, 1e-18].map(brief)).toEqual(["1meg", "4.7k", "-2.5m", "1.5u", "0", "20", "1e-18"]);
 });
 
 test("fewer digits on the drawing", () => {

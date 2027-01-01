@@ -7,7 +7,7 @@ import { type Analysis, type Drawing, EMPTY, type Part, type Point, key, normali
 import { setValue } from "./circuit/edit";
 import { EXAMPLES } from "./circuit/examples";
 import { BadFile, fromLink, parseFile, serialise, stopProblem, sweepEnds, sweepProblem, toLink } from "./circuit/file";
-import { modelsInUse, modelOf, shortfalls } from "./circuit/imported";
+import { changedModel, modelsInUse, modelOf, shortfalls, swapModel } from "./circuit/imported";
 import { type Group, copyGroup, pasteText, wiresOf } from "./circuit/group";
 import { History } from "./circuit/history";
 import { type Nets, drawnPart, drawnParts, findNets, labelNote, onlyWatches, toNetlist } from "./circuit/netlist";
@@ -163,6 +163,21 @@ const panel = new Panel(element("panel"), {
   valueDone() {
     history.endGroup();
     render();
+  },
+  async setting(name, setting, text) {
+    const now = () => modelOf(history.present, history.present.parts.find((p) => p.name === name));
+    const model = now();
+    if (!model?.choices) return undefined;
+    const { original, source, settings } = model.choices;
+    const texts = new Map(settings.filter((s) => s.text !== "").map((s) => [s.name, s.text]));
+    if (text === "") texts.delete(setting);
+    else texts.set(setting, text);
+    const [found] = (await ask((mine) => mine.readModel({ source, original, changes: [...texts].flat() }))).models;
+    if (!found || found.problem) return found?.problem ?? "it cannot be read again";
+    // The drawing may have moved on in the meantime.
+    const part = history.present.parts.find((p) => p.name === name);
+    if (part && now() === model) edit(swapModel(history.present, part, changedModel(model, found, texts)));
+    return undefined;
   },
   rotate: () => editor.rotate(),
   remove: () => editor.remove(),
@@ -1067,18 +1082,19 @@ element("download-netlist").addEventListener("click", () => {
 const importArea = element<HTMLElement>("import");
 /** Made when first needed, and apart from the others: a strange file must not disturb a run. */
 let reader: Solver | undefined;
+async function ask<T>(question: (reader: Solver) => Promise<T>): Promise<T> {
+  reader ??= new Solver();
+  const mine = reader, timer = setTimeout(() => mine.cancel(), 20_000);
+  try {
+    return await question(mine);
+  } catch (error) {
+    throw error instanceof Cancelled ? new Error("it takes too long. Try with only the model that you need") : error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 new Importer(importArea, {
-  async read(text) {
-    reader ??= new Solver();
-    const mine = reader, timer = setTimeout(() => mine.cancel(), 20_000);
-    try {
-      return await mine.readModels(text);
-    } catch (error) {
-      throw error instanceof Cancelled ? new Error("it takes too long. Try with only the model that you need") : error;
-    } finally {
-      clearTimeout(timer);
-    }
-  },
+  read: (text) => ask((mine) => mine.readModels(text)),
   place(value, model) {
     importArea.hidePopover();
     editor.importing = { value, model };

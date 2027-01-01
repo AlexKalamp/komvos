@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from make_reference import OPTIONS, ngspice_version
-from ngspice_deck import current_name, fingerprint, for_ngspice, is_added
+from ngspice_deck import current_name, fingerprint, for_ngspice, is_added, mode
 
 HERE = Path(__file__).resolve().parent
 
@@ -39,7 +39,7 @@ def run(circuit, version):
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "deck.cir").write_text(
             f"{circuit.stem}\n{body}\n{options}\n.control\nset filetype=ascii\n{command}\nwrite out.raw\nquit\n.endc\n.end\n")
-        done = subprocess.run(["ngspice", "-n", "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=30)
+        done = subprocess.run(["ngspice", "-n", *mode(text), "-b", "deck.cir"], cwd=folder, capture_output=True, text=True, timeout=30)
         raw = Path(folder, "out.raw")
         if not raw.exists():
             raise RuntimeError(f"ngspice failed on {circuit.name}:\n{done.stdout}{done.stderr}")

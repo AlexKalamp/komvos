@@ -1,0 +1,6 @@
+* One voltage times another, with a load
+V1 a 0 3
+V2 b 0 -2.5
+B1 out 0 V=V(a)*V(b)/5
+R1 out 0 1k
+.end

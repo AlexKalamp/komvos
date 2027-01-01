@@ -451,6 +451,102 @@ def high_current():
     return {"vcc": D(5), "b": vb, "c": c}, {"V1": -(5 - c) / 10, "V2": -real_npn(vb, vb - c, 200, knee="0.02")[1]}
 
 
+
+def multiplier():
+    out = F(3) * F(-5, 2) / 5
+    return {"a": F(3), "b": F(-5, 2), "out": out}, {"V1": F(0), "V2": F(0), "B1": -out / 1000}
+
+
+def square_law_load():
+    # 2m v^2 = (10 - v) / 1k is 2 v^2 + v - 10 = 0, with the answer v = 2.
+    return {"in": F(10), "out": F(2)}, {"V1": F(-8, 1000)}
+
+
+def formula_diode():
+    def current(v):
+        return D("1e-12") * ((v / D("0.025")).exp() - 1)
+    v = root(lambda v: current(v) - (5 - v) / 1000, D(0), D(5))
+    return {"in": D(5), "a": v}, {"V1": -current(v)}
+
+
+def formula_limits():
+    # Between its limits:  out = 1e4 (1.2 - out / 3).
+    out = F(12000) / (1 + F(10000, 3))
+    return {"in": F(6, 5), "out": out, "fb": out / 3, "top": F(5)}, {"V1": F(0), "B1": -out / 3000, "B2": F(-5, 1000)}
+
+
+def formula_of_currents():
+    # The root of 4 mA times 9 mA is 6 mA, into 500 ohm.
+    a, b = F(4, 1000), F(9, 1000)
+    return {"a": F(4), "s1": F(0), "b": F(9), "s2": F(0), "out": F(3)}, {"V1": -a, "VS1": a, "V2": -b, "VS2": b}
+
+
+def formula_choice():
+    x, y = F(3 + 2), F(-5 * 2)
+    i = (x - y) / 1000
+    return {"a": F(-3), "b": F(2), "x": x, "y": y}, {"V1": F(0), "V2": F(0), "B1": -i, "B2": i}
+
+
+def imported_settings():
+    # X1 has 1k and 1k 0.25 / 0.75. X2 has 2k and 2k, and behind them 2k and 2k (1/3) / (2/3).
+    first = F(12) / (1000 + F(1000, 3))
+    low = parallel(2000, 3000)
+    mid = 12 * low / (2000 + low)
+    second = (12 - mid) / 2000
+    return ({"in": F(12), "a": first * F(1000, 3), "b": mid / 3},
+            {"V1": -first - second, "X1.a": first, "X1.b": F(0), "X1.c": -first, "X2.in": second, "X2.out": F(0), "X2.ref": -second})
+
+
+def imported_varistor():
+    def current(v):
+        return D("1e-3") * (v / 20) ** 9 + v / D("1e8")
+    v = root(lambda v: current(v) - (60 - v) / 1000, D(0), D(60))
+    i = current(v)
+    return {"in": D(60), "out": v}, {"V1": -i, "X1.1": i, "X1.2": -i}
+
+
+def imported_switches():
+    # The logarithm of the resistance goes from ln(1M) at 1 V to ln(10) at 3 V, along 1.5 x - 2 x^3 for x from -0.5 to 0.5.
+    middle, ratio, x = (D(10) * D("1e6")).ln() / 2, (D(10) / D("1e6")).ln(), D("-0.1")
+    ohms = (middle + ratio * (D("1.5") * x - 2 * x**3)).exp()
+    first, coil, second = 5 / (1000 + ohms), D("1.5") / 100, 5 / D("50.1")
+    return ({"vcc": D(5), "c": D("1.8"), "p": first * ohms, "coil": D("1.5"), "q": second / 10},
+            {"V1": -first - second, "V2": D("-1.8e-6"), "V3": -coil, "X1.p": first, "X1.n": -first, "X1.c": D("1.8e-6"),
+             "X2.a": coil, "X2.b": -coil, "X2.p": second, "X2.n": -second})
+
+
+def imported_formula_opamp():
+    # The first is linear: y = -1e5 n, behind 75 ohm. The second is at its limit, 1.5 V from the supply.
+    vin, rout = F(3, 2), 75
+    # n = (4 in + out) / 5  and  (y - out) / 75 = (out - n) / 40k
+    # so  -1e5 (4 in + out) / 5 - out = 75 / 40k (out - (4 in + out) / 5)
+    share = F(rout, 40000)
+    out = -(F(100000 * 4, 5) - share * F(4, 5)) * vin / (F(100000, 5) + 1 + share * F(4, 5))
+    n = (4 * vin + out) / 5
+    first = (n - out) / 40000
+    y = F(-21, 2)
+    # Into 2k and, by way of 110k, to the input.
+    top = (y / rout + vin / 110000) / (F(1, rout) + F(1, 2000) + F(1, 110000))
+    m = vin + (top - vin) * 10000 / 110000
+    second = (top - y) / rout
+    supply = F(1, 1000) + 24 * F(20, 10**6) + 24**2 * F(1, 10**6)
+    volts = {"vp": F(12), "vm": F(-12), "in": vin, "n": n, "out": out, "m": m, "top": top}
+    amps = {"V1": -2 * supply, "V2": 2 * supply, "V3": -(vin - n) / 10000 - (vin - m) / 10000}
+    for x, current in (("X1", first), ("X2", second)):
+        amps |= {f"{x}.inp": F(0), f"{x}.inn": F(0), f"{x}.vcc": supply, f"{x}.vee": -supply, f"{x}.out": current}
+    return volts, amps
+
+
+def imported_polynomial():
+    z1 = F(4 * 3, 10) + F(4**2, 100)
+    z = z1 * 1000 / 1050
+    # The curve goes from 1 mA at 1 V to 2 mA at 10 V:  1m + (t - 1) 1m / 9 = (8 - t) / 2k
+    t = (F(4) - F(8, 9)) / (F(1, 9) + F(1, 2))
+    i = (8 - t) / 2000
+    return ({"x": F(4), "y": F(3), "z": z, "in": F(8), "t": t},
+            {"V1": F(-4, 100000), "V2": F(-3, 100000), "V3": -i, "X1.x": F(4, 100000), "X1.y": F(3, 100000), "X1.z": -z / 1000, "X2.a": i, "X2.b": -i})
+
+
 EXACT = {
     "01-divider": divider,
     "02-parallel-resistors": parallel_resistors,
@@ -511,4 +607,15 @@ EXACT = {
     "80-controlled-loop": controlled_loop,
     "81-early-effect": early_effect,
     "83-high-current": high_current,
+    "98-multiplier": multiplier,
+    "99-square-law-load": square_law_load,
+    "100-formula-diode": formula_diode,
+    "101-formula-limits": formula_limits,
+    "102-formula-of-currents": formula_of_currents,
+    "103-formula-choice": formula_choice,
+    "104-imported-settings": imported_settings,
+    "105-imported-varistor": imported_varistor,
+    "106-imported-switches": imported_switches,
+    "107-imported-formula-opamp": imported_formula_opamp,
+    "108-imported-polynomial": imported_polynomial,
 }

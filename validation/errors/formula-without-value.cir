@@ -1,0 +1,6 @@
+* The formula takes the logarithm of a negative voltage
+V1 in 0 -5
+R1 in 0 1k
+B1 out 0 V=ln(V(in))
+R2 out 0 1k
+.end

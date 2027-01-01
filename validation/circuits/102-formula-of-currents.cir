@@ -1,0 +1,10 @@
+* The square root of one current times another
+V1 a 0 4
+R1 a s1 1k
+VS1 s1 0 0
+V2 b 0 9
+R2 b s2 1k
+VS2 s2 0 0
+B1 0 out I=sqrt(I(VS1)*I(VS2))
+R3 out 0 500
+.end

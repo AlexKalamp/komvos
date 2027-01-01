@@ -1,0 +1,6 @@
+* Dividers from a file, each with its own settings
+.include ../models/behavioural.lib
+V1 in 0 12
+X1 in a 0 KDIV
+X2 in b 0 KDIV2
+.end

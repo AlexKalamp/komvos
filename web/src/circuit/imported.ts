@@ -16,6 +16,22 @@ export interface Model {
   readonly missing: readonly string[];
   /** What the file says about copyright. */
   readonly notice: string;
+  /** Only if its file lets a circuit choose some of its numbers. */
+  readonly choices?: Choices;
+}
+
+/** The numbers that can be chosen, and what is needed to work the model out again with others. */
+export interface Choices {
+  /** The model's name in the file, and the part of the file that it needs. */
+  readonly original: string;
+  readonly source: string;
+  readonly settings: readonly Setting[];
+}
+export interface Setting {
+  readonly name: string;
+  readonly value: number;
+  /** What the reader typed. Empty if this is still the file's own value, which may follow from the other settings. */
+  readonly text: string;
 }
 
 export interface Look {
@@ -72,6 +88,20 @@ export function guessLook({ kind, pins }: Pick<FoundModel, "kind" | "pins">): Lo
   return looksFor(pins.length).includes(guess) ? guess : "BOX";
 }
 
+/** What a drawing keeps of a model that was found in a file. texts: settings that the reader has changed, by name. */
+export function keptModel(m: FoundModel, texts: ReadonlyMap<string, string> = new Map()): Model {
+  return {
+    name: m.name, netlist: m.netlist, missing: m.missing.map((x) => x.slice(0, LIMITS.text)).slice(0, LIMITS.lines), notice: m.notice.slice(0, LIMITS.notice),
+    ...(m.settings.length > 0 && { choices: { original: m.original, source: m.source, settings: m.settings.map(({ name, value }) => ({ name, value, text: texts.get(name) ?? "" })) } }),
+  };
+}
+
+/** The same model, worked out again with other settings. */
+export function changedModel(model: Model, found: FoundModel, texts: ReadonlyMap<string, string>): Model {
+  const next = keptModel(found, texts);
+  return { ...next, ...(next.choices && model.choices && { choices: { ...model.choices, settings: next.choices.settings } }) };
+}
+
 /** Names of the pins of a part, for the reader. */
 export const pinTitles = ({ look, pins }: Placed): string[] => pins.map((pin, i) => (look === "BOX" ? pin : lookOf(look).pins[i]!));
 
@@ -109,6 +139,18 @@ export const modelOf = (d: Drawing, part: Part | undefined): Model | undefined =
 /** Those that a part uses, in the order of the parts. */
 export const modelsInUse = (d: Drawing): Model[] => [...new Set(d.parts.map((p) => modelOf(d, p)).filter((m) => m !== undefined))];
 
+const sameSettings = (a: Model, b: Model): boolean => JSON.stringify(a.choices?.settings) === JSON.stringify(b.choices?.settings);
+
+/** Gives one part another version of its model. Other parts keep theirs, and the old version goes if nobody else uses it. */
+export function swapModel(d: Drawing, part: Part, model: Model): Drawing {
+  const others = modelsInUse({ ...d, parts: d.parts.filter((p) => p !== part) });
+  // The same settings of the same file are the same model, whatever name it got.
+  const twin = others.find((m) => m.choices && m.choices.source === model.choices?.source && m.choices.original === model.choices.original && sameSettings(m, model));
+  const { drawing, name } = twin ? { drawing: { ...d, models: others }, name: twin.name } : addModel({ ...d, models: others }, model);
+  const value = writePlaced({ ...readPlaced(part.value)!, model: name });
+  return { ...drawing, parts: d.parts.map((p) => (p === part ? { ...p, value } : p)) };
+}
+
 /** Adds a model, unless the very same one is there. If another one has its name, it gets a new name. */
 export function addModel(d: Drawing, model: Model): { drawing: Drawing; name: string } {
   const all = d.models ?? [];
@@ -118,7 +160,7 @@ export function addModel(d: Drawing, model: Model): { drawing: Drawing; name: st
     // Its name is on the first line only.
     const renamed: Model = name === model.name ? model : { ...model, name, netlist: model.netlist.replace(/^\.subckt \S+/, `.subckt ${name}`) };
     if (!there) return { drawing: { ...d, models: [...all, renamed] }, name };
-    if (there.netlist === renamed.netlist) return { drawing: d, name: there.name };
+    if (there.netlist === renamed.netlist && sameSettings(there, renamed)) return { drawing: d, name: there.name };
   }
 }
 
@@ -129,15 +171,15 @@ export const shortfalls = (d: Drawing): string[] =>
     return `${users.join(" and ")} (${m.name}) lack${users.length === 1 ? "s" : ""} something that its file asks for`;
   });
 
-const LIMITS = { models: 50, lines: 60, text: 400, netlist: 200_000 };
+const LIMITS = { models: 50, lines: 60, text: 400, notice: 1000, netlist: 200_000, settings: 200 };
 /** Lines that a rewritten model has. Anything else, such as an analysis, has no place in a file that may come from anyone. */
 const LINE = /^(?:\.subckt [A-Za-z0-9_]+(?: [A-Za-z0-9_]+)+|\.model [ -~]+|\.ends|[A-Za-z][ -~]*)$/;
 
 /** Checks a model from a file or link. Undefined if it is damaged. */
 export function readModel(row: unknown): Model | undefined {
-  if (!Array.isArray(row) || row.length !== 4) return undefined;
-  const [name, netlist, missing, notice] = row as unknown[];
-  if (typeof name !== "string" || !new RegExp(`^${WORD}$`).test(name) || typeof netlist !== "string" || netlist.length > LIMITS.netlist || typeof notice !== "string" || notice.length > 1000) return undefined;
+  if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5)) return undefined;
+  const [name, netlist, missing, notice, more] = row as unknown[];
+  if (typeof name !== "string" || !new RegExp(`^${WORD}$`).test(name) || typeof netlist !== "string" || netlist.length > LIMITS.netlist || typeof notice !== "string" || notice.length > LIMITS.notice) return undefined;
   if (!Array.isArray(missing) || missing.length > LIMITS.lines || !missing.every((m) => typeof m === "string" && m.length <= LIMITS.text)) return undefined;
   const lines = netlist.split("\n");
   if (lines.pop() !== "" || !lines[0]?.startsWith(`.subckt ${name} `) || !lines.every((line) => LINE.test(line))) return undefined;
@@ -148,9 +190,26 @@ export function readModel(row: unknown): Model | undefined {
     // It ends with its last line, and not before.
     if ((depth === 0) !== (i === lines.length - 1)) return undefined;
   }
-  return { name, netlist, missing: missing as string[], notice };
+  const choices = readChoices(more);
+  if (row.length === 5 && !choices) return undefined;
+  return { name, netlist, missing: missing as string[], notice, ...(choices && { choices }) };
 }
-export const writeModel = ({ name, netlist, missing, notice }: Model): unknown[] => [name, netlist, missing, notice];
+
+function readChoices(data: unknown): Choices | undefined {
+  if (!Array.isArray(data) || data.length !== 3) return undefined;
+  const [original, source, rows] = data as unknown[];
+  if (typeof original !== "string" || original.length > 200 || typeof source !== "string" || source.length > LIMITS.netlist || !Array.isArray(rows) || rows.length === 0 || rows.length > LIMITS.settings) return undefined;
+  const settings: Setting[] = [];
+  for (const row of rows as unknown[]) {
+    if (!Array.isArray(row) || row.length !== 3) return undefined;
+    const [name, value, text] = row as unknown[];
+    if (typeof name !== "string" || !/^[!-~]{1,60}$/.test(name) || typeof value !== "number" || typeof text !== "string" || text.length > LIMITS.text) return undefined;
+    settings.push({ name, value, text });
+  }
+  return { original, source, settings };
+}
+export const writeModel = ({ name, netlist, missing, notice, choices }: Model): unknown[] =>
+  [name, netlist, missing, notice, ...(choices ? [[choices.original, choices.source, choices.settings.map((s) => [s.name, s.value, s.text])]] : [])];
 export const MOST_MODELS = LIMITS.models;
 
 /** The pins of a model, in its own order. */

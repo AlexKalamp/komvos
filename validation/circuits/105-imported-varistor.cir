@@ -1,0 +1,6 @@
+* A varistor from a file takes what is above its voltage
+.include ../models/behavioural.lib
+V1 in 0 60
+R1 in out 1k
+X1 out 0 KMOV
+.end

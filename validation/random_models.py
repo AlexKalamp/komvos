@@ -118,8 +118,8 @@ def make_circuit(seed, folder):
     return "\n".join(lines) + "\n", stop
 
 
-def check_point(seed, folder):
-    circuit, _ = make_circuit(seed, folder)
+def check_point(seed, make):
+    circuit, _ = make(seed)
     deck = f"* seed {seed}\n{circuit}.end\n"
     ours = komvos(deck)
     if ours["status"] == "failed":
@@ -141,8 +141,7 @@ def check_point(seed, folder):
     return *worst, deck
 
 
-def check_transient(seed, folder):
-    make = partial(make_circuit, folder=folder)
+def check_transient(seed, make):
     error, where, deck = check_waves(seed, make)
     if error is not None and NGSPICE_LIMIT < error < float("inf"):
         # Some tangles snap from one state to another in picoseconds. A point on that edge says nothing about accuracy, if both snap at the
@@ -158,7 +157,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         make = partial(make_circuit, folder=folder)
         return report("Random controlled sources, real transistors, subcircuits and model files", count,
-                      (("DC", partial(check_point, folder=folder), NGSPICE_RELATIVE), ("transient", partial(check_transient, folder=folder), NGSPICE_LIMIT),
+                      (("DC", partial(check_point, make=make), NGSPICE_RELATIVE), ("transient", partial(check_transient, make=make), NGSPICE_LIMIT),
                        ("AC", partial(check_response, make=make), NGSPICE_RELATIVE)))
 
 

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "coils.hpp"
+#include "komvos/formula.hpp"
 #include "komvos/netlist.hpp"
 #include "komvos/value.hpp"
 
@@ -414,7 +415,7 @@ private:
                 parts[index].control = static_cast<std::size_t>(it - parts.begin());
                 continue;
             }
-            const std::string name = parts[index].name;
+            const std::string name = parts[index].name.substr(0, parts[index].name.find(".i"));  // of the source that has it in a formula
             if (it != parts.end()) error(Code::UnknownPart, name + ": it can only follow the current through a voltage source, not " + it->name + "; put a source of 0 V in series and use that", {name});
             else if (part_lines_.count(lower(source)) == 0) error(Code::UnknownPart, name + ": there is no voltage source " + quoted(source), {name});
         }
@@ -848,10 +849,11 @@ private:
             case 'f': part.kind = PartKind::CurrentByCurrent; break;
             case 'g': part.kind = PartKind::CurrentByVoltage; break;
             case 'h': part.kind = PartKind::VoltageByCurrent; break;
+            case 'b': part.kind = PartKind::VoltageByFormula; break;
             case 'k': break;  // a coupling: see below
             case 'u': break;  // a logic chip, likewise
             default:
-                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M, X, S, U, K, E, F, G or H");
+                return error(Code::Syntax, quoted(name) + " is not a known part: names start with R, C, L, V, I, D, Q, M, X, S, U, K, E, F, G, H or B");
         }
         if (name.size() < 2 || !is_name(name))
             return error(Code::Syntax, quoted(name) + " is not a valid part name: use a letter for the type, then "
@@ -863,6 +865,7 @@ private:
         if (letter == 'k') return read_coupling(name, tokens);
         if (letter == 'u' && !place_.prefix.empty()) return error(Code::Unsupported, name + ": logic chips cannot be used inside a subcircuit", {name});
         if (letter == 'u') return read_chip(name, tokens);
+        if (letter == 'b') return read_formula(name, tokens, line, std::move(part));
         if (letter == 'x' && tokens.size() > 1)
             if (const std::size_t index = find_circuit(tokens.back())) return read_call(name, tokens, index);
 
@@ -950,6 +953,61 @@ private:
         if (nodes == 4) part.d = node(tokens[4]);
         part.line = line_;
         result_.circuit.parts.push_back(std::move(part));
+    }
+
+    // B1 a b V=formula, or I=formula.
+    void read_formula(const std::string& name, const std::vector<std::string_view>& tokens, std::string_view line, Part part) {
+        const auto wrong = [&](const std::string& why) { error(Code::Syntax, name + ": " + why, {name}); };
+        for (std::size_t i = 1; i < std::min<std::size_t>(3, tokens.size()); ++i)
+            if (!is_name(tokens[i])) return wrong(quoted(tokens[i]) + " is not a valid node name: use letters, digits or '_'");
+        std::string_view rest = tokens.size() > 3 ? line.substr(static_cast<std::size_t>(tokens[3].data() - line.data())) : std::string_view{};
+        const char what = rest.empty() ? ' ' : lower(rest.substr(0, 1)).front();
+        rest.remove_prefix(rest.empty() ? 0 : 1);
+        rest.remove_prefix(std::min(rest.find_first_not_of(" \t"), rest.size()));
+        if ((what != 'v' && what != 'i') || rest.empty() || rest.front() != '=') return wrong("expected '" + name + " node node V=formula' or 'I=formula'");
+        rest.remove_prefix(1);
+        std::shared_ptr<const Formula> formula;
+        try {
+            formula = std::make_shared<const Formula>(parse_formula(rest));
+        } catch (const FormulaError& e) {
+            return wrong(e.what());
+        }
+        for (const Formula::Input& input : formula->inputs())
+            for (const std::string& n : {input.plus, input.minus})
+                if (!n.empty() && !is_name(n)) return wrong(quoted(n) + " in its formula is not a valid " + (input.current ? "part" : "node") + " name: use letters, digits or '_'");
+        part.name = name;
+        part.line = line_;
+        part.a = node(tokens[1]);
+        part.b = node(tokens[2]);
+        if (const auto constant = formula->constant()) {
+            part.kind = what == 'v' ? PartKind::VoltageSource : PartKind::CurrentSource;
+            part.waveform = Dc{*constant};
+            result_.circuit.parts.push_back(std::move(part));
+            return;
+        }
+        part.kind = what == 'v' ? PartKind::VoltageByFormula : PartKind::CurrentByFormula;
+        part.formula = formula;
+        std::vector<Part> meters;
+        for (const Formula::Input& input : formula->inputs()) {
+            if (!input.current) {
+                const NodeId plus = node(input.plus);
+                part.follows.push_back({plus, input.minus.empty() ? ground : node(input.minus)});
+                continue;
+            }
+            // A node of 1 volt per ampere.
+            Part meter;
+            meter.kind = PartKind::VoltageByCurrent;
+            meter.name = name + ".i" + std::to_string(meters.size() + 1);
+            meter.line = line_;
+            meter.a = result_.circuit.nodes.size();
+            meter.value = 1.0;
+            result_.circuit.nodes.push_back(meter.name);
+            part.follows.push_back({meter.a, ground});
+            wanted_controls_.push_back({result_.circuit.parts.size() + 1 + meters.size(), place_.prefix + input.plus});
+            meters.push_back(std::move(meter));
+        }
+        result_.circuit.parts.push_back(std::move(part));
+        for (Part& m : meters) result_.circuit.parts.push_back(std::move(m));
     }
 
     void bad_value(const std::string& name, std::string_view text) {

@@ -27,7 +27,10 @@ export const isAc = (r: Result | DcSweepResult): r is AcResult => "frequencies" 
 /** explain: return the equations of one run instead, at this time, frequency or value of a DC sweep. */
 export interface Place { readonly at: number; readonly run: number }
 /** models: the text of a model file to read, instead of a circuit to solve. */
-export type Request = { id: number } & ({ job: Job; explain?: Place } | { models: string });
+/** One model of a file, to be worked out again. changes: name, value, name, value and so on. */
+export interface Again { source: string; original: string; changes: string[] }
+
+export type Request = { id: number } & ({ job: Job; explain?: Place } | { models: string } | { model: Again });
 /** done: how many runs of a sweep are solved so far. */
 export type Response = { id: number; result: Result | Equations | ImportedModels } | { id: number; error: string } | { id: number; done: number; of: number };
 

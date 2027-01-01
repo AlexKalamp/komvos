@@ -3,9 +3,11 @@
 // for them during one Newton iteration. Private to the solver.
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
+#include "komvos/formula.hpp"
 #include "komvos/netlist.hpp"
 #include "mna.hpp"
 
@@ -64,6 +66,8 @@ inline constexpr double negligible_current = 1e-18;  // amperes
 // Output stage: a resistor ROUT whose current never passes IMAX,
 //   i = IMAX tanh(v / (ROUT IMAX)) + gmin v
 //
+// Sources that follow a formula: whatever it gives, of any number of voltages. Nothing is known about its shape.
+//
 // Charge. Each junction, gate-to-source and gate-to-drain pair holds a charge q(v) that depends on
 // the voltage across it, and the current dq/dt flows between those two terminals:
 //   Junction:  q = transit I(v) + the area under C(v) from 0 to v: see Depletion
@@ -78,6 +82,18 @@ struct Charge {
     double across = 0.0;  // of an emitter junction: its slope with the voltage of the collector junction. May be negative
 };
 
+// What limiting has to remember from one iteration to the next.
+struct Limits {
+    bool full_steps = false;  // for formulas: go wherever the tangents point
+    explicit Limits(std::size_t voltages) : turned(voltages, false), step(voltages, 0.0), most(voltages, INFINITY), clipped(voltages, 0), held(voltages, 0) {}
+    std::vector<char> turned;  // by voltage; whether an op-amp has already swung over
+    // For the voltages that a formula looks at:
+    std::vector<double> step;  // the last change
+    std::vector<double> most;  // the largest to allow, once it has turned round
+    std::vector<int> clipped;  // how often in a row it was larger
+    std::vector<int> held;     // by the first voltage of each formula: how often in a row it would have run away
+};
+
 class Devices {
 public:
     explicit Devices(const Circuit& circuit);
@@ -86,8 +102,8 @@ public:
 
     // The voltages that the curves depend on, in netlist order: one per diode
     // (anode to cathode), two per transistor (base to emitter, base to
-    // collector, for a PNP the other way round; gate to source, gate to drain), one per op-amp (in+ to in-) and
-    // one per output stage (inside to outside).
+    // collector, for a PNP the other way round; gate to source, gate to drain), one per op-amp (in+ to in-),
+    // one per output stage (inside to outside) and those that each formula looks at.
     std::vector<double> voltages(const std::vector<double>& node_volts) const;
     // Where to begin when nothing is known: diodes and base-emitter junctions
     // at the knee of their curve, op-amps in the middle of theirs, MOSFETs just saturated.
@@ -111,11 +127,11 @@ public:
     // Moves from `at` towards `wanted`, but not so far that the exponential
     // explodes or an op-amp swings between its limits for ever. Returns true if
     // any was held back.
-    //   turned: by voltage; whether an op-amp has already swung over. All false at first.
-    bool limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned, const Terms& terms) const;
+    bool limit(const std::vector<double>& at, std::vector<double>& wanted, Limits& limits, const Terms& terms) const;
 
     std::size_t opamps() const { return static_cast<std::size_t>(std::count_if(controls_.begin(), controls_.end(), [](const Control& c) { return c.kind == Curve::OpAmp; })); }
-    // Moves an op-amp to its upper (+1) or lower (-1) limit.
+    std::size_t formulas() const { return static_cast<std::size_t>(std::count_if(circuit_.parts.begin(), circuit_.parts.end(), follows_formula)); }
+    // Moves an op-amp, or a voltage that follows a formula, to its upper (+1) or lower (-1) limit.
     void push(std::vector<double>& at, std::size_t part, int side, const Terms& terms) const;
 
     struct Mismatch {
@@ -133,10 +149,16 @@ public:
     // Parts with a junction at more than 2 V forwards. No real one reaches
     // that, so in a failed solution they are the ones to look at.
     std::vector<std::string> overdriven(const std::vector<double>& node_volts) const;
+    // Parts whose formula has no value at these voltages.
+    std::vector<std::string> undefined(const std::vector<double>& node_volts) const;
 
 private:
     // An op-amp's output for an input of v volts, all the way or part of it: see Terms.
     static double opamp_output(const Part& p, double curve, const Terms& terms);
+    // What a source gives if its formula gives this.
+    static double followed(const Part& p, double formula, const Terms& terms);
+    // Where a step for the formula of part k would run away, or swing to and fro, shortens it. i: its first voltage.
+    bool limit_formula(std::size_t k, std::size_t i, const std::vector<double>& at, std::vector<double>& wanted, Limits& limits) const;
     // How far op-amp i is through a time step, or null at rest.
     const Charging* lag(std::size_t i, const Terms& terms) const { return !terms.charging.empty() && lags(i) ? &terms.charging[i] : nullptr; }
 
@@ -148,7 +170,7 @@ private:
     ChargingCurrent charging(std::size_t i, double v, double other, const Terms& terms) const;
     Charge charge(std::size_t i, double v, double other) const;
 
-    enum class Curve { Junction, Gate, OpAmp, Stage };
+    enum class Curve { Junction, Gate, OpAmp, Stage, Formula };
     struct Control {
         std::string part;
         std::size_t index;  // of the part

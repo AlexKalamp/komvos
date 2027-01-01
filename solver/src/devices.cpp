@@ -320,6 +320,8 @@ Devices::Devices(const Circuit& circuit) : circuit_(circuit) {
             controls_.push_back({p.name, k, Curve::OpAmp, p.a, p.b, half(p.model) / p.model.gain, 0.0, -p.model.offset});
         } else if (p.kind == PartKind::OutputStage) {
             controls_.push_back({p.name, k, Curve::Stage, p.a, p.b, p.value * p.model.most_current});
+        } else if (follows_formula(p)) {
+            for (const auto& [plus, minus] : p.follows) controls_.push_back({p.name, k, Curve::Formula, plus, minus, 1.0});
         }
     }
 }
@@ -408,7 +410,7 @@ void Devices::add_capacitance(const std::vector<double>& at, Terms& terms) const
             t.base_vbc += bc + emitter.across;
             t.collector_vbc -= bc;
         }
-        j += is_transistor(p) ? 2 : is_curved(p) ? 1 : 0;
+        j += curve_voltages(p);
     }
 }
 
@@ -417,9 +419,28 @@ double Devices::opamp_output(const Part& p, double curve, const Terms& terms) {
     return terms.opamp_share * curve + (1.0 - terms.opamp_share) * terms.shunt_to[p.c - 1];
 }
 
+double Devices::followed(const Part& p, double formula, const Terms& terms) {
+    const double all = terms.formula_share * formula;
+    if (terms.opamp_share == 1.0 || p.kind != PartKind::VoltageByFormula) return all;
+    const auto before = [&](NodeId node) { return node == ground ? 0.0 : terms.shunt_to[node - 1]; };
+    return terms.opamp_share * all + (1.0 - terms.opamp_share) * (before(p.a) - before(p.b));
+}
+
+std::vector<std::string> Devices::undefined(const std::vector<double>& node_volts) const {
+    std::vector<std::string> out;
+    for (const Part& p : circuit_.parts) {
+        if (!follows_formula(p)) continue;
+        std::vector<double> v;
+        for (const auto& [plus, minus] : p.follows) v.push_back(node_volts[plus] - node_volts[minus]);
+        if (!p.formula->evaluate(v).defined) out.push_back(p.name);
+    }
+    return out;
+}
+
 void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
     std::size_t j = 0;
     terms.transistors.clear();
+    terms.formulas.clear();
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         if (p.kind == PartKind::Diode) {
@@ -464,14 +485,92 @@ void Devices::linearise(const std::vector<double>& at, Terms& terms) const {
             terms.slope[k] = through.slope;
             terms.start[k] = v;
             terms.offset[k] = through.amperes;
+        } else if (follows_formula(p)) {
+            FormulaLine line;
+            for (std::size_t i = 0; i < p.follows.size(); ++i) line.at.push_back(at[j++]);
+            line.value = followed(p, p.formula->evaluate(line.at, &line.slopes).value, terms);
+            for (double& s : line.slopes) {
+                s *= terms.formula_share * (p.kind == PartKind::VoltageByFormula ? terms.opamp_share : 1.0);
+                line.steepest = std::max(line.steepest, std::abs(s));
+            }
+            terms.formulas.push_back(std::move(line));
         }
     }
 }
 
-bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, std::vector<char>& turned, const Terms& terms) const {
+// Two rules that need to know nothing about the formula.
+bool Devices::limit_formula(std::size_t k, std::size_t i, const std::vector<double>& at, std::vector<double>& wanted, Limits& limits) const {
+    const Formula& formula = *circuit_.parts[k].formula;
+    const std::size_t n = circuit_.parts[k].follows.size();
+    bool held_back = false;
+    // One: a voltage that goes to and fro has the answer somewhere between. Each time it turns round, halve the
+    // largest step. If it then keeps going one way, let the steps grow again.
+    std::vector<double> from(at.begin() + static_cast<std::ptrdiff_t>(i), at.begin() + static_cast<std::ptrdiff_t>(i + n)), step(n), slopes;
+    for (std::size_t j = 0; j < n; ++j) {
+        double& d = step[j] = wanted[i + j] - from[j];
+        double& most = limits.most[i + j];
+        if (std::abs(d) <= 1e-11 * (std::abs(wanted[i + j]) + std::abs(from[j])) + 1e-12) continue;  // rounding
+        const double last = limits.step[i + j];
+        if (last * d < 0.0 && std::abs(d) > 0.5 * std::abs(last)) most = std::min(most, std::abs(last) / 2.0);
+        if (std::abs(d) > most) {
+            d = std::copysign(most, d);
+            held_back = true;
+            if (last * d > 0.0 && ++limits.clipped[i + j] >= 2) most *= 2.0;
+        } else {
+            limits.clipped[i + j] = 0;
+        }
+    }
+    // Two: the rule for a junction, for any curve. Where the curve bends away from its tangent and ends up far
+    // steeper, as an exponential does, or has no value at all, go to where the CURVE has changed by as much as the
+    // tangent said.
+    const Formula::Result here = formula.evaluate(from, &slopes);
+    const auto along = [&](const std::vector<double>& s) {
+        double sum = 0.0;
+        for (std::size_t j = 0; j < n; ++j) sum += s[j] * step[j];
+        return std::abs(sum);
+    };
+    const auto after = [&](double share, std::vector<double>* s = nullptr) {
+        std::vector<double> there(n);
+        for (std::size_t j = 0; j < n; ++j) there[j] = from[j] + share * step[j];
+        return formula.evaluate(there, s);
+    };
+    const double foretold = along(slopes);
+    const Formula::Result end = after(1.0, &slopes);
+    const double changed = std::abs(end.value - here.value);
+    const bool runs_away = here.defined && (!end.defined || (changed > 10.0 * foretold + 1e-3 * std::abs(here.value) + 1e-12 && along(slopes) > changed));
+    constexpr int patience = 30;
+    if (runs_away && limits.held[i] < patience) {
+        ++limits.held[i];
+        double low = 0.0, high = 1.0;
+        for (int round = 0; round < 50; ++round) {
+            const double middle = (low + high) / 2.0;
+            const Formula::Result r = after(middle);
+            (r.defined && std::abs(r.value - here.value) <= foretold ? low : high) = middle;
+        }
+        // Just past that point, so that a formula that jumps there gets across.
+        const double share = after(high).defined ? high : low;
+        if (share > 0.0) {
+            for (double& d : step) d *= share;
+            held_back = true;
+        }
+    } else if (!runs_away) {
+        limits.held[i] = 0;
+    }
+    for (std::size_t j = 0; j < n; ++j) {
+        limits.step[i + j] = step[j];
+        if (held_back) wanted[i + j] = from[j] + step[j];
+    }
+    return held_back;
+}
+
+bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, Limits& limits, const Terms& terms) const {
     bool held_back = false;
     for (std::size_t i = 0; i < controls_.size(); ++i) {
         const Control& j = controls_[i];
+        if (j.kind == Curve::Formula) {
+            if (!limits.full_steps && (i == 0 || controls_[i - 1].index != j.index)) held_back |= limit_formula(j.index, i, at, wanted, limits);
+            continue;
+        }
         if (j.kind == Curve::Gate) {
             double above = j.scale * (wanted[i] - j.knee);
             if (!limit_gate(j.scale * (at[i] - j.knee), above)) continue;
@@ -482,13 +581,13 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, 
         if (j.kind == Curve::OpAmp) {
             const OpAmpCurve curve(circuit_.parts[j.index].model, lag(i, terms));
             if (const auto range = curve.range())
-                held_back |= limit_bounded(*range, at[i], wanted[i], turned[i], curve.output(at[i]), curve.slope(at[i]), [&](double y) { return curve.input(y); });
+                held_back |= limit_bounded(*range, at[i], wanted[i], limits.turned[i], curve.output(at[i]), curve.slope(at[i]), [&](double y) { return curve.input(y); });
             continue;
         }
         if (j.kind == Curve::Stage) {
             // In units of its limit.
             const double x = at[i] / j.scale;
-            held_back |= limit_bounded({-1.0, 1.0, 0.0, j.scale}, at[i], wanted[i], turned[i], std::tanh(x), tanh_slope(x) / j.scale, [&](double y) { return j.scale * std::atanh(y); });
+            held_back |= limit_bounded({-1.0, 1.0, 0.0, j.scale}, at[i], wanted[i], limits.turned[i], std::tanh(x), tanh_slope(x) / j.scale, [&](double y) { return j.scale * std::atanh(y); });
             continue;
         }
         if (limit_junction(at[i], wanted[i], j.knee, j.scale)) held_back = true;
@@ -503,6 +602,16 @@ bool Devices::limit(const std::vector<double>& at, std::vector<double>& wanted, 
 }
 
 void Devices::push(std::vector<double>& at, std::size_t part, int side, const Terms& terms) const {
+    if (const Part& p = circuit_.parts[part]; follows_formula(p)) {
+        const auto first = std::find_if(controls_.begin(), controls_.end(), [&](const Control& c) { return c.index == part; });
+        const auto from = at.begin() + (first - controls_.begin());
+        std::vector<double> slopes;
+        p.formula->evaluate({from, from + static_cast<std::ptrdiff_t>(p.follows.size())}, &slopes);
+        // Far enough for any that has a limit.
+        for (std::size_t j = 0; j < slopes.size(); ++j)
+            if (slopes[j] != 0.0) from[static_cast<std::ptrdiff_t>(j)] += std::copysign(side * 100.0 * (1.0 + std::abs(from[static_cast<std::ptrdiff_t>(j)])), side * slopes[j]);
+        return;
+    }
     for (std::size_t i = 0; i < controls_.size(); ++i) {
         if (controls_[i].index != part) continue;
         // Where the curve is flat.
@@ -526,7 +635,7 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
         out.total[to] += difference;
         out.largest = std::max(out.largest, difference);
     };
-    std::size_t j = 0, q = 0;
+    std::size_t j = 0, q = 0, formula = 0;
     for (std::size_t k = 0; k < circuit_.parts.size(); ++k) {
         const Part& p = circuit_.parts[k];
         const std::size_t first = mna.first_current(k);
@@ -563,6 +672,27 @@ Devices::Mismatch Devices::mismatch(const Mna& mna, const Solution& solution, co
             const double rounding = terms.slope[k] * size + std::abs(p.model.low) + std::abs(p.model.high);
             if (!(std::abs(missing) <= tolerance * std::abs(real) + 16.0 * epsilon * rounding)) out.within = false;
             out.by_equation[*mna.branch_row(k)] = -missing * Mna::row_scale(terms.slope[k]);
+        } else if (follows_formula(p)) {
+            const FormulaLine& line = terms.formulas[formula++];
+            std::vector<double> v;
+            double rounding = 0.0;
+            for (std::size_t i = 0; i < p.follows.size(); ++i) {
+                const double plus = volts[p.follows[i].plus], minus = volts[p.follows[i].minus];
+                v.push_back(plus - minus);
+                rounding += std::abs(line.slopes[i]) * (std::abs(plus) + std::abs(minus) + std::abs(at[j++]));
+            }
+            const Formula::Result r = p.formula->evaluate(v);
+            const double real = followed(p, r.value, terms);
+            rounding += r.size;
+            if (!r.defined) out.within = false;
+            if (p.kind == PartKind::CurrentByFormula) {
+                compare(real, solution.amperes[first], rounding, p.a, p.b);
+                continue;
+            }
+            const double missing = real - (volts[p.a] - volts[p.b]);
+            rounding += std::abs(volts[p.a]) + std::abs(volts[p.b]);
+            if (!(std::abs(missing) <= tolerance * std::abs(real) + 16.0 * epsilon * rounding)) out.within = false;
+            out.by_equation[*mna.branch_row(k)] = -missing * Mna::row_scale(line.steepest);
         }
     }
     return out;

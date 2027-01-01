@@ -27,6 +27,7 @@ EMSCRIPTEN_DECLARE_VAL_TYPE(JsRuns);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsDcSweepResult);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsFourierResult);
 EMSCRIPTEN_DECLARE_VAL_TYPE(JsImportedModels);
+EMSCRIPTEN_DECLARE_VAL_TYPE(JsStrings);
 
 namespace {
 
@@ -58,6 +59,8 @@ const char* kind_name(komvos::PartKind kind) {
         case komvos::PartKind::CurrentByCurrent: return "current-by-current";
         case komvos::PartKind::VoltageByCurrent: return "voltage-by-current";
         case komvos::PartKind::Pin: return "pin";
+        case komvos::PartKind::VoltageByFormula: return "voltage-by-formula";
+        case komvos::PartKind::CurrentByFormula: return "current-by-formula";
     }
     return "?";
 }
@@ -111,12 +114,19 @@ val to_js(const std::vector<komvos::LogicTrace>& traces) {
     return out;
 }
 
-JsImportedModels read_models(const std::string& text) {
+JsImportedModels to_js(const komvos::ImportedModels& all) {
     static constexpr const char* kinds[] = {"diode", "npn", "pnp", "nmos", "pmos", "opamp", "circuit"};
-    const komvos::ImportedModels all = komvos::read_models(text);
     val models = val::array();
     for (const auto& m : all.models) {
-        val item = val::object();
+        val item = val::object(), settings = val::array();
+        for (const auto& [name, value] : m.settings) {
+            val setting = val::object();
+            setting.set("name", name);
+            setting.set("value", value);
+            settings.call<void>("push", setting);
+        }
+        item.set("settings", settings);
+        item.set("source", m.source);
         item.set("name", m.name);
         item.set("original", m.original);
         item.set("kind", std::string(kinds[static_cast<int>(m.kind)]));
@@ -133,6 +143,16 @@ JsImportedModels read_models(const std::string& text) {
     out.set("models", models);
     out.set("note", all.note);
     return JsImportedModels(out);
+}
+
+JsImportedModels read_models(const std::string& text) { return to_js(komvos::read_models(text)); }
+
+// changes: name, value, name, value and so on.
+JsImportedModels read_model(const std::string& text, const std::string& original, const JsStrings& changes) {
+    const auto words = emscripten::vecFromJSArray<std::string>(changes);
+    std::vector<std::pair<std::string, std::string>> settings;
+    for (std::size_t i = 0; i + 1 < words.size(); i += 2) settings.emplace_back(words[i], words[i + 1]);
+    return to_js(komvos::ImportedModels{{komvos::read_model(text, original, settings)}, ""});
 }
 
 // Reads a netlist and gives it the part values of one of its runs. See komvos/sweep.hpp.
@@ -560,11 +580,15 @@ EMSCRIPTEN_BINDINGS(komvos) {
     problem: string;
     missing: string[];
     unused: string[];
+    settings: { name: string; value: number }[];
+    source: string;
     notice: string;
   }[];
   note: string;
 })");
+    emscripten::register_type<JsStrings>("string[]");
     emscripten::function("readModels(text)", &read_models);
+    emscripten::function("readModel(source, original, changes)", &read_model);
 
     // The runs that a .step or .mc line asks for; one without. The functions here take the number of a
     // run, from 0. values holds names.length numbers per run, but none for the first run of .mc, in which

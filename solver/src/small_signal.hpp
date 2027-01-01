@@ -50,6 +50,9 @@ public:
     // The slopes of every transistor, in netlist order, with j w C for its charge.
     std::vector<ComplexTransistorLine> transistors(double frequency) const;
 
+    // Those of every formula. It answers at once.
+    const std::vector<FormulaLine>& formulas() const { return formulas_; }
+
     // And j w M of every coupling.
     std::vector<Complex> mutual(double frequency) const;
 
@@ -60,6 +63,7 @@ private:
     const Mna plain_, branches_;
     // One for each form. They remember a good order from one frequency to the next.
     std::optional<ComplexFactors> plain_lu_, branches_lu_;
+    std::vector<FormulaLine> formulas_;       // likewise
     std::vector<TransistorLine> lines_;       // of the transistors, at the DC solution
     std::vector<double> diode_capacitances_;  // by part
     std::vector<double> gate_capacitances_;   // three per transistor: base-emitter and base-collector, or gate-source and gate-drain, and Charge::across

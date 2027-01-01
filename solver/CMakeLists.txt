@@ -29,7 +29,7 @@ if(KOMVOS_SANITIZE)
 endif()
 
 add_library(komvos_solver STATIC
-  src/value.cpp src/parser.cpp src/import.cpp src/topology.cpp src/lu.cpp src/sparse.cpp src/waveform.cpp
+  src/value.cpp src/formula.cpp src/parser.cpp src/import.cpp src/topology.cpp src/lu.cpp src/sparse.cpp src/waveform.cpp
   src/coils.cpp src/logic.cpp src/mna.cpp src/devices.cpp src/newton.cpp src/dc.cpp src/transient.cpp src/fourier.cpp src/ac.cpp src/sweep.cpp src/explain.cpp)
 target_include_directories(komvos_solver PUBLIC include)
 target_link_libraries(komvos_solver PRIVATE komvos_options)
@@ -45,7 +45,7 @@ if(EMSCRIPTEN)
   target_link_libraries(komvos_wasm PRIVATE komvos_solver komvos_options)
   target_link_options(komvos_wasm PRIVATE
     -lembind -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker
-    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB
+    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB -sSTACK_SIZE=1MB
     # Lets the tests load the .wasm file in Node, which cannot fetch it.
     -sINCOMING_MODULE_JS_API=wasmBinary
     --emit-tsd ${WEB_OUT}/komvos.d.mts)
@@ -56,7 +56,7 @@ if(EMSCRIPTEN)
   target_include_directories(komvos_bench PRIVATE src)
   target_link_libraries(komvos_bench PRIVATE komvos_solver komvos_options)
   target_link_options(komvos_bench PRIVATE -lembind -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker,node
-    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB)
+    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=512MB -sSTACK_SIZE=1MB)
   set_target_properties(komvos_bench PROPERTIES SUFFIX .mjs)
   return()
 endif()
@@ -82,7 +82,7 @@ if(KOMVOS_TESTS)
   include(Catch)
 
   add_executable(komvos_tests
-    tests/test_value.cpp tests/test_parser.cpp tests/test_topology.cpp
+    tests/test_value.cpp tests/test_formula.cpp tests/test_parser.cpp tests/test_topology.cpp
     tests/test_lu.cpp tests/test_sparse.cpp tests/test_dc.cpp tests/test_waveform.cpp tests/test_transient.cpp
     tests/test_nonlinear.cpp tests/test_opamp.cpp tests/test_real_opamp.cpp tests/test_mosfet.cpp tests/test_charge.cpp tests/test_parts.cpp tests/test_ac.cpp tests/test_sweep.cpp tests/test_live.cpp tests/test_logic.cpp tests/test_fourier.cpp tests/test_explain.cpp
     tests/test_real_transistor.cpp tests/test_subcircuit.cpp tests/test_import.cpp)
